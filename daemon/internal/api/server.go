@@ -216,6 +216,12 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/harness/workspaces", s.handleRemoveWorkspace)
 	mux.HandleFunc("POST /api/harness/workspaces/remove", s.handleRemoveWorkspace)
 	mux.HandleFunc("POST /api/harness/workspaces/select", s.handleSelectWorkspace)
+	mux.HandleFunc("POST /api/harness/workspaces/rename", s.handleRenameWorkspace)
+	mux.HandleFunc("POST /api/harness/workspaces/group", s.handleSetWorkspaceGroup)
+	mux.HandleFunc("POST /api/harness/workspace-groups", s.handleCreateWorkspaceGroup)
+	mux.HandleFunc("POST /api/harness/workspace-groups/rename", s.handleRenameWorkspaceGroup)
+	mux.HandleFunc("POST /api/harness/workspace-groups/delete", s.handleDeleteWorkspaceGroup)
+	mux.HandleFunc("DELETE /api/harness/workspace-groups", s.handleDeleteWorkspaceGroup)
 	mux.HandleFunc("PUT /api/harness/workspace", s.handleSelectWorkspace)
 	mux.HandleFunc("POST /api/harness/workspaces/browse", s.handleBrowseWorkspace)
 
@@ -732,6 +738,98 @@ func (s *Server) handleSelectWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.Harness.SelectWorkspace(wsPath)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleRenameWorkspace(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	target, _ := body["path"].(string)
+	if target == "" {
+		target, _ = body["id"].(string)
+	}
+	if target == "" {
+		target, _ = body["workspace"].(string)
+	}
+	newName, _ := body["name"].(string)
+	res, err := s.Harness.RenameWorkspace(target, newName)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleSetWorkspaceGroup(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	target, _ := body["path"].(string)
+	if target == "" {
+		target, _ = body["id"].(string)
+	}
+	if target == "" {
+		target, _ = body["workspace"].(string)
+	}
+	group, _ := body["group"].(string)
+	res, err := s.Harness.SetWorkspaceGroup(target, group)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleCreateWorkspaceGroup(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	name, _ := body["name"].(string)
+	res, err := s.Harness.CreateWorkspaceGroup(name)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleRenameWorkspaceGroup(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	oldName, _ := body["old_name"].(string)
+	newName, _ := body["new_name"].(string)
+	res, err := s.Harness.RenameWorkspaceGroup(oldName, newName)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeleteWorkspaceGroup(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
+	name, _ := body["name"].(string)
+	if name == "" {
+		name = r.URL.Query().Get("name")
+	}
+	res, err := s.Harness.DeleteWorkspaceGroup(name)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

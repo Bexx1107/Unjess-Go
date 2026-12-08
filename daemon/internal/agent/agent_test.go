@@ -1922,8 +1922,13 @@ func TestTwoStageCompactionAndEightSectionCheckpoint(t *testing.T) {
 		t.Fatalf("CompactConversation failed: %v", err)
 	}
 	turnsAfter := compactedConv["turns"].([]any)
-	summaryTurn := turnsAfter[0].(map[string]any)
-	summaryText := fmt.Sprint(summaryTurn["text"])
+	if len(turnsAfter) != 4 {
+		t.Fatalf("expected all 4 visible turns to be preserved after compaction, got %d", len(turnsAfter))
+	}
+	if compactedUpTo, _ := compactedConv["compacted_up_to"].(int); compactedUpTo != 2 {
+		t.Fatalf("expected compacted_up_to=2, got %v", compactedConv["compacted_up_to"])
+	}
+	summaryText, _ := compactedConv["compacted_summary"].(string)
 
 	for _, section := range []string{
 		"### 1. Primary Request and Intent",
@@ -1937,6 +1942,27 @@ func TestTwoStageCompactionAndEightSectionCheckpoint(t *testing.T) {
 	} {
 		if !strings.Contains(summaryText, section) {
 			t.Errorf("expected 8-section checkpoint to contain %q, got:\n%s", section, summaryText)
+		}
+	}
+
+	// Verify buildConversationHistoryMessages uses the compacted summary + only uncompacted recent turns
+	hm.mu.Lock()
+	compactedConv["turns"] = append(turnsAfter, map[string]any{"role": "user", "text": "Next prompt", "timestamp": "10:07"})
+	hm.mu.Unlock()
+	histMsgs := buildConversationHistoryMessages(compactedConv, "Next prompt", nil)
+	foundSummaryIdx := -1
+	for i, m := range histMsgs {
+		if strings.Contains(m.Content, "[Compacted Session Summary]") {
+			foundSummaryIdx = i
+			break
+		}
+	}
+	if foundSummaryIdx == -1 {
+		t.Fatalf("expected LLM history to include compacted summary, got: %+v", histMsgs)
+	}
+	for _, m := range histMsgs[foundSummaryIdx+1:] {
+		if strings.Contains(m.Content, "Implement persistent shell") {
+			t.Errorf("expected compacted old turn to be excluded from LLM history, got: %q", m.Content)
 		}
 	}
 }
@@ -2047,3 +2073,150 @@ func TestBuildHarnessConfigPrompt_StrictWorkspaceSandbox(t *testing.T) {
 		t.Errorf("did not expect cross-folder invite in strict sandbox prompt:\n%s", strictPrompt)
 	}
 }
+
+func TestCodingChatModesAndNaturalDuel(t *testing.T) {
+	hm, _ := setupTestManager(t)
+
+	// 1. SetAgentMode("Coding") and SetAgentMode("Chat")
+	resCoding := hm.SetAgentMode("Coding")
+	if resCoding["agent_mode"] != "Coding" {
+		t.Fatalf("expected agent_mode 'Coding', got %v", resCoding["agent_mode"])
+	}
+	resChat := hm.SetAgentMode("Chat")
+	if resChat["agent_mode"] != "Chat" {
+		t.Fatalf("expected agent_mode 'Chat', got %v", resChat["agent_mode"])
+	}
+
+	// 2. Chat mode tools: only basic assistant tools (no edit_file, write_file, run_command, propose_plan)
+	chatTools := buildActiveToolDefinitions("Chat", "search the web", false, nil, nil, nil)
+	chatNames := make(map[string]bool)
+	for _, td := range chatTools {
+		if n, _ := td["name"].(string); n != "" {
+			chatNames[n] = true
+		}
+	}
+	for _, mustHave := range []string{"web_search", "read_url", "browser_use", "view_image", "memory_save", "memory_recall"} {
+		if !chatNames[mustHave] {
+			t.Errorf("expected Chat mode to include basic tool %q, got %v", mustHave, chatNames)
+		}
+	}
+	for _, mustNotHave := range []string{"edit_file", "write_file", "run_command", "propose_plan", "git_diff", "invoke_subagent"} {
+		if chatNames[mustNotHave] {
+			t.Errorf("expected Chat mode NOT to include coding tool %q", mustNotHave)
+		}
+	}
+
+	// 3. Coding mode tools: includes propose_plan, ask_question, edit_file, write_file, run_command
+	codingTools := buildActiveToolDefinitions("Coding", "build a new feature", false, nil, nil, nil)
+	codingNames := make(map[string]bool)
+	for _, td := range codingTools {
+		if n, _ := td["name"].(string); n != "" {
+			codingNames[n] = true
+		}
+	}
+	for _, mustHave := range []string{"propose_plan", "ask_question", "edit_file", "write_file", "run_command"} {
+		if !codingNames[mustHave] {
+			t.Errorf("expected Coding mode to include tool %q", mustHave)
+		}
+	}
+
+	// 4. Natural-language Duel mode detection
+	if !isNaturalLanguageDuelRequest("Please go in duel mode and audit the auth service") {
+		t.Errorf("expected 'go in duel mode' to trigger natural language duel mode")
+	}
+	if !isNaturalLanguageDuelRequest("Can you switch to duel mode?") {
+		t.Errorf("expected 'switch to duel mode' to trigger natural language duel mode")
+	}
+	if isNaturalLanguageDuelRequest("How do I write a unit test in Go?") {
+		t.Errorf("did not expect standard question to trigger duel mode")
+	}
+
+	// 5. Cvetka provider detection
+	if prov := llm.DetectProvider("cvetka-r1-27b", "ollama"); prov != "llamacpp" {
+		t.Errorf("expected cvetka-r1-27b to route to llamacpp, got %s", prov)
+	}
+}
+
+func TestWorkspaceGroupsAndDisplayRename(t *testing.T) {
+	hm, tempDir := setupTestManager(t)
+	projDir := filepath.Join(tempDir, "floyo-api-backend")
+	if err := os.MkdirAll(projDir, 0755); err != nil {
+		t.Fatalf("mkdir failed: %v", err)
+	}
+	if _, err := hm.AddWorkspace(projDir, ""); err != nil {
+		t.Fatalf("AddWorkspace failed: %v", err)
+	}
+
+	// 1. Rename display name without touching directory on disk
+	res, err := hm.RenameWorkspace(projDir, "Floyo API")
+	if err != nil {
+		t.Fatalf("RenameWorkspace failed: %v", err)
+	}
+	ws := res["workspace"].(map[string]any)
+	if ws["name"] != "Floyo API" {
+		t.Fatalf("expected display name 'Floyo API', got %v", ws["name"])
+	}
+	if _, err := os.Stat(projDir); err != nil {
+		t.Fatalf("expected original directory on disk to remain untouched: %v", err)
+	}
+
+	// 2. Create workspace folder group & assign project
+	if _, err := hm.CreateWorkspaceGroup("Floyo"); err != nil {
+		t.Fatalf("CreateWorkspaceGroup failed: %v", err)
+	}
+	grpRes, err := hm.SetWorkspaceGroup(projDir, "Floyo")
+	if err != nil {
+		t.Fatalf("SetWorkspaceGroup failed: %v", err)
+	}
+	if grpRes["workspace"].(map[string]any)["group"] != "Floyo" {
+		t.Fatalf("expected group 'Floyo', got %v", grpRes["workspace"].(map[string]any)["group"])
+	}
+
+	// 3. Rename group updates assigned projects
+	if _, err := hm.RenameWorkspaceGroup("Floyo", "Floyo Suite"); err != nil {
+		t.Fatalf("RenameWorkspaceGroup failed: %v", err)
+	}
+	hm.mu.RLock()
+	wm := hm.findWorkspaceLocked(projDir)
+	gotGroup := fmt.Sprint(wm["group"])
+	hm.mu.RUnlock()
+	if gotGroup != "Floyo Suite" {
+		t.Fatalf("expected renamed group 'Floyo Suite', got %q", gotGroup)
+	}
+
+	// 4. Deleting group ungroups project without removing project
+	if _, err := hm.DeleteWorkspaceGroup("Floyo Suite"); err != nil {
+		t.Fatalf("DeleteWorkspaceGroup failed: %v", err)
+	}
+	hm.mu.RLock()
+	wm = hm.findWorkspaceLocked(projDir)
+	_, hasGroup := wm["group"]
+	hm.mu.RUnlock()
+	if wm == nil {
+		t.Fatalf("expected project to remain after deleting folder group")
+	}
+	if hasGroup {
+		t.Fatalf("expected project group to be cleared after deleting folder group")
+	}
+}
+
+func TestQuickChatPreservedAcrossReload(t *testing.T) {
+	hm, _ := setupTestManager(t)
+	created := hm.CreateConversation("Quick Check", "__quick__", "quick")
+	conv := created["conversation"].(map[string]any)
+	convID := fmt.Sprint(conv["id"])
+
+	// Reload state from disk and ensure quick chat stays mode=="quick"
+	hm.loadOrCreateState()
+	hm.mu.RLock()
+	reloaded := hm.findConversationLocked(convID)
+	hm.mu.RUnlock()
+	if reloaded == nil {
+		t.Fatalf("quick chat disappeared after reload")
+	}
+	if reloaded["mode"] != "quick" {
+		t.Fatalf("expected quick chat mode to stay 'quick' after reload, got %v", reloaded["mode"])
+	}
+}
+
+

@@ -135,6 +135,9 @@ type Settings struct {
 	// Virtual / Studio Sandbox Mode
 	VirtualMode bool `yaml:"virtual_mode" json:"virtual_mode"`
 
+	// Display, Theme & Notifications
+	EnableCompletionSound bool `yaml:"enable_completion_sound" json:"enable_completion_sound"`
+
 	// Frontier & Worktree v2.1.0
 	ShadowWorktreeMode bool `yaml:"shadow_worktree_mode" json:"shadow_worktree_mode"`
 	SmartModelRouting  bool `yaml:"smart_model_routing" json:"smart_model_routing"`
@@ -187,6 +190,7 @@ func NewDefaultSettings() *Settings {
 		ShowDiffs:              true,
 		ShowCost:               true,
 		ShowStats:              true,
+		EnableCompletionSound:  true,
 		AccentColor:            "#7dd3fc",
 		MaxCostPerSession:      0.0,
 		MaxTokensPerMessage:    0,
@@ -696,8 +700,9 @@ func SerializeSettingsDict(s *Settings) map[string]any {
 		"language":       s.Language,
 		"accent_color":   s.AccentColor,
 		"show_diffs":     s.ShowDiffs,
-		"show_cost":      s.ShowCost,
-		"show_stats":     s.ShowStats,
+		"show_cost":               s.ShowCost,
+		"show_stats":              s.ShowStats,
+		"enable_completion_sound": s.EnableCompletionSound,
 		"mobile_enabled": s.MobileEnabled,
 		"mobile_port":    s.MobilePort,
 		"mobile_pin":     s.MobilePin,
@@ -975,6 +980,11 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 	if val, ok := body["enable_compaction"]; ok {
 		if b, ok := parseBool(val); ok {
 			s.EnableCompaction = b
+		}
+	}
+	if val, ok := body["enable_completion_sound"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.EnableCompletionSound = b
 		}
 	}
 	if val, ok := body["enable_stuck_detection"]; ok {

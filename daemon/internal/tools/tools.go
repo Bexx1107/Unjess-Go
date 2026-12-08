@@ -2759,7 +2759,7 @@ func NormalizeToolCall(name string, args map[string]any) (string, map[string]any
 
 var (
 	xmlToolCallRe     = regexp.MustCompile(`(?s)<tool_call>\s*(\{.*?\})\s*</tool_call>`)
-	gemma4BlockRe     = regexp.MustCompile(`(?s)<\|tool_call\|?>\s*(.*?)\s*<\|?/?tool_call\|?>`)
+	gemma4BlockRe     = regexp.MustCompile(`(?s)<\|?tool_call\|?>\s*(.*?)\s*<\|?/?tool_call\|?>`)
 	gemma4CallHeadRe  = regexp.MustCompile(`call:([a-zA-Z0-9_.-]+)\{`)
 	fencedToolJSONRe  = regexp.MustCompile("(?s)```(?:json|tool_call)?\\s*(\\{\\s*\"(?:name|tool|function)\"\\s*:.*?\\})\\s*```")
 	bareToolJSONRe    = regexp.MustCompile(`(?s)(?:^|\bcall\b|\n)\s*(\{\s*"(?:name|tool|function)"\s*:\s*"[^"]+"\s*,\s*"(?:arguments|parameters)"\s*:\s*\{.*?\}\s*\})`)
@@ -2937,9 +2937,14 @@ func extractGemma4ToolCalls(text string) []ExtractedToolCall {
 			blocks = append(blocks, m[1])
 		}
 	}
-	if len(blocks) == 0 && strings.Contains(text, "<|tool_call") {
-		idx := strings.Index(text, "<|tool_call")
-		blocks = append(blocks, text[idx:])
+	if len(blocks) == 0 {
+		if idx := strings.Index(text, "<|tool_call"); idx != -1 {
+			blocks = append(blocks, text[idx:])
+		} else if idx := strings.Index(text, "<tool_call"); idx != -1 {
+			blocks = append(blocks, text[idx:])
+		} else if gemma4CallHeadRe.MatchString(text) {
+			blocks = append(blocks, text)
+		}
 	}
 	for _, b := range blocks {
 		locs := gemma4CallHeadRe.FindAllStringSubmatchIndex(b, -1)

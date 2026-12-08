@@ -301,8 +301,9 @@ func (hm *HarnessManager) loadOrCreateState() {
 		convID := "conv_" + generateID(8)
 		conv := map[string]any{
 			"id":         convID,
-			"title":      "Session in quick-chat",
+			"title":      "Quick Chat",
 			"workspace":  defaultWS,
+			"mode":       "quick",
 			"model":      hm.settings.Model,
 			"created_at": time.Now().Unix(),
 			"updated_at": time.Now().Unix(),
@@ -404,11 +405,23 @@ func (hm *HarnessManager) loadOrCreateState() {
 		hm.state["conversations"] = convs
 		hm.state["active_conversation_id"] = convID
 	} else {
+		isQuickPath := func(pathStr string) bool {
+			norm := strings.ToLower(filepath.ToSlash(strings.TrimSpace(pathStr)))
+			if norm == "" || norm == "<nil>" {
+				return true
+			}
+			base := strings.ToLower(filepath.Base(pathStr))
+			if strings.HasPrefix(base, "quick-20") || base == "quick-chat" || base == "test-quick-chat" {
+				return true
+			}
+			return strings.Contains(norm, "/.unjess/workspaces/quick")
+		}
+
 		knownProjectWS := make(map[string]bool)
 		for _, w := range filteredWS {
 			if wm, ok := w.(map[string]any); ok {
 				p := fmt.Sprint(wm["path"])
-				if p != "" && p != "<nil>" {
+				if p != "" && p != "<nil>" && !isQuickPath(p) {
 					knownProjectWS[strings.ToLower(filepath.Clean(p))] = true
 				}
 			}
@@ -421,8 +434,13 @@ func (hm *HarnessManager) loadOrCreateState() {
 					cm["workspace"] = hm.state["active_workspace"]
 					p = fmt.Sprint(cm["workspace"])
 				}
-				if p != "" && p != "<nil>" && knownProjectWS[strings.ToLower(filepath.Clean(p))] {
+				existingMode, _ := cm["mode"].(string)
+				if isQuickPath(p) {
+					cm["mode"] = "quick"
+				} else if p != "" && p != "<nil>" && knownProjectWS[strings.ToLower(filepath.Clean(p))] {
 					cm["mode"] = "workspace"
+				} else if existingMode == "quick" {
+					cm["mode"] = "quick"
 				}
 			}
 		}
@@ -1624,30 +1642,22 @@ func (hm *HarnessManager) SetLiveTurnForTest(lt *LiveTurn) {
 
 // CreateConversation creates a new conversation and prepends it to the list.
 func (hm *HarnessManager) CreateConversation(title, workspacePath, mode string) map[string]any {
-	isQuick := (workspacePath == "__quick__") || (mode == "quick" && strings.TrimSpace(workspacePath) == "")
+	isQuick := (workspacePath == "__quick__") || (strings.EqualFold(strings.TrimSpace(mode), "quick") && strings.TrimSpace(workspacePath) == "")
 	if isQuick {
-		rawTitle := strings.TrimSpace(title)
-		slug := ""
-		if rawTitle != "" {
-			slug = toSlug(rawTitle)
-			if len(slug) > 28 {
-				slug = slug[:28]
+		// Use the shared lightweight quick-chat scratchpad instead of spawning a new project folder per chat
+		if def, err := workspace.DefaultQuickWorkspace(); err == nil && def != "" {
+			workspacePath = def
+		} else {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				home = "."
 			}
+			wsDir := filepath.Join(home, ".unjess", "workspaces", "quick-chat")
+			_ = os.MkdirAll(wsDir, 0755)
+			absDir, _ := filepath.Abs(wsDir)
+			workspacePath = absDir
 		}
-		stamp := time.Now().Format("20060102-150405")
-		folderName := fmt.Sprintf("quick-%s", stamp)
-		if slug != "" {
-			folderName = fmt.Sprintf("quick-%s-%s", stamp, slug)
-		}
-		home, err := os.UserHomeDir()
-		if err != nil {
-			home = "."
-		}
-		wsDir := filepath.Join(home, ".unjess", "workspaces", folderName)
-		_ = os.MkdirAll(wsDir, 0755)
-		absDir, _ := filepath.Abs(wsDir)
-		workspacePath = absDir
-		// Do NOT call SelectWorkspace or AddWorkspace here to avoid polluting hm.state["workspaces"] with auto-generated quick chat folders
+		// Do NOT call SelectWorkspace or AddWorkspace here to avoid polluting hm.state["workspaces"]
 	} else if workspacePath != "" {
 		_, _ = hm.AddWorkspace(workspacePath, "")
 		workspacePath = hm.ActiveWorkspace()
@@ -1669,7 +1679,11 @@ func (hm *HarnessManager) CreateConversation(title, workspacePath, mode string) 
 	convID := "conv_" + generateID(8)
 	convTitle := strings.TrimSpace(title)
 	if convTitle == "" {
-		convTitle = fmt.Sprintf("Session in %s", wsName)
+		if isQuick {
+			convTitle = "Quick Chat"
+		} else {
+			convTitle = fmt.Sprintf("Session in %s", wsName)
+		}
 	}
 
 	model := ""
@@ -1773,6 +1787,9 @@ func (hm *HarnessManager) ClearConversation(convID string) map[string]any {
 			if cm["id"] == convID {
 				cm["turns"] = make([]any, 0)
 				cm["messages"] = make([]any, 0)
+				delete(cm, "compacted_summary")
+				delete(cm, "compacted_up_to")
+				delete(cm, "compacted_at")
 				cm["updated_at"] = time.Now().Unix()
 				break
 			}
@@ -1825,8 +1842,8 @@ func (hm *HarnessManager) RenameConversation(convID, newTitle string) map[string
 	}
 }
 
-// CompactConversation summarizes old turns in conv["turns"] into a single compact [Compacted Session Summary] turn,
-// preserving the last 2 turns intact so the agent context stays lean.
+// CompactConversation summarizes old turns into conv["compacted_summary"] and advances conv["compacted_up_to"]
+// so the LLM context stays lean while ALL original turns remain intact and visible in conv["turns"].
 func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, error) {
 	hm.mu.Lock()
 	defer hm.mu.Unlock()
@@ -1853,8 +1870,26 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 		return targetConv, nil
 	}
 
-	oldTurns := turns[:len(turns)-2]
-	recentTurns := turns[len(turns)-2:]
+	compactedUpTo := 0
+	switch v := targetConv["compacted_up_to"].(type) {
+	case int:
+		compactedUpTo = v
+	case int64:
+		compactedUpTo = int(v)
+	case float64:
+		compactedUpTo = int(v)
+	}
+	if compactedUpTo < 0 || compactedUpTo > len(turns) {
+		compactedUpTo = 0
+	}
+
+	cutoff := len(turns) - 2
+	if cutoff <= compactedUpTo {
+		return targetConv, nil
+	}
+
+	oldTurns := turns[compactedUpTo:cutoff]
+	prevSummary, _ := targetConv["compacted_summary"].(string)
 
 	var (
 		primaryIntent string
@@ -1868,6 +1903,18 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 		pendingTodos  []string
 		agentNotes    []string
 	)
+	// Preserve prior compacted files & intent across multi-compaction cycles
+	if strings.TrimSpace(prevSummary) != "" {
+		for _, line := range strings.Split(prevSummary, "\n") {
+			trimmedLine := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmedLine, "- `") && strings.Contains(trimmedLine, "` (") {
+				if !filesSeen[trimmedLine] {
+					filesSeen[trimmedLine] = true
+					filesModified = append(filesModified, trimmedLine)
+				}
+			}
+		}
+	}
 	for _, t := range oldTurns {
 		tm, ok := t.(map[string]any)
 		if !ok {
@@ -2102,19 +2149,13 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 	}
 	summaryBuilder.WriteString("</summary>\n")
 
-	summaryTurn := map[string]any{
-		"id":        "turn_summary_" + generateID(8),
-		"role":      "agent",
-		"text":      "[Compacted Session Summary]\n\n" + summaryBuilder.String(),
-		"timestamp": time.Now().Format("15:04"),
-		"model":     "system",
-	}
+	summaryText := "[Compacted Session Summary]\n\n" + summaryBuilder.String()
 
-	newTurns := make([]any, 0, len(recentTurns)+1)
-	newTurns = append(newTurns, summaryTurn)
-	newTurns = append(newTurns, recentTurns...)
-
-	targetConv["turns"] = newTurns
+	// Preserve ALL visible turns in targetConv["turns"] so long conversations are NEVER deleted from the UI.
+	// Store the compacted LLM context checkpoint separately so buildConversationHistoryMessages stays lean.
+	targetConv["compacted_summary"] = summaryText
+	targetConv["compacted_up_to"] = cutoff
+	targetConv["compacted_at"] = time.Now().Unix()
 	targetConv["updated_at"] = time.Now().Unix()
 
 	// Also compact messages history if present
@@ -2335,6 +2376,20 @@ func (hm *HarnessManager) UndoToTurn(convID string, turnID string, turnIndex int
 
 	turnsRemoved := len(turns) - cutoffIdx
 	conv["turns"] = turns[:cutoffIdx]
+	compactedUpTo := 0
+	switch v := conv["compacted_up_to"].(type) {
+	case int:
+		compactedUpTo = v
+	case int64:
+		compactedUpTo = int(v)
+	case float64:
+		compactedUpTo = int(v)
+	}
+	if compactedUpTo > cutoffIdx {
+		delete(conv, "compacted_summary")
+		delete(conv, "compacted_up_to")
+		delete(conv, "compacted_at")
+	}
 
 	var newMsgs []any
 	for _, t := range turns[:cutoffIdx] {
@@ -2635,8 +2690,215 @@ func (hm *HarnessManager) AddWorkspace(wsPath, name string) (map[string]any, err
 		"status":           "ok",
 		"workspace":        foundEntry,
 		"workspaces":       hm.state["workspaces"],
+		"workspace_groups": hm.state["workspace_groups"],
 		"active_workspace": absPath,
 		"workspace_files":  workspace.ListWorkspaceFiles(absPath, 400),
+	}, nil
+}
+
+// findWorkspaceLocked locates a workspace entry by path, id, or name. Caller must hold hm.mu.
+func (hm *HarnessManager) findWorkspaceLocked(target string) map[string]any {
+	t := strings.TrimSpace(target)
+	if t == "" {
+		return nil
+	}
+	tClean := filepath.Clean(t)
+	workspaces, _ := hm.state["workspaces"].([]any)
+	for _, w := range workspaces {
+		wm, ok := w.(map[string]any)
+		if !ok {
+			continue
+		}
+		p := fmt.Sprint(wm["path"])
+		id := fmt.Sprint(wm["id"])
+		if strings.EqualFold(p, t) || strings.EqualFold(filepath.Clean(p), tClean) || id == t {
+			return wm
+		}
+	}
+	for _, w := range workspaces {
+		wm, ok := w.(map[string]any)
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(fmt.Sprint(wm["name"]), t) {
+			return wm
+		}
+	}
+	return nil
+}
+
+// RenameWorkspace updates ONLY the display name of a project in Unjess without renaming its directory on disk.
+func (hm *HarnessManager) RenameWorkspace(target, newName string) (map[string]any, error) {
+	trimmed := strings.TrimSpace(newName)
+	if trimmed == "" {
+		return nil, fmt.Errorf("new project name cannot be empty")
+	}
+
+	hm.mu.Lock()
+	defer hm.mu.Unlock()
+
+	wm := hm.findWorkspaceLocked(target)
+	if wm == nil {
+		return nil, fmt.Errorf("workspace not found: %s", target)
+	}
+	wm["name"] = trimmed
+	_ = hm.saveStateLocked()
+
+	return map[string]any{
+		"status":           "ok",
+		"workspace":        wm,
+		"workspaces":       hm.state["workspaces"],
+		"workspace_groups": hm.state["workspace_groups"],
+	}, nil
+}
+
+// SetWorkspaceGroup assigns a project to a named sidebar folder/group (or "" to ungroup).
+func (hm *HarnessManager) SetWorkspaceGroup(target, groupName string) (map[string]any, error) {
+	group := strings.TrimSpace(groupName)
+
+	hm.mu.Lock()
+	defer hm.mu.Unlock()
+
+	wm := hm.findWorkspaceLocked(target)
+	if wm == nil {
+		return nil, fmt.Errorf("workspace not found: %s", target)
+	}
+	if group == "" {
+		delete(wm, "group")
+	} else {
+		wm["group"] = group
+		hm.ensureWorkspaceGroupLocked(group)
+	}
+	_ = hm.saveStateLocked()
+
+	return map[string]any{
+		"status":           "ok",
+		"workspace":        wm,
+		"workspaces":       hm.state["workspaces"],
+		"workspace_groups": hm.state["workspace_groups"],
+	}, nil
+}
+
+func (hm *HarnessManager) ensureWorkspaceGroupLocked(group string) {
+	g := strings.TrimSpace(group)
+	if g == "" {
+		return
+	}
+	raw, _ := hm.state["workspace_groups"].([]any)
+	for _, item := range raw {
+		if strings.EqualFold(strings.TrimSpace(fmt.Sprint(item)), g) {
+			return
+		}
+	}
+	raw = append(raw, g)
+	hm.state["workspace_groups"] = raw
+}
+
+// CreateWorkspaceGroup creates a named project folder/group in the sidebar.
+func (hm *HarnessManager) CreateWorkspaceGroup(name string) (map[string]any, error) {
+	g := strings.TrimSpace(name)
+	if g == "" {
+		return nil, fmt.Errorf("workspace folder name cannot be empty")
+	}
+	hm.mu.Lock()
+	defer hm.mu.Unlock()
+
+	hm.ensureWorkspaceGroupLocked(g)
+	_ = hm.saveStateLocked()
+
+	return map[string]any{
+		"status":           "ok",
+		"group":            g,
+		"workspace_groups": hm.state["workspace_groups"],
+		"workspaces":       hm.state["workspaces"],
+	}, nil
+}
+
+// RenameWorkspaceGroup renames a sidebar project folder and updates all projects assigned to it.
+func (hm *HarnessManager) RenameWorkspaceGroup(oldName, newName string) (map[string]any, error) {
+	oldG := strings.TrimSpace(oldName)
+	newG := strings.TrimSpace(newName)
+	if oldG == "" || newG == "" {
+		return nil, fmt.Errorf("old and new folder names are required")
+	}
+
+	hm.mu.Lock()
+	defer hm.mu.Unlock()
+
+	raw, _ := hm.state["workspace_groups"].([]any)
+	updated := make([]any, 0, len(raw))
+	seen := make(map[string]bool)
+	for _, item := range raw {
+		s := strings.TrimSpace(fmt.Sprint(item))
+		if s == "" {
+			continue
+		}
+		if strings.EqualFold(s, oldG) {
+			s = newG
+		}
+		k := strings.ToLower(s)
+		if !seen[k] {
+			seen[k] = true
+			updated = append(updated, s)
+		}
+	}
+	if !seen[strings.ToLower(newG)] {
+		updated = append(updated, newG)
+	}
+	hm.state["workspace_groups"] = updated
+
+	workspaces, _ := hm.state["workspaces"].([]any)
+	for _, w := range workspaces {
+		if wm, ok := w.(map[string]any); ok {
+			if strings.EqualFold(strings.TrimSpace(fmt.Sprint(wm["group"])), oldG) {
+				wm["group"] = newG
+			}
+		}
+	}
+
+	_ = hm.saveStateLocked()
+	return map[string]any{
+		"status":           "ok",
+		"group":            newG,
+		"workspace_groups": hm.state["workspace_groups"],
+		"workspaces":       hm.state["workspaces"],
+	}, nil
+}
+
+// DeleteWorkspaceGroup removes a sidebar project folder and ungroups any projects inside it (projects are kept).
+func (hm *HarnessManager) DeleteWorkspaceGroup(name string) (map[string]any, error) {
+	g := strings.TrimSpace(name)
+	if g == "" {
+		return nil, fmt.Errorf("folder name is required")
+	}
+
+	hm.mu.Lock()
+	defer hm.mu.Unlock()
+
+	raw, _ := hm.state["workspace_groups"].([]any)
+	updated := make([]any, 0, len(raw))
+	for _, item := range raw {
+		s := strings.TrimSpace(fmt.Sprint(item))
+		if s != "" && !strings.EqualFold(s, g) {
+			updated = append(updated, s)
+		}
+	}
+	hm.state["workspace_groups"] = updated
+
+	workspaces, _ := hm.state["workspaces"].([]any)
+	for _, w := range workspaces {
+		if wm, ok := w.(map[string]any); ok {
+			if strings.EqualFold(strings.TrimSpace(fmt.Sprint(wm["group"])), g) {
+				delete(wm, "group")
+			}
+		}
+	}
+
+	_ = hm.saveStateLocked()
+	return map[string]any{
+		"status":           "ok",
+		"workspace_groups": hm.state["workspace_groups"],
+		"workspaces":       hm.state["workspaces"],
 	}, nil
 }
 
@@ -4801,6 +5063,30 @@ func buildConversationHistoryMessages(conv map[string]any, currentPrompt string,
 		histTurns = rawTurns[:len(rawTurns)-1]
 	}
 
+	// If this conversation has a non-destructive compaction checkpoint, feed the compacted summary
+	// plus only the uncompacted turns to the LLM while keeping full visual history intact for the UI.
+	compactedSummary, _ := conv["compacted_summary"].(string)
+	compactedUpTo := 0
+	switch v := conv["compacted_up_to"].(type) {
+	case int:
+		compactedUpTo = v
+	case int64:
+		compactedUpTo = int(v)
+	case float64:
+		compactedUpTo = int(v)
+	}
+	if strings.TrimSpace(compactedSummary) != "" && compactedUpTo > 0 {
+		histMessages = append(histMessages, llm.Message{
+			Role:    "assistant",
+			Content: compactedSummary,
+		})
+		if compactedUpTo < len(histTurns) {
+			histTurns = histTurns[compactedUpTo:]
+		} else {
+			histTurns = nil
+		}
+	}
+
 	if len(histTurns) > 24 {
 		histTurns = histTurns[len(histTurns)-24:]
 	}
@@ -5096,8 +5382,18 @@ func buildConversationHistoryMessages(conv map[string]any, currentPrompt string,
 // RunAgentTurn executes an autonomous multi-turn coding agent loop for a user turn.
 func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest) (map[string]any, error) {
 	wsPath := strings.TrimSpace(req.Workspace)
+	reqIsQuick := wsPath == "__quick__"
+	if reqIsQuick {
+		wsPath = ""
+	}
 	if wsPath == "" {
-		wsPath = hm.ActiveWorkspace()
+		if reqIsQuick {
+			if def, err := workspace.DefaultQuickWorkspace(); err == nil {
+				wsPath = def
+			}
+		} else {
+			wsPath = hm.ActiveWorkspace()
+		}
 	}
 	if wsPath == "" {
 		def, err := workspace.DefaultQuickWorkspace()
@@ -5144,7 +5440,15 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		hm.state["conversations"] = convs
 	}
 
-	if strings.TrimSpace(req.Workspace) == "" {
+	convMode, _ := conv["mode"].(string)
+	if convMode == "quick" {
+		// Preserve quick-chat isolation: never let an active project workspace overwrite a quick chat's scratchpad
+		if cw, _ := conv["workspace"].(string); cw != "" && !workspace.IsInternalUnjessDir(cw) {
+			wsPath = cw
+		} else if def, err := workspace.DefaultQuickWorkspace(); err == nil && def != "" {
+			wsPath = def
+		}
+	} else if strings.TrimSpace(req.Workspace) == "" || reqIsQuick {
 		if cw, _ := conv["workspace"].(string); cw != "" && !workspace.IsInternalUnjessDir(cw) {
 			wsPath = cw
 		}
@@ -5333,10 +5637,20 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	conv["updated_at"] = time.Now().Unix()
 	_ = hm.saveStateLocked()
 	turnCountNow := len(conv["turns"].([]any))
+	compactedUpToNow := 0
+	switch v := conv["compacted_up_to"].(type) {
+	case int:
+		compactedUpToNow = v
+	case int64:
+		compactedUpToNow = int(v)
+	case float64:
+		compactedUpToNow = int(v)
+	}
+	uncompactedTurns := turnCountNow - compactedUpToNow
 	enableAutoHistoryCompact := hm.settings != nil && hm.settings.EnableCompaction
 	hm.mu.Unlock()
 
-	if enableAutoHistoryCompact && turnCountNow > 25 {
+	if enableAutoHistoryCompact && uncompactedTurns > 25 {
 		if _, cErr := hm.CompactConversation(convID); cErr == nil {
 			hm.mu.RLock()
 			if refreshed := hm.findConversationLocked(convID); refreshed != nil {
@@ -5716,7 +6030,8 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		hm.liveMu.Unlock()
 	}()
 
-	messages := buildConversationHistoryMessages(conv, effectivePrompt, llmImages, !isChatMode && !isCvetkaModel)
+	useXMLToolHistory := isCvetkaModel && !strings.Contains(strings.ToLower(model), "gemma-4") && !strings.Contains(strings.ToLower(model), "gemma4")
+	messages := buildConversationHistoryMessages(conv, effectivePrompt, llmImages, !useXMLToolHistory)
 
 	maxIter := 200
 	if hm.settings != nil && hm.settings.MaxIterations > 0 {
@@ -6119,17 +6434,17 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 			}
 
 			// Autonomous Continuation Invariant:
-			// If the model emitted intermediate narration without calling tools or stopped on an empty turn (thinking-only),
-			// nudge the model autonomously instead of prematurely breaking the loop or dumping raw internal thoughts.
+			// If the model emitted intermediate narration without calling tools or stopped on an empty turn,
+			// nudge the model autonomously instead of prematurely breaking the loop or returning a blank bubble.
 			if iter < maxIter-1 && consecutiveTextNudges < 2 {
 				isTransitional := !isChatMode && !isCvetkaModel && isTransitionalNarration(res.Content)
-				isEmptyTurn := strings.TrimSpace(res.Content) == "" && strings.TrimSpace(thoughtContent) != ""
+				isEmptyTurn := strings.TrimSpace(res.Content) == ""
 
 				if isTransitional || isEmptyTurn {
 					consecutiveTextNudges++
 					nudgePrompt := fmt.Sprintf("[System Guidance]: You provided intermediate commentary without invoking any tools. In autonomous mode, you must not narrate your intent without acting. If you need to inspect files, execute commands, or edit code, CALL THE RELEVANT TOOL IMMEDIATELY now. If you are completely finished, provide your final response directly answering the user's request (%q) without mentioning this system guidance.", truncateStr(req.Prompt, 240))
 					if isEmptyTurn {
-						nudgePrompt = fmt.Sprintf("[System Guidance]: You completed your reasoning but did not invoke any tools or output a final answer. Invoke the required tool (such as `web_search` or `read_url`) immediately now, or write your final user-facing response directly answering the user's request (%q).", truncateStr(req.Prompt, 240))
+						nudgePrompt = fmt.Sprintf("[System Guidance]: Your previous response was empty. Please invoke the required tool (such as `browser_use`, `web_search`, or `read_url`) immediately now, or write your complete user-facing answer to the user's request (%q).", truncateStr(req.Prompt, 240))
 					}
 					messages = append(messages, llm.Message{
 						Role:     "assistant",

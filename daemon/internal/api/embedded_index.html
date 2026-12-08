@@ -229,7 +229,7 @@
       </div>
       <button id="btn-header-version" type="button" class="!hidden items-center space-x-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-700/60 transition cursor-pointer select-none" title="Unjess Version & Updates (Click to check)">
         <span id="header-version-dot" class="hidden w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
-        <span id="header-version-text">v3.1.5</span>
+        <span id="header-version-text">v3.1.6</span>
       </button>
       <span id="backend-status-pill" class="!hidden">
         <span id="backend-status-dot"></span>
@@ -326,9 +326,11 @@
 
       <!-- Primary Navigation Links -->
       <nav class="p-2 space-y-0.5 border-b border-unjessBorder text-xs font-medium">
-        <button id="nav-btn-chat" onclick="switchNavTab('chat')" class="w-full flex items-center space-x-2.5 px-3 py-1.5 rounded-md bg-unjessCard text-white border border-unjessBorder text-left transition">
-          <i data-lucide="message-square" class="w-4 h-4 text-unjessEmerald"></i>
-          <span>Chat</span>
+        <button id="nav-btn-chat" onclick="switchNavTab('chat')" class="w-full flex items-center justify-between px-3 py-1.5 rounded-md bg-unjessCard text-white border border-unjessBorder text-left transition">
+          <div class="flex items-center space-x-2.5">
+            <i data-lucide="message-square" class="w-4 h-4 text-unjessEmerald"></i>
+            <span>Chat</span>
+          </div>
         </button>
         <button id="nav-btn-agents" onclick="switchNavTab('agents')" class="w-full flex items-center justify-between px-3 py-1.5 rounded-md text-slate-400 hover:text-slate-200 hover:bg-unjessCard/50 text-left transition">
           <div class="flex items-center space-x-2.5">
@@ -358,9 +360,11 @@
           </div>
           <span id="nav-files-count" class="text-[10px] font-mono bg-slate-800 text-slate-400 px-1.5 py-0.2 rounded">0</span>
         </button>
-        <button id="nav-btn-settings" onclick="switchNavTab('settings')" class="w-full flex items-center space-x-2.5 px-3 py-1.5 rounded-md text-slate-400 hover:text-slate-200 hover:bg-unjessCard/50 text-left transition">
-          <i data-lucide="settings" class="w-4 h-4 text-slate-400"></i>
-          <span>Settings</span>
+        <button id="nav-btn-settings" onclick="switchNavTab('settings')" class="w-full flex items-center justify-between px-3 py-1.5 rounded-md text-slate-400 hover:text-slate-200 hover:bg-unjessCard/50 text-left transition">
+          <div class="flex items-center space-x-2.5">
+            <i data-lucide="settings" class="w-4 h-4 text-slate-400"></i>
+            <span>Settings</span>
+          </div>
         </button>
       </nav>
 
@@ -378,6 +382,9 @@
               <span id="projects-section-count" class="text-[10px] font-mono text-zinc-500 flex-shrink-0"></span>
             </button>
             <div class="flex items-center space-x-0.5 flex-shrink-0">
+              <button id="btn-add-workspace-group" type="button" class="text-zinc-400 hover:text-white p-1 rounded hover:bg-zinc-800/80 transition" title="New Workspace Folder (Group Projects)">
+                <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+              </button>
               <button id="btn-add-workspace" type="button" class="text-zinc-400 hover:text-white p-1 rounded hover:bg-zinc-800/80 transition" title="Add Project Workspace">
                 <i data-lucide="folder-plus" class="w-3.5 h-3.5"></i>
               </button>
@@ -1655,6 +1662,13 @@
                     <input id="settings-enable-stuck" type="checkbox" checked class="rounded border-slate-700 bg-slate-900 text-zinc-300 focus:ring-0">
                     <label for="settings-enable-stuck" class="text-slate-300 font-medium select-none cursor-pointer">Enable stuck loop detection (breaks repetitive tool retries)</label>
                   </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center space-x-2">
+                      <input id="settings-enable-completion-sound" type="checkbox" checked class="rounded border-slate-700 bg-slate-900 text-zinc-300 focus:ring-0">
+                      <label for="settings-enable-completion-sound" class="text-slate-300 font-medium select-none cursor-pointer">Play sound notification when Unjess finishes a request</label>
+                    </div>
+                    <button id="btn-test-completion-sound" type="button" onclick="playCompletionSound(false, true)" class="px-2 py-0.5 rounded border border-white/10 bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition flex-shrink-0">Test</button>
+                  </div>
                 </div>
 
                 <div class="border-t border-unjessBorder pt-4 text-xs space-y-2">
@@ -1866,7 +1880,7 @@
                   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-unjessBorder pb-4">
                     <div class="space-y-1">
                       <div class="flex items-center space-x-2.5">
-                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.1.5</span>
+                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.1.6</span>
                         <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60">
                           Go + Rust Native Engine • unjess.si
                         </span>
@@ -1878,7 +1892,7 @@
                       <!-- Status Pill -->
                       <span id="update-check-status-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center space-x-1.5 bg-zinc-900 border border-zinc-700/60 text-zinc-300">
                         <span id="update-status-badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span id="update-status-badge-text">Up to date (v3.1.5)</span>
+                        <span id="update-status-badge-text">Up to date (v3.1.6)</span>
                       </span>
 
                       <!-- Check for Updates Button -->
@@ -2743,6 +2757,16 @@
       rightInspectorOpen: false,
       leftSidebarWidth: parseInt(localStorage.getItem('unjess_left_sidebar_width') || '245', 10),
       rightInspectorWidth: parseInt(localStorage.getItem('unjess_right_inspector_width') || '320', 10),
+      workspaceGroups: [],
+      enableCompletionSound: true,
+      collapsedWorkspaceGroups: (() => {
+        try {
+          const parsed = JSON.parse(localStorage.getItem('unjess_collapsed_workspace_groups') || '{}');
+          return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+        } catch (e) {
+          return {};
+        }
+      })(),
       collapsedProjectFolders: (() => {
         try {
           const parsed = JSON.parse(localStorage.getItem('unjess_collapsed_project_folders') || '{}');
@@ -4570,12 +4594,236 @@
       return (p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
     }
 
+    let _unjessAudioCtx = null;
+    function playCompletionSound(isError = false, force = false) {
+      if (!force && state.enableCompletionSound === false) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!_unjessAudioCtx) {
+          _unjessAudioCtx = new AudioCtx();
+        }
+        if (_unjessAudioCtx.state === 'suspended') {
+          _unjessAudioCtx.resume().catch(() => {});
+        }
+        const now = _unjessAudioCtx.currentTime;
+        const notes = isError ? [440, 349.23] : [587.33, 880]; // D5 -> A5 crisp pleasant chime
+        notes.forEach((freq, idx) => {
+          const osc = _unjessAudioCtx.createOscillator();
+          const gain = _unjessAudioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.09);
+          gain.gain.setValueAtTime(0.0001, now + idx * 0.09);
+          gain.gain.exponentialRampToValueAtTime(0.09, now + idx * 0.09 + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.09 + 0.22);
+          osc.connect(gain);
+          gain.connect(_unjessAudioCtx.destination);
+          osc.start(now + idx * 0.09);
+          osc.stop(now + idx * 0.09 + 0.24);
+        });
+      } catch (e) {
+        console.debug('Completion sound skipped:', e);
+      }
+    }
+
+    async function createQuickChat(title = '') {
+      expandQuickChatsSection();
+      try {
+        const resp = await fetch(`${API_BASE}/api/harness/conversations`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: title || 'Quick Chat',
+            workspace: '__quick__',
+            mode: 'quick'
+          })
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.workspaces) state.workspaces = data.workspaces;
+          if (data.conversation) {
+            data.conversation.mode = 'quick';
+            const existingIdx = state.conversations.findIndex(c => c.id === data.conversation.id);
+            if (existingIdx !== -1) {
+              state.conversations[existingIdx] = data.conversation;
+            } else {
+              state.conversations.unshift(data.conversation);
+            }
+            selectConversation(data.conversation.id);
+          }
+          renderSidebarProjectsTree();
+          switchNavTab('chat');
+          const input = document.getElementById('chat-input-textarea');
+          if (input) input.focus();
+          return;
+        }
+      } catch (e) {
+        console.warn('Failed creating quick chat:', e);
+      }
+      const newConv = {
+        id: 'conv_' + Date.now().toString(36),
+        title: title || 'Quick Chat',
+        workspace: '__quick__',
+        mode: 'quick',
+        updated_at: Date.now() / 1000,
+        turns: []
+      };
+      state.conversations.unshift(newConv);
+      selectConversation(newConv.id);
+      renderSidebarProjectsTree();
+      switchNavTab('chat');
+      const input = document.getElementById('chat-input-textarea');
+      if (input) input.focus();
+    }
+
     function saveSidebarCollapseState() {
       try {
         localStorage.setItem('unjess_collapsed_project_folders', JSON.stringify(state.collapsedProjectFolders || {}));
+        localStorage.setItem('unjess_collapsed_workspace_groups', JSON.stringify(state.collapsedWorkspaceGroups || {}));
         localStorage.setItem('unjess_projects_section_collapsed', String(Boolean(state.projectsSectionCollapsed)));
         localStorage.setItem('unjess_quick_chats_section_collapsed', String(Boolean(state.quickChatsSectionCollapsed)));
       } catch (e) {}
+    }
+
+    function toggleWorkspaceGroupCollapse(groupName) {
+      const key = String(groupName || '').trim().toLowerCase();
+      if (!key) return;
+      state.collapsedWorkspaceGroups = state.collapsedWorkspaceGroups || {};
+      if (state.collapsedWorkspaceGroups[key]) {
+        delete state.collapsedWorkspaceGroups[key];
+      } else {
+        state.collapsedWorkspaceGroups[key] = true;
+      }
+      saveSidebarCollapseState();
+      renderSidebarProjectsTree();
+    }
+
+    async function promptCreateWorkspaceGroup() {
+      const name = prompt('New workspace folder name (e.g. Floyo):');
+      if (!name || !name.trim()) return;
+      const trimmed = name.trim();
+      try {
+        const resp = await fetch(`${API_BASE}/api/harness/workspace-groups`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: trimmed })
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (Array.isArray(data.workspace_groups)) state.workspaceGroups = data.workspace_groups;
+          if (Array.isArray(data.workspaces)) state.workspaces = data.workspaces;
+          state.projectsSectionCollapsed = false;
+          saveSidebarCollapseState();
+          renderSidebarProjectsTree();
+          showToast(`Created workspace folder "${trimmed}"`, 'success');
+          return;
+        }
+      } catch (e) {
+        console.warn('Failed creating workspace folder:', e);
+      }
+    }
+
+    async function renameWorkspaceGroup(oldName) {
+      const next = prompt(`Rename workspace folder "${oldName}":`, oldName);
+      if (!next || !next.trim() || next.trim() === oldName) return;
+      const trimmed = next.trim();
+      try {
+        const resp = await fetch(`${API_BASE}/api/harness/workspace-groups/rename`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ old_name: oldName, new_name: trimmed })
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (Array.isArray(data.workspace_groups)) state.workspaceGroups = data.workspace_groups;
+          if (Array.isArray(data.workspaces)) state.workspaces = data.workspaces;
+          renderSidebarProjectsTree();
+          showToast(`Renamed folder to "${trimmed}"`, 'success');
+        }
+      } catch (e) {
+        console.warn('Failed renaming workspace folder:', e);
+      }
+    }
+
+    async function deleteWorkspaceGroup(groupName) {
+      if (!confirm(`Remove workspace folder "${groupName}"? Projects inside will NOT be deleted — they will move back to top-level Projects.`)) return;
+      try {
+        const resp = await fetch(`${API_BASE}/api/harness/workspace-groups/delete`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: groupName })
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (Array.isArray(data.workspace_groups)) state.workspaceGroups = data.workspace_groups;
+          if (Array.isArray(data.workspaces)) state.workspaces = data.workspaces;
+          renderSidebarProjectsTree();
+          showToast(`Removed folder "${groupName}"`, 'info');
+        }
+      } catch (e) {
+        console.warn('Failed deleting workspace folder:', e);
+      }
+    }
+
+    async function renameWorkspaceDisplay(ws) {
+      if (!ws || !ws.path) return;
+      const currentName = ws.name || ws.path.split(/[/\\]/).filter(Boolean).pop() || 'project';
+      const next = prompt(`Rename project display name in Unjess (folder on disk will NOT change):`, currentName);
+      if (!next || !next.trim() || next.trim() === currentName) return;
+      const trimmed = next.trim();
+      try {
+        const resp = await fetch(`${API_BASE}/api/harness/workspaces/rename`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: ws.path, id: ws.id || '', name: trimmed })
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (Array.isArray(data.workspaces)) state.workspaces = data.workspaces;
+          if (normPath(ws.path) === normPath(state.activeWorkspace)) {
+            updateWorkspaceUI(ws.path, false);
+          }
+          renderSidebarProjectsTree();
+          showToast(`Renamed project to "${trimmed}"`, 'success');
+        }
+      } catch (e) {
+        console.warn('Failed renaming project:', e);
+      }
+    }
+
+    async function assignWorkspaceGroup(ws, targetGroup) {
+      if (!ws || !ws.path) return;
+      const group = String(targetGroup || '').trim();
+      try {
+        const resp = await fetch(`${API_BASE}/api/harness/workspaces/group`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: ws.path, id: ws.id || '', group })
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (Array.isArray(data.workspaces)) state.workspaces = data.workspaces;
+          if (Array.isArray(data.workspace_groups)) state.workspaceGroups = data.workspace_groups;
+          renderSidebarProjectsTree();
+          showToast(group ? `Moved "${ws.name || 'project'}" into "${group}"` : `Moved "${ws.name || 'project'}" to top-level Projects`, 'success');
+        }
+      } catch (e) {
+        console.warn('Failed moving project to folder:', e);
+      }
+    }
+
+    async function promptMoveWorkspaceToGroup(ws) {
+      if (!ws || !ws.path) return;
+      const existing = Array.from(new Set([
+        ...(Array.isArray(state.workspaceGroups) ? state.workspaceGroups : []),
+        ...(state.workspaces || []).map(w => (w && w.group) ? String(w.group).trim() : '').filter(Boolean)
+      ]));
+      const hint = existing.length > 0
+        ? `Existing folders: ${existing.join(', ')}\n\nEnter a folder name to move "${ws.name || 'project'}" into (or leave blank to ungroup):`
+        : `Enter a new workspace folder name for "${ws.name || 'project'}" (e.g. Floyo), or leave blank to ungroup:`;
+      const res = prompt(hint, ws.group || '');
+      if (res === null) return;
+      await assignWorkspaceGroup(ws, res.trim());
     }
 
     function toggleProjectsSection() {
@@ -4763,156 +5011,309 @@
         projectsCountEl.textContent = projectsCollapsed && projectWorkspaces.length > 0 ? `(${projectWorkspaces.length})` : '';
       }
 
-      // 2. Render Projects Tree
+      // 2. Render Projects Tree (grouped by Workspace Folders + ungrouped top-level projects)
       if (projectsContainer) {
         projectsContainer.classList.toggle('hidden', projectsCollapsed);
         projectsContainer.innerHTML = '';
 
+        // Allow dropping a project onto the Projects header to ungroup it
+        if (projectsToggleBtn && !projectsToggleBtn.dataset.dropBound) {
+          projectsToggleBtn.dataset.dropBound = 'true';
+          projectsToggleBtn.addEventListener('dragover', (e) => {
+            if (e.dataTransfer && e.dataTransfer.types.includes('text/unjess-ws-path')) {
+              e.preventDefault();
+              projectsToggleBtn.classList.add('ring-1', 'ring-sky-400/60');
+            }
+          });
+          projectsToggleBtn.addEventListener('dragleave', () => {
+            projectsToggleBtn.classList.remove('ring-1', 'ring-sky-400/60');
+          });
+          projectsToggleBtn.addEventListener('drop', (e) => {
+            e.preventDefault();
+            projectsToggleBtn.classList.remove('ring-1', 'ring-sky-400/60');
+            const wsPath = e.dataTransfer.getData('text/unjess-ws-path');
+            const wsObj = (state.workspaces || []).find(w => normPath(w.path) === normPath(wsPath));
+            if (wsObj) assignWorkspaceGroup(wsObj, '');
+          });
+        }
+
+        const renderProjectBlock = (ws) => {
+          const wsNorm = normPath(ws.path);
+          const isWsActive = wsNorm === normPath(state.activeWorkspace);
+          const wsConvs = wsConvsByNorm.get(wsNorm) || [];
+          const isFolderCollapsed = Boolean(state.collapsedProjectFolders[wsNorm]);
+
+          const projectBlock = document.createElement('div');
+          projectBlock.className = 'space-y-0.5';
+
+          // Project Folder Header Row
+          const folderRow = document.createElement('div');
+          folderRow.draggable = true;
+          folderRow.className = `group flex items-center justify-between px-1.5 py-1 rounded-lg cursor-pointer transition select-none ${
+            isWsActive ? 'text-white font-semibold' : 'hover:bg-zinc-800/30'
+          }`;
+
+          folderRow.addEventListener('dragstart', (e) => {
+            if (e.dataTransfer) {
+              e.dataTransfer.setData('text/unjess-ws-path', ws.path);
+              e.dataTransfer.effectAllowed = 'move';
+            }
+          });
+
+          const wsDisplayName = ws.name || ws.path.split(/[/\\]/).filter(Boolean).pop() || 'project';
+          folderRow.innerHTML = `
+            <div class="flex items-center space-x-1.5 min-w-0 pr-1 flex-1">
+              <button type="button" class="btn-toggle-folder-collapse p-0.5 -ml-0.5 rounded text-zinc-500 hover:text-zinc-200 hover:bg-zinc-700/60 transition flex-shrink-0 cursor-pointer" aria-expanded="${!isFolderCollapsed}" title="${isFolderCollapsed ? 'Expand' : 'Collapse'} ${escapeHtml(wsDisplayName)} chats">
+                <span class="sidebar-chevron ${isFolderCollapsed ? 'is-collapsed' : ''} inline-flex items-center justify-center">
+                  <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
+                </span>
+              </button>
+              <i data-lucide="folder" class="w-3.5 h-3.5 ${isWsActive ? 'text-emerald-400 fill-emerald-400/20' : 'text-zinc-500'} flex-shrink-0"></i>
+              <span class="ws-display-name truncate text-xs font-medium ${isWsActive ? 'text-white font-semibold' : 'text-zinc-400 group-hover:text-zinc-200'}" title="${escapeHtml(ws.path)} (double-click to rename)">
+                ${escapeHtml(wsDisplayName)}
+              </span>
+            </div>
+            <div class="flex items-center space-x-0.5 flex-shrink-0">
+              ${isFolderCollapsed && wsConvs.length > 0 ? `<span class="text-[10px] font-mono text-zinc-500 px-1 rounded bg-zinc-800/70" title="${wsConvs.length} chat(s) hidden">${wsConvs.length}</span>` : ''}
+              <button type="button" class="btn-rename-ws hidden group-hover:inline-flex text-zinc-500 hover:text-zinc-200 p-0.5 rounded hover:bg-zinc-700/60 transition" title="Rename project display name (does not rename folder on disk)">
+                <i data-lucide="edit-2" class="w-3 h-3"></i>
+              </button>
+              <button type="button" class="btn-move-ws-group hidden group-hover:inline-flex text-zinc-500 hover:text-sky-400 p-0.5 rounded hover:bg-zinc-700/60 transition" title="Move project into a workspace folder">
+                <i data-lucide="folder-input" class="w-3 h-3"></i>
+              </button>
+              <button type="button" class="btn-delete-ws hidden group-hover:inline-flex text-zinc-500 hover:text-red-400 p-0.5 rounded hover:bg-zinc-700/60 transition" title="Remove project ${escapeHtml(wsDisplayName)}">
+                <i data-lucide="trash-2" class="w-3 h-3"></i>
+              </button>
+              <button type="button" class="btn-new-conv-in-ws text-zinc-400 hover:text-white p-0.5 rounded hover:bg-zinc-700/60 transition" title="New conversation in ${escapeHtml(wsDisplayName)}">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          `;
+
+          folderRow.addEventListener('dblclick', (e) => {
+            if (e.target.closest('button')) return;
+            e.stopPropagation();
+            renameWorkspaceDisplay(ws);
+          });
+
+          folderRow.addEventListener('click', (e) => {
+            if (e.target.closest('.btn-rename-ws')) {
+              e.stopPropagation();
+              renameWorkspaceDisplay(ws);
+              return;
+            }
+            if (e.target.closest('.btn-move-ws-group')) {
+              e.stopPropagation();
+              promptMoveWorkspaceToGroup(ws);
+              return;
+            }
+            if (e.target.closest('.btn-delete-ws')) {
+              e.stopPropagation();
+              openDeleteProjectModal(ws, wsConvs.length, e);
+              return;
+            }
+            if (e.target.closest('.btn-new-conv-in-ws')) {
+              e.stopPropagation();
+              createNewConversationInWorkspace(ws);
+              return;
+            }
+            if (e.target.closest('.btn-toggle-folder-collapse')) {
+              e.stopPropagation();
+              toggleProjectFolderCollapse(ws.path);
+              return;
+            }
+            if (wsConvs.length > 0 || isWsActive) {
+              toggleProjectFolderCollapse(ws.path);
+              return;
+            }
+            selectWorkspace(ws);
+          });
+
+          projectBlock.appendChild(folderRow);
+
+          // Nested Conversations List under the Folder (omitted when collapsed)
+          if (!isFolderCollapsed) {
+            const nestedContainer = document.createElement('div');
+            nestedContainer.className = 'pl-5 mt-0.5 space-y-0.5';
+
+            if (wsConvs.length === 0) {
+              if (isWsActive) {
+                nestedContainer.innerHTML = `<div class="px-2 py-1 text-[11px] text-zinc-500 font-mono select-none">No conversations yet</div>`;
+                projectBlock.appendChild(nestedContainer);
+              }
+            } else {
+              const isExpanded = Boolean(state.expandedProjects[ws.path]);
+              const visibleConvs = isExpanded ? wsConvs : wsConvs.slice(0, 6);
+
+              visibleConvs.forEach(conv => {
+                const isConvActive = conv.id === state.activeConvId;
+                const convRow = document.createElement('div');
+                convRow.className = isConvActive
+                  ? 'group flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-zinc-800/90 text-white font-medium cursor-pointer transition'
+                  : 'group flex items-center justify-between px-2.5 py-1.2 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50 cursor-pointer transition';
+
+                const timeLabel = formatRelativeTime(conv.updated_at || conv.created_at);
+                convRow.innerHTML = `
+                  <span class="truncate pr-2 text-[12px]">${escapeHtml(conv.title || 'New Coding Session')}</span>
+                  <div class="flex items-center space-x-1 flex-shrink-0">
+                    <span class="text-[11px] text-zinc-500 group-hover:hidden flex-shrink-0 font-mono">${timeLabel}</span>
+                    <button type="button" class="hidden group-hover:inline-flex text-zinc-400 hover:text-zinc-200 p-0.5 rounded transition btn-rename-conv" title="Rename conversation">
+                      <i data-lucide="edit-2" class="w-3 h-3"></i>
+                    </button>
+                    <button type="button" class="hidden group-hover:inline-flex text-zinc-400 hover:text-red-400 p-0.5 rounded transition btn-delete-conv" title="Delete conversation">
+                      <i data-lucide="trash-2" class="w-3 h-3"></i>
+                    </button>
+                  </div>
+                `;
+
+                convRow.addEventListener('click', (e) => {
+                  if (e.target.closest('.btn-rename-conv')) {
+                    e.stopPropagation();
+                    renameConversation(conv.id, e);
+                    return;
+                  }
+                  if (e.target.closest('.btn-delete-conv')) {
+                    e.stopPropagation();
+                    deleteConversation(conv.id, e);
+                    return;
+                  }
+                  selectConversation(conv.id);
+                });
+                convRow.addEventListener('dblclick', (e) => {
+                  e.stopPropagation();
+                  renameConversation(conv.id, e);
+                });
+
+                nestedContainer.appendChild(convRow);
+              });
+
+              if (wsConvs.length > 6) {
+                const expandBtn = document.createElement('button');
+                expandBtn.type = 'button';
+                expandBtn.className = 'px-2.5 py-1 text-[11px] text-zinc-500 hover:text-zinc-300 transition block text-left';
+                expandBtn.textContent = isExpanded ? 'Show less' : `See all (${wsConvs.length})`;
+                expandBtn.addEventListener('click', (e) => {
+                  e.stopPropagation();
+                  state.expandedProjects[ws.path] = !state.expandedProjects[ws.path];
+                  renderSidebarProjectsTree();
+                });
+                nestedContainer.appendChild(expandBtn);
+              }
+              projectBlock.appendChild(nestedContainer);
+            }
+          }
+
+          return projectBlock;
+        };
+
         if (!projectsCollapsed) {
-          if (projectWorkspaces.length === 0) {
+          // Collect all named workspace folders (from state.workspaceGroups + any ws.group values)
+          const groupNames = [];
+          const seenGroups = new Set();
+          (Array.isArray(state.workspaceGroups) ? state.workspaceGroups : []).forEach(g => {
+            const clean = String(g || '').trim();
+            if (clean && !seenGroups.has(clean.toLowerCase())) {
+              seenGroups.add(clean.toLowerCase());
+              groupNames.push(clean);
+            }
+          });
+          projectWorkspaces.forEach(ws => {
+            const g = String(ws.group || '').trim();
+            if (g && !seenGroups.has(g.toLowerCase())) {
+              seenGroups.add(g.toLowerCase());
+              groupNames.push(g);
+            }
+          });
+
+          if (projectWorkspaces.length === 0 && groupNames.length === 0) {
             projectsContainer.innerHTML = `
               <div class="px-2 py-1.5 text-[11px] text-zinc-500 font-mono">
                 No project workspaces open. Click "+" above to add a folder.
               </div>
             `;
           } else {
-            projectWorkspaces.forEach(ws => {
-              const wsNorm = normPath(ws.path);
-              const isWsActive = wsNorm === normPath(state.activeWorkspace);
-              const wsConvs = wsConvsByNorm.get(wsNorm) || [];
-              const isFolderCollapsed = Boolean(state.collapsedProjectFolders[wsNorm]);
+            // Render each Workspace Folder group first
+            groupNames.forEach(groupName => {
+              const gKey = groupName.toLowerCase();
+              const groupProjects = projectWorkspaces.filter(ws => String(ws.group || '').trim().toLowerCase() === gKey);
+              const isGroupCollapsed = Boolean((state.collapsedWorkspaceGroups || {})[gKey]);
 
-              const projectBlock = document.createElement('div');
-              projectBlock.className = 'space-y-0.5';
+              const groupBlock = document.createElement('div');
+              groupBlock.className = 'space-y-1 rounded-lg border border-white/[0.04] bg-zinc-900/30 p-1';
 
-              // Project Folder Header Row
-              const folderRow = document.createElement('div');
-              folderRow.className = `group flex items-center justify-between px-1.5 py-1 rounded-lg cursor-pointer transition select-none ${
-                isWsActive ? 'text-white font-semibold' : 'hover:bg-zinc-800/30'
-              }`;
-
-              const wsDisplayName = ws.name || ws.path.split(/[/\\]/).filter(Boolean).pop() || 'project';
-              folderRow.innerHTML = `
-                <div class="flex items-center space-x-1.5 min-w-0 pr-1 flex-1">
-                  <button type="button" class="btn-toggle-folder-collapse p-0.5 -ml-0.5 rounded text-zinc-500 hover:text-zinc-200 hover:bg-zinc-700/60 transition flex-shrink-0 cursor-pointer" aria-expanded="${!isFolderCollapsed}" title="${isFolderCollapsed ? 'Expand' : 'Collapse'} ${escapeHtml(wsDisplayName)} chats">
-                    <span class="sidebar-chevron ${isFolderCollapsed ? 'is-collapsed' : ''} inline-flex items-center justify-center">
-                      <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
-                    </span>
-                  </button>
-                  <i data-lucide="folder" class="w-3.5 h-3.5 ${isWsActive ? 'text-emerald-400 fill-emerald-400/20' : 'text-zinc-500'} flex-shrink-0"></i>
-                  <span class="truncate text-xs font-medium ${isWsActive ? 'text-white font-semibold' : 'text-zinc-400 group-hover:text-zinc-200'}" title="${escapeHtml(ws.path)}">
-                    ${escapeHtml(wsDisplayName)}
+              const groupHeader = document.createElement('div');
+              groupHeader.className = 'group flex items-center justify-between px-1.5 py-1 rounded-md cursor-pointer hover:bg-zinc-800/50 transition select-none';
+              groupHeader.innerHTML = `
+                <div class="flex items-center space-x-1.5 min-w-0 flex-1">
+                  <span class="sidebar-chevron ${isGroupCollapsed ? 'is-collapsed' : ''} inline-flex items-center justify-center text-zinc-500 flex-shrink-0">
+                    <i data-lucide="chevron-down" class="w-3 h-3"></i>
                   </span>
+                  <i data-lucide="layers" class="w-3.5 h-3.5 text-sky-400/80 flex-shrink-0"></i>
+                  <span class="truncate text-[11px] font-semibold text-zinc-200 tracking-wide">${escapeHtml(groupName)}</span>
+                  <span class="text-[10px] font-mono text-zinc-500 flex-shrink-0">(${groupProjects.length})</span>
                 </div>
-                <div class="flex items-center space-x-1 flex-shrink-0">
-                  ${isFolderCollapsed && wsConvs.length > 0 ? `<span class="text-[10px] font-mono text-zinc-500 px-1 rounded bg-zinc-800/70" title="${wsConvs.length} chat(s) hidden">${wsConvs.length}</span>` : ''}
-                  <button type="button" class="btn-delete-ws hidden group-hover:inline-flex text-zinc-500 hover:text-red-400 p-0.5 rounded hover:bg-zinc-700/60 transition" title="Remove project ${escapeHtml(wsDisplayName)}">
-                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                <div class="flex items-center space-x-0.5 flex-shrink-0">
+                  <button type="button" class="btn-rename-group hidden group-hover:inline-flex text-zinc-500 hover:text-zinc-200 p-0.5 rounded hover:bg-zinc-700/60 transition" title="Rename workspace folder">
+                    <i data-lucide="edit-2" class="w-3 h-3"></i>
                   </button>
-                  <button type="button" class="btn-new-conv-in-ws text-zinc-400 hover:text-white p-0.5 rounded hover:bg-zinc-700/60 transition" title="New conversation in ${escapeHtml(wsDisplayName)}">
-                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                  <button type="button" class="btn-delete-group hidden group-hover:inline-flex text-zinc-500 hover:text-red-400 p-0.5 rounded hover:bg-zinc-700/60 transition" title="Remove workspace folder (keeps projects)">
+                    <i data-lucide="trash-2" class="w-3 h-3"></i>
                   </button>
                 </div>
               `;
 
-              folderRow.addEventListener('click', (e) => {
-                if (e.target.closest('.btn-delete-ws')) {
+              groupHeader.addEventListener('click', (e) => {
+                if (e.target.closest('.btn-rename-group')) {
                   e.stopPropagation();
-                  openDeleteProjectModal(ws, wsConvs.length, e);
+                  renameWorkspaceGroup(groupName);
                   return;
                 }
-                if (e.target.closest('.btn-new-conv-in-ws')) {
+                if (e.target.closest('.btn-delete-group')) {
                   e.stopPropagation();
-                  createNewConversationInWorkspace(ws);
+                  deleteWorkspaceGroup(groupName);
                   return;
                 }
-                if (e.target.closest('.btn-toggle-folder-collapse')) {
-                  e.stopPropagation();
-                  toggleProjectFolderCollapse(ws.path);
-                  return;
-                }
-                if (wsConvs.length > 0 || isWsActive) {
-                  toggleProjectFolderCollapse(ws.path);
-                  return;
-                }
-                selectWorkspace(ws);
+                toggleWorkspaceGroupCollapse(groupName);
               });
 
-              projectBlock.appendChild(folderRow);
-
-              // Nested Conversations List under the Folder (omitted when collapsed)
-              if (!isFolderCollapsed) {
-                const nestedContainer = document.createElement('div');
-                nestedContainer.className = 'pl-5 mt-0.5 space-y-0.5';
-
-                if (wsConvs.length === 0) {
-                  if (isWsActive) {
-                    nestedContainer.innerHTML = `<div class="px-2 py-1 text-[11px] text-zinc-500 font-mono select-none">No conversations yet</div>`;
-                    projectBlock.appendChild(nestedContainer);
-                  }
-                } else {
-                  const isExpanded = Boolean(state.expandedProjects[ws.path]);
-                  const visibleConvs = isExpanded ? wsConvs : wsConvs.slice(0, 6);
-
-                  visibleConvs.forEach(conv => {
-                    const isConvActive = conv.id === state.activeConvId;
-                    const convRow = document.createElement('div');
-                    convRow.className = isConvActive
-                      ? 'group flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-zinc-800/90 text-white font-medium cursor-pointer transition'
-                      : 'group flex items-center justify-between px-2.5 py-1.2 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50 cursor-pointer transition';
-
-                    const timeLabel = formatRelativeTime(conv.updated_at || conv.created_at);
-                    convRow.innerHTML = `
-                      <span class="truncate pr-2 text-[12px]">${escapeHtml(conv.title || 'New Coding Session')}</span>
-                      <div class="flex items-center space-x-1 flex-shrink-0">
-                        <span class="text-[11px] text-zinc-500 group-hover:hidden flex-shrink-0 font-mono">${timeLabel}</span>
-                        <button type="button" class="hidden group-hover:inline-flex text-zinc-400 hover:text-zinc-200 p-0.5 rounded transition btn-rename-conv" title="Rename conversation">
-                          <i data-lucide="edit-2" class="w-3 h-3"></i>
-                        </button>
-                        <button type="button" class="hidden group-hover:inline-flex text-zinc-400 hover:text-red-400 p-0.5 rounded transition btn-delete-conv" title="Delete conversation">
-                          <i data-lucide="trash-2" class="w-3 h-3"></i>
-                        </button>
-                      </div>
-                    `;
-
-                    convRow.addEventListener('click', (e) => {
-                      if (e.target.closest('.btn-rename-conv')) {
-                        e.stopPropagation();
-                        renameConversation(conv.id, e);
-                        return;
-                      }
-                      if (e.target.closest('.btn-delete-conv')) {
-                        e.stopPropagation();
-                        deleteConversation(conv.id, e);
-                        return;
-                      }
-                      selectConversation(conv.id);
-                    });
-                    convRow.addEventListener('dblclick', (e) => {
-                      e.stopPropagation();
-                      renameConversation(conv.id, e);
-                    });
-
-                    nestedContainer.appendChild(convRow);
-                  });
-
-                  if (wsConvs.length > 6) {
-                    const expandBtn = document.createElement('button');
-                    expandBtn.type = 'button';
-                    expandBtn.className = 'px-2.5 py-1 text-[11px] text-zinc-500 hover:text-zinc-300 transition block text-left';
-                    expandBtn.textContent = isExpanded ? 'Show less' : `See all (${wsConvs.length})`;
-                    expandBtn.addEventListener('click', (e) => {
-                      e.stopPropagation();
-                      state.expandedProjects[ws.path] = !state.expandedProjects[ws.path];
-                      renderSidebarProjectsTree();
-                    });
-                    nestedContainer.appendChild(expandBtn);
-                  }
-                  projectBlock.appendChild(nestedContainer);
+              // Drag & drop projects into this Workspace Folder
+              groupBlock.addEventListener('dragover', (e) => {
+                if (e.dataTransfer && e.dataTransfer.types.includes('text/unjess-ws-path')) {
+                  e.preventDefault();
+                  groupBlock.classList.add('ring-1', 'ring-sky-400/70', 'bg-sky-950/20');
                 }
+              });
+              groupBlock.addEventListener('dragleave', () => {
+                groupBlock.classList.remove('ring-1', 'ring-sky-400/70', 'bg-sky-950/20');
+              });
+              groupBlock.addEventListener('drop', (e) => {
+                e.preventDefault();
+                groupBlock.classList.remove('ring-1', 'ring-sky-400/70', 'bg-sky-950/20');
+                const wsPath = e.dataTransfer.getData('text/unjess-ws-path');
+                const wsObj = (state.workspaces || []).find(w => normPath(w.path) === normPath(wsPath));
+                if (wsObj) assignWorkspaceGroup(wsObj, groupName);
+              });
+
+              groupBlock.appendChild(groupHeader);
+
+              if (!isGroupCollapsed) {
+                const groupList = document.createElement('div');
+                groupList.className = 'pl-2 space-y-1';
+                if (groupProjects.length === 0) {
+                  groupList.innerHTML = `<div class="px-2 py-1 text-[10px] text-zinc-500 italic select-none">Drag a project here or click the move icon</div>`;
+                } else {
+                  groupProjects.forEach(ws => groupList.appendChild(renderProjectBlock(ws)));
+                }
+                groupBlock.appendChild(groupList);
               }
 
-              projectsContainer.appendChild(projectBlock);
+              projectsContainer.appendChild(groupBlock);
+            });
+
+            // Render ungrouped top-level projects
+            const ungroupedProjects = projectWorkspaces.filter(ws => !String(ws.group || '').trim());
+            ungroupedProjects.forEach(ws => {
+              projectsContainer.appendChild(renderProjectBlock(ws));
             });
           }
         }
@@ -5086,6 +5487,7 @@
 
                 const hs = hData.state || {};
                 if (hs.workspaces && hs.workspaces.length > 0) state.workspaces = hs.workspaces;
+                if (Array.isArray(hs.workspace_groups)) state.workspaceGroups = hs.workspace_groups;
                 if (hs.conversations && hs.conversations.length > 0) {
                   state.conversations = hs.conversations;
                   if (isAgentRunning && activePendingTurn) {
@@ -8631,20 +9033,25 @@
       }
     }
 
-    function updateWorkspaceUI(wsPath) {
+    function updateWorkspaceUI(wsPath, isQuickOverride = null) {
       if (!wsPath) return;
       state.activeWorkspace = wsPath;
+      const isQuick = isQuickOverride !== null ? Boolean(isQuickOverride) : isQuickWorkspacePath(wsPath);
+      const matchedWs = !isQuick ? (state.workspaces || []).find(w => w && w.path && normPath(w.path) === normPath(wsPath)) : null;
       const parts = wsPath.replace(/\\/g, '/').split('/').filter(Boolean);
-      state.activeWorkspaceName = parts[parts.length - 1] || wsPath;
+      state.activeWorkspaceName = isQuick
+        ? 'Quick Chat'
+        : ((matchedWs && matchedWs.name) || parts[parts.length - 1] || wsPath);
+      const displayPath = isQuick ? 'Quick Chat (No project folder)' : wsPath;
 
       const activeProjEl = document.getElementById('active-project-name');
       if (activeProjEl) activeProjEl.textContent = state.activeWorkspaceName;
       const feedPathEl = document.getElementById('feed-working-path');
-      if (feedPathEl) feedPathEl.textContent = wsPath;
+      if (feedPathEl) feedPathEl.textContent = displayPath;
       const inspNameEl = document.getElementById('inspector-workspace-name');
       if (inspNameEl) inspNameEl.textContent = state.activeWorkspaceName;
       const inspPathEl = document.getElementById('inspector-workspace-path');
-      if (inspPathEl) inspPathEl.textContent = wsPath;
+      if (inspPathEl) inspPathEl.textContent = displayPath;
       const termCwd = document.getElementById('terminal-cwd-label');
       if (termCwd) termCwd.textContent = `(${wsPath})`;
 
@@ -8652,14 +9059,14 @@
       if (sbName) sbName.textContent = state.activeWorkspaceName;
       const sbPath = document.getElementById('sidebar-active-ws-path');
       if (sbPath) {
-        sbPath.textContent = wsPath;
+        sbPath.textContent = displayPath;
         sbPath.title = wsPath;
       }
       const dockWsName = document.getElementById('dock-active-folder-name');
       if (dockWsName) dockWsName.textContent = state.activeWorkspaceName;
       const dockWsPath = document.getElementById('dock-active-folder-path');
       if (dockWsPath) {
-        dockWsPath.textContent = wsPath;
+        dockWsPath.textContent = displayPath;
         dockWsPath.title = wsPath;
       }
     }
@@ -8673,11 +9080,16 @@
       if (conv) {
         ensurePendingTurnAttached(conv);
         document.getElementById('feed-project-title').textContent = conv.title;
-        if (conv.workspace && conv.workspace !== state.activeWorkspace) {
-          const matchingWs = state.workspaces.find(w => w.path.toLowerCase() === conv.workspace.toLowerCase());
-          updateWorkspaceUI(matchingWs ? matchingWs.path : conv.workspace);
-          renderWorkspaces();
-          refreshWorkspaceFiles();
+        const convIsQuick = conv.mode === 'quick' || isQuickWorkspacePath(conv.workspace);
+        if (conv.workspace) {
+          const matchingWs = !convIsQuick ? state.workspaces.find(w => w && w.path && normPath(w.path) === normPath(conv.workspace)) : null;
+          const targetWs = matchingWs ? matchingWs.path : conv.workspace;
+          const changed = normPath(targetWs) !== normPath(state.activeWorkspace);
+          updateWorkspaceUI(targetWs, convIsQuick);
+          if (changed) {
+            renderWorkspaces();
+            refreshWorkspaceFiles();
+          }
         }
       }
 
@@ -11093,7 +11505,7 @@ function openNewChatModal(initialMode = 'quick') {
         model: state.selectedModel,
         provider: activeProvider,
         reasoning_effort: state.reasoningEffort || 'high',
-        workspace: state.activeWorkspace,
+        workspace: (conv && (conv.mode === 'quick' || isQuickWorkspacePath(conv.workspace))) ? (conv.workspace || '__quick__') : (conv && conv.workspace ? conv.workspace : state.activeWorkspace),
         tools: enabledToolsMap,
         agent_mode: state.agentMode || 'Autonomous',
         caveman_mode: Boolean(state.cavemanMode),
@@ -11183,6 +11595,7 @@ function openNewChatModal(initialMode = 'quick') {
         if (syncedViaLiveState) {
           isBackendAlive = true;
           setBackendStatus(true, 'Engine Ready');
+          playCompletionSound(false);
         } else if (resp && resp.ok) {
           isBackendAlive = true;
           setBackendStatus(true, 'Engine Ready');
@@ -11207,6 +11620,7 @@ function openNewChatModal(initialMode = 'quick') {
             mergeSubagentRuns(data.subagents);
           }
           await refreshWorkspaceFiles();
+          playCompletionSound(false);
         } else {
           const errData = await (resp ? resp.json().catch(() => ({})) : Promise.resolve({}));
           pendingTurn.planningSteps = [{ text: 'Request failed', status: 'error' }];
@@ -12128,6 +12542,9 @@ function openNewChatModal(initialMode = 'quick') {
         syncStrictSandboxUI(strictSandbox);
         setChecked('settings-enable-compaction', s.enable_compaction !== undefined ? s.enable_compaction : true);
         setChecked('settings-enable-stuck', s.enable_stuck_detection !== undefined ? s.enable_stuck_detection : true);
+        const completionSoundEnabled = s.enable_completion_sound !== undefined ? Boolean(s.enable_completion_sound) : true;
+        state.enableCompletionSound = completionSoundEnabled;
+        setChecked('settings-enable-completion-sound', completionSoundEnabled);
         if (document.getElementById('settings-ignore-patterns')) {
           const pats = Array.isArray(s.ignore_patterns) ? s.ignore_patterns.join('\n') : (s.ignore_patterns || '');
           document.getElementById('settings-ignore-patterns').value = pats;
@@ -12236,6 +12653,7 @@ function openNewChatModal(initialMode = 'quick') {
         strict_workspace_sandbox: getChecked('settings-strict-workspace-sandbox'),
         enable_compaction: getChecked('settings-enable-compaction'),
         enable_stuck_detection: getChecked('settings-enable-stuck'),
+        enable_completion_sound: getChecked('settings-enable-completion-sound'),
         ignore_patterns: ignorePats,
 
         verbosity: getVal('settings-verbosity') || 'normal',
@@ -12263,6 +12681,7 @@ function openNewChatModal(initialMode = 'quick') {
 
       state.ollamaUrl = payload.ollama_base_url;
       state.ollamaApiKey = payload.ollama_api_key;
+      state.enableCompletionSound = Boolean(payload.enable_completion_sound);
 
       const btnText = document.getElementById('save-settings-btn-text');
       const statusMsg = document.getElementById('settings-status-msg');
@@ -12380,10 +12799,22 @@ function openNewChatModal(initialMode = 'quick') {
       if (!Array.isArray(changelog) || changelog.length === 0) {
         changelog = [
           {
+            version: "3.1.6",
+            date: "2026-12-08",
+            title: "Unjess v3.1.6 - Non-Destructive Compaction, Workspace Folders, Project Renaming, Quick Chats & Completion Sound",
+            tag: "LATEST",
+            changes: [
+              "Fixed auto-compaction wiping visible chat transcripts on long conversations: all original turns now remain scrollable while LLM context compacts cleanly in the background",
+              "Fixed Quick Chats being treated as projects: clicking '+' starts a lightweight Quick Chat immediately, uses a shared scratchpad without spawning per-chat folders, and stays isolated across reloads",
+              "Added default-on completion sound notification (Web Audio chime) when Unjess finishes a request, with Settings toggle and Test button",
+              "Added collapsible Workspace Folders (e.g. grouping related projects via drag-and-drop or move button) and custom project display renaming in the sidebar without renaming folders on disk"
+            ]
+          },
+          {
             version: "3.1.5",
             date: "2026-11-28",
             title: "Unjess v3.1.5 - Clean Minimalist Header, Gemma 4 Native Tool Call Parser & Thinking Off Control",
-            tag: "LATEST",
+            tag: "UPDATE",
             changes: [
               "Removed top-bar and chat sub-header clutter (version/engine status pills, workspace dropdown, git badge, and secondary chat header bar) for a distraction-free chat view",
               "Added native Gemma 4 `<|tool_call>call:NAME{...}<tool_call|>` parser, `chat_template_kwargs: {enable_thinking: false}` when Thinking is set to Off, and automatic tool-call continuation in Chat mode"
@@ -12816,7 +13247,7 @@ function openNewChatModal(initialMode = 'quick') {
         if (resp && resp.ok) {
           const data = await resp.json();
           state.updates = data;
-          const currentVer = data.current_version || '3.1.5';
+          const currentVer = data.current_version || '3.1.6';
           const latestVer = data.latest_version || currentVer;
           const isAvailable = Boolean(data.update_available);
           state.updateAvailable = isAvailable;
@@ -13747,13 +14178,16 @@ function openNewChatModal(initialMode = 'quick') {
           setBackendStatus(true, 'Engine Ready');
           const hs = hData.state || {};
           state.workspaces = hs.workspaces || [];
+          state.workspaceGroups = Array.isArray(hs.workspace_groups) ? hs.workspace_groups : [];
           state.conversations = hs.conversations || [];
           state.workflows = hs.workflows || [];
           state.agents = hs.agents || [];
           state.activeConvId = hs.active_conversation_id || (state.conversations[0]?.id || '');
 
-          const activeWs = hs.active_workspace || (state.workspaces[0]?.path || '');
-          updateWorkspaceUI(activeWs);
+          const initialConv = state.conversations.find(c => c.id === state.activeConvId);
+          const initialIsQuick = initialConv ? (initialConv.mode === 'quick' || isQuickWorkspacePath(initialConv.workspace)) : false;
+          const activeWs = (initialConv && initialConv.workspace) || hs.active_workspace || (state.workspaces[0]?.path || '');
+          updateWorkspaceUI(activeWs, initialIsQuick);
 
           if (hData.skills_count !== undefined) {
             const sc = document.getElementById('inspector-skills-count');
@@ -13849,8 +14283,9 @@ function openNewChatModal(initialMode = 'quick') {
       document.getElementById('btn-toggle-projects-section')?.addEventListener('click', toggleProjectsSection);
       document.getElementById('btn-toggle-quick-chats-section')?.addEventListener('click', toggleQuickChatsSection);
       document.getElementById('btn-create-project-dropdown')?.addEventListener('click', promptAddWorkspace);
+      document.getElementById('btn-add-workspace-group')?.addEventListener('click', promptCreateWorkspaceGroup);
       document.getElementById('btn-add-workspace')?.addEventListener('click', promptAddWorkspace);
-      document.getElementById('btn-add-conversation')?.addEventListener('click', () => openNewChatModal('quick'));
+      document.getElementById('btn-add-conversation')?.addEventListener('click', () => createQuickChat());
       document.getElementById('btn-quick-new-chat')?.addEventListener('click', () => openNewChatModal('quick'));
 
       // Send prompt button binding (Enter key and @ autocomplete handled in initMentionAutocomplete)

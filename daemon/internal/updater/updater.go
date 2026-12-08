@@ -90,10 +90,22 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.1.6",
+			Date:    "2026-12-08",
+			Title:   "Unjess v3.1.6 - Non-Destructive Compaction, Workspace Folders, Project Renaming, Quick Chats & Completion Sound",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Fixed auto-compaction wiping visible chat transcripts on long conversations: all original turns now remain scrollable while LLM context compacts cleanly in the background",
+				"Fixed Quick Chats being treated as projects: clicking '+' starts a lightweight Quick Chat immediately, uses a shared scratchpad without spawning per-chat folders, and stays isolated across reloads",
+				"Added default-on completion sound notification (Web Audio chime) when Unjess finishes a request, with Settings toggle and Test button",
+				"Added collapsible Workspace Folders (e.g. grouping related projects via drag-and-drop or move button) and custom project display renaming in the sidebar without renaming folders on disk",
+			},
+		},
+		{
 			Version: "3.1.5",
 			Date:    "2026-11-28",
 			Title:   "Unjess v3.1.5 - Clean Minimalist Header, Gemma 4 Native Tool Call Parser & Thinking Off Control",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Removed top-bar and chat sub-header clutter (version/engine status pills, workspace dropdown, git badge, and secondary chat header bar) for a distraction-free chat view",
 				"Added native Gemma 4 `<|tool_call>call:NAME{...}<tool_call|>` parser, `chat_template_kwargs: {enable_thinking: false}` when Thinking is set to Off, and automatic tool-call continuation in Chat mode",

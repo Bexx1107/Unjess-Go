@@ -495,6 +495,9 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 	}
 	llamaModelsURL += "/models"
 
+	llamaOnline := false
+	lmStudioOnline := false
+
 	if lReq, lErr := http.NewRequest("GET", llamaModelsURL, nil); lErr == nil {
 		if lResp, lDoErr := probeClient.Do(lReq); lDoErr == nil && lResp.StatusCode == 200 {
 			defer lResp.Body.Close()
@@ -509,6 +512,7 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 				} `json:"data"`
 			}
 			if err := json.NewDecoder(lResp.Body).Decode(&lData); err == nil && len(lData.Data) > 0 {
+				llamaOnline = true
 				for _, item := range lData.Data {
 					if item.ID != "" {
 						cleanName := filepath.Base(item.ID)
@@ -518,19 +522,27 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 						if item.Meta.NParams > 0 {
 							desc = fmt.Sprintf("Local llama.cpp (%.1fB params)", float64(item.Meta.NParams)/1e9)
 						}
+						lowerID := strings.ToLower(item.ID)
+						isCvetka := strings.Contains(lowerID, "cvetka")
+						hasThinking := strings.Contains(lowerID, "r1") || strings.Contains(lowerID, "think") || strings.Contains(lowerID, "qwq") || strings.Contains(lowerID, "reason")
+						caps := []string{"tools"}
+						if isCvetka {
+							caps = []string{"completion", "vision"}
+						}
 						parsedModels = append(parsedModels, map[string]any{
 							"id":              item.ID,
 							"name":            cleanName,
 							"raw_name":        item.ID,
 							"provider":        "llama.cpp",
+							"provider_id":     "llamacpp",
 							"is_cloud":        false,
 							"size":            item.Meta.Size,
 							"parameter_size":  "",
 							"quantization":    "",
 							"family":          "llama.cpp",
-							"capabilities":    []string{"tools"},
-							"has_tools":       true,
-							"has_thinking":    false,
+							"capabilities":    caps,
+							"has_tools":       !isCvetka,
+							"has_thinking":    hasThinking,
 							"supports_effort": false,
 							"remote_host":     "",
 							"desc":            desc,
@@ -564,6 +576,7 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 				} `json:"data"`
 			}
 			if err := json.NewDecoder(lmResp.Body).Decode(&lmData); err == nil && len(lmData.Data) > 0 {
+				lmStudioOnline = true
 				for _, item := range lmData.Data {
 					if item.ID != "" {
 						cleanName := filepath.Base(item.ID)
@@ -572,6 +585,7 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 							"name":            cleanName,
 							"raw_name":        item.ID,
 							"provider":        "LM Studio",
+							"provider_id":     "lmstudio",
 							"is_cloud":        false,
 							"size":            int64(0),
 							"parameter_size":  "",
@@ -594,6 +608,12 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 	configuredProviders := make([]string, 0)
 	if ollamaOnline {
 		configuredProviders = append(configuredProviders, "ollama")
+	}
+	if llamaOnline {
+		configuredProviders = append(configuredProviders, "llamacpp")
+	}
+	if lmStudioOnline {
+		configuredProviders = append(configuredProviders, "lmstudio")
 	}
 
 	allKeys := make(map[string]string)
