@@ -151,6 +151,7 @@ type HarnessManager struct {
 	ponytailMode bool
 	statePath    string
 	state        map[string]any
+	lastBackupAt time.Time
 	liveTurn     *LiveTurn
 	subagentRuns []*SubagentRun
 }

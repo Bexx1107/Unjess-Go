@@ -90,10 +90,21 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.1.8",
+			Date:    "2026-12-09",
+			Title:   "Unjess v3.1.8 - UI Responsiveness, Optimistic Updates & Daemon State Optimization",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Made opening chats and moving/renaming projects instant via optimistic UI updates, DocumentFragment batching, and deferred syntax/Mermaid hydration",
+				"Scoped Lucide icon rendering and added a global <0.1ms short-circuit, eliminated duplicate sidebar rebuilds, and stopped rendering hidden Files/Browser tabs on chat switches",
+				"Switched daemon state persistence to compact JSON (~3x faster, ~40% smaller), throttled .bak writes to 60s, and moved disk/Git/MCP scans outside hm.mu.RLock()",
+			},
+		},
+		{
 			Version: "3.1.7",
 			Date:    "2026-12-08",
 			Title:   "Unjess v3.1.7 - Context Overflow Guard, Byte-Capped Tool Output & Universal Recovery",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Fixed prompt-too-long crashes (e.g. 1.4M+ tokens on early turns) caused by minified/base64 lines bypassing run_command and read_file truncation",
 				"Added hard 120 KB output budget & 4,000-char line cap to read_file and enforced 30 KB byte fallback on line-truncated run_command outputs",

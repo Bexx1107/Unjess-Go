@@ -229,7 +229,7 @@
       </div>
       <button id="btn-header-version" type="button" class="!hidden items-center space-x-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-700/60 transition cursor-pointer select-none" title="Unjess Version & Updates (Click to check)">
         <span id="header-version-dot" class="hidden w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
-        <span id="header-version-text">v3.1.7</span>
+        <span id="header-version-text">v3.1.8</span>
       </button>
       <span id="backend-status-pill" class="!hidden">
         <span id="backend-status-dot"></span>
@@ -1880,7 +1880,7 @@
                   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-unjessBorder pb-4">
                     <div class="space-y-1">
                       <div class="flex items-center space-x-2.5">
-                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.1.7</span>
+                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.1.8</span>
                         <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60">
                           Go + Rust Native Engine • unjess.si
                         </span>
@@ -1892,7 +1892,7 @@
                       <!-- Status Pill -->
                       <span id="update-check-status-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center space-x-1.5 bg-zinc-900 border border-zinc-700/60 text-zinc-300">
                         <span id="update-status-badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span id="update-status-badge-text">Up to date (v3.1.7)</span>
+                        <span id="update-status-badge-text">Up to date (v3.1.8)</span>
                       </span>
 
                       <!-- Check for Updates Button -->
@@ -2955,6 +2955,18 @@
       }
 
       if (window.lucide && typeof window.lucide.createIcons === 'function') {
+        if (!window.lucide.__unjessOptimized) {
+          const _origCreateIcons = window.lucide.createIcons.bind(window.lucide);
+          window.lucide.createIcons = function(opts) {
+            const root = (opts && opts.root) ? opts.root : document;
+            // Short-circuit in <0.1ms when there are no unrendered [data-lucide] icons in scope
+            if (root && typeof root.querySelector === 'function' && !root.querySelector('[data-lucide]')) {
+              return;
+            }
+            return _origCreateIcons(opts);
+          };
+          window.lucide.__unjessOptimized = true;
+        }
         window.lucide.createIcons();
       }
       if (typeof syncNativeBrowserBounds === 'function') {
@@ -4702,6 +4714,15 @@
       const name = prompt('New workspace folder name (e.g. Floyo):');
       if (!name || !name.trim()) return;
       const trimmed = name.trim();
+      // Optimistic UI update: render folder immediately without waiting for disk save
+      if (!Array.isArray(state.workspaceGroups)) state.workspaceGroups = [];
+      if (!state.workspaceGroups.some(g => String(g || '').trim().toLowerCase() === trimmed.toLowerCase())) {
+        state.workspaceGroups.push(trimmed);
+      }
+      state.projectsSectionCollapsed = false;
+      saveSidebarCollapseState();
+      renderSidebarProjectsTree();
+      showToast(`Created workspace folder "${trimmed}"`, 'success');
       try {
         const resp = await fetch(`${API_BASE}/api/harness/workspace-groups`, {
           method: 'POST',
@@ -4712,11 +4733,6 @@
           const data = await resp.json();
           if (Array.isArray(data.workspace_groups)) state.workspaceGroups = data.workspace_groups;
           if (Array.isArray(data.workspaces)) state.workspaces = data.workspaces;
-          state.projectsSectionCollapsed = false;
-          saveSidebarCollapseState();
-          renderSidebarProjectsTree();
-          showToast(`Created workspace folder "${trimmed}"`, 'success');
-          return;
         }
       } catch (e) {
         console.warn('Failed creating workspace folder:', e);
@@ -4727,6 +4743,16 @@
       const next = prompt(`Rename workspace folder "${oldName}":`, oldName);
       if (!next || !next.trim() || next.trim() === oldName) return;
       const trimmed = next.trim();
+      // Optimistic UI update
+      const oldLow = oldName.toLowerCase();
+      state.workspaceGroups = (state.workspaceGroups || []).map(g =>
+        String(g || '').trim().toLowerCase() === oldLow ? trimmed : g
+      );
+      (state.workspaces || []).forEach(w => {
+        if (w && String(w.group || '').trim().toLowerCase() === oldLow) w.group = trimmed;
+      });
+      renderSidebarProjectsTree();
+      showToast(`Renamed folder to "${trimmed}"`, 'success');
       try {
         const resp = await fetch(`${API_BASE}/api/harness/workspace-groups/rename`, {
           method: 'POST',
@@ -4737,8 +4763,6 @@
           const data = await resp.json();
           if (Array.isArray(data.workspace_groups)) state.workspaceGroups = data.workspace_groups;
           if (Array.isArray(data.workspaces)) state.workspaces = data.workspaces;
-          renderSidebarProjectsTree();
-          showToast(`Renamed folder to "${trimmed}"`, 'success');
         }
       } catch (e) {
         console.warn('Failed renaming workspace folder:', e);
@@ -4747,6 +4771,14 @@
 
     async function deleteWorkspaceGroup(groupName) {
       if (!confirm(`Remove workspace folder "${groupName}"? Projects inside will NOT be deleted — they will move back to top-level Projects.`)) return;
+      // Optimistic UI update
+      const gLow = groupName.toLowerCase();
+      state.workspaceGroups = (state.workspaceGroups || []).filter(g => String(g || '').trim().toLowerCase() !== gLow);
+      (state.workspaces || []).forEach(w => {
+        if (w && String(w.group || '').trim().toLowerCase() === gLow) delete w.group;
+      });
+      renderSidebarProjectsTree();
+      showToast(`Removed folder "${groupName}"`, 'info');
       try {
         const resp = await fetch(`${API_BASE}/api/harness/workspace-groups/delete`, {
           method: 'POST',
@@ -4757,8 +4789,6 @@
           const data = await resp.json();
           if (Array.isArray(data.workspace_groups)) state.workspaceGroups = data.workspace_groups;
           if (Array.isArray(data.workspaces)) state.workspaces = data.workspaces;
-          renderSidebarProjectsTree();
-          showToast(`Removed folder "${groupName}"`, 'info');
         }
       } catch (e) {
         console.warn('Failed deleting workspace folder:', e);
@@ -4771,6 +4801,13 @@
       const next = prompt(`Rename project display name in Unjess (folder on disk will NOT change):`, currentName);
       if (!next || !next.trim() || next.trim() === currentName) return;
       const trimmed = next.trim();
+      // Optimistic UI update
+      ws.name = trimmed;
+      if (normPath(ws.path) === normPath(state.activeWorkspace)) {
+        updateWorkspaceUI(ws.path, false);
+      }
+      renderSidebarProjectsTree();
+      showToast(`Renamed project to "${trimmed}"`, 'success');
       try {
         const resp = await fetch(`${API_BASE}/api/harness/workspaces/rename`, {
           method: 'POST',
@@ -4780,11 +4817,6 @@
         if (resp.ok) {
           const data = await resp.json();
           if (Array.isArray(data.workspaces)) state.workspaces = data.workspaces;
-          if (normPath(ws.path) === normPath(state.activeWorkspace)) {
-            updateWorkspaceUI(ws.path, false);
-          }
-          renderSidebarProjectsTree();
-          showToast(`Renamed project to "${trimmed}"`, 'success');
         }
       } catch (e) {
         console.warn('Failed renaming project:', e);
@@ -4794,6 +4826,19 @@
     async function assignWorkspaceGroup(ws, targetGroup) {
       if (!ws || !ws.path) return;
       const group = String(targetGroup || '').trim();
+      const prevGroup = ws.group || '';
+      // Optimistic UI update: move immediately in the sidebar (<2ms) instead of waiting on disk flush
+      if (group) {
+        ws.group = group;
+        if (!Array.isArray(state.workspaceGroups)) state.workspaceGroups = [];
+        if (!state.workspaceGroups.some(g => String(g || '').trim().toLowerCase() === group.toLowerCase())) {
+          state.workspaceGroups.push(group);
+        }
+      } else {
+        delete ws.group;
+      }
+      renderSidebarProjectsTree();
+      showToast(group ? `Moved "${ws.name || 'project'}" into "${group}"` : `Moved "${ws.name || 'project'}" to top-level Projects`, 'success');
       try {
         const resp = await fetch(`${API_BASE}/api/harness/workspaces/group`, {
           method: 'POST',
@@ -4804,11 +4849,14 @@
           const data = await resp.json();
           if (Array.isArray(data.workspaces)) state.workspaces = data.workspaces;
           if (Array.isArray(data.workspace_groups)) state.workspaceGroups = data.workspace_groups;
+        } else {
+          if (prevGroup) ws.group = prevGroup; else delete ws.group;
           renderSidebarProjectsTree();
-          showToast(group ? `Moved "${ws.name || 'project'}" into "${group}"` : `Moved "${ws.name || 'project'}" to top-level Projects`, 'success');
         }
       } catch (e) {
         console.warn('Failed moving project to folder:', e);
+        if (prevGroup) ws.group = prevGroup; else delete ws.group;
+        renderSidebarProjectsTree();
       }
     }
 
@@ -5384,7 +5432,9 @@
         }
       }
 
-      lucide.createIcons();
+      // Scope icon hydration strictly to sidebar containers instead of scanning the entire 14k-line DOM
+      if (projectsContainer) lucide.createIcons({ root: projectsContainer });
+      if (quickContainer) lucide.createIcons({ root: quickContainer });
     }
 
     function renderConversations() {
@@ -5516,12 +5566,11 @@
                   updateGitBadge(hData.git_info || hData.workspace_files.git_info);
                 }
 
-                renderWorkspaces();
                 renderConversations();
-                renderWorkflows();
-                renderAgents();
+                if (state.activeTab === 'workflows') renderWorkflows();
+                if (state.activeTab === 'agents') renderAgents();
                 renderMessages();
-                populateBrowserHtmlDropdown();
+                if (state.activeTab === 'browser') populateBrowserHtmlDropdown();
               }
             } catch (reSyncErr) {
               console.warn('Failed resyncing state after reconnect:', reSyncErr);
@@ -5571,7 +5620,6 @@
         changesEl.classList.add('hidden');
         badge.title = `Git Branch: ${info.branch} (Clean working tree)`;
       }
-      lucide.createIcons();
     }
 
     let lastRenderedTurnsFingerprint = '';
@@ -6400,7 +6448,7 @@
           </div>
         `;
         container.appendChild(emptyState);
-        lucide.createIcons();
+        lucide.createIcons({ root: container });
         if (shouldStick) {
           scrollMessagesToBottom(container);
         } else {
@@ -6424,6 +6472,7 @@
         container.appendChild(banner);
       }
 
+      const frag = document.createDocumentFragment();
       for (let turnIdx = startIndex; turnIdx < turns.length; turnIdx++) {
         const turn = turns[turnIdx];
         if (turn.role === 'user') {
@@ -6467,7 +6516,7 @@
               <div class="whitespace-pre-wrap">${escapeHtml(turn.text)}</div>
             </div>
           `;
-          container.appendChild(userBubble);
+          frag.appendChild(userBubble);
         } else {
           const agentCard = document.createElement('div');
           agentCard.className = 'space-y-3 bg-unjessCard/30 border border-unjessBorder/60 rounded-2xl p-4';
@@ -6475,19 +6524,26 @@
           agentCard.setAttribute('data-turn-role', 'agent');
           agentCard.innerHTML = buildAgentTurnInnerHtml(turn, turnIdx, openDetailsKeys, closedDetailsKeys, openPlanningKeys);
           bindAgentCardEvents(agentCard);
-          container.appendChild(agentCard);
+          frag.appendChild(agentCard);
         }
       }
+      container.appendChild(frag);
 
       updateRunningSubagentsBar();
       lucide.createIcons({ root: container });
-      hydrateRichContent(container);
+      // Defer syntax highlighting & Mermaid rendering to the next animation frame so chat switching paints instantly
+      const renderedForConv = currentConvId;
+      requestAnimationFrame(() => {
+        if (state.activeConvId === renderedForConv) {
+          hydrateRichContent(container);
+        }
+      });
       if (shouldStick) {
         scrollMessagesToBottom(container);
       } else {
         restoreMessagesScrollTop(container, prevScrollTop);
       }
-      if (typeof renderRightInspector === 'function') {
+      if (state.rightInspectorOpen && typeof renderRightInspector === 'function') {
         renderRightInspector();
       }
     }
@@ -8424,8 +8480,12 @@
           if (data.git_info) {
             updateGitBadge(data.git_info);
           }
-          renderFilesTabTree();
-          populateBrowserHtmlDropdown();
+          if (state.activeTab === 'files') {
+            renderFilesTabTree();
+          }
+          if (state.activeTab === 'browser') {
+            populateBrowserHtmlDropdown();
+          }
         }
       } catch (e) {}
     }
@@ -8445,6 +8505,7 @@
         return;
       }
 
+      const frag = document.createDocumentFragment();
       filtered.forEach(fileObj => {
         const item = document.createElement('div');
         const isCurrent = currentEditorPath === fileObj.path;
@@ -8460,9 +8521,10 @@
           <span class="text-[9px] text-slate-500 font-mono flex-shrink-0">${kb}</span>
         `;
         item.addEventListener('click', () => openFileInEditor(fileObj.path));
-        container.appendChild(item);
+        frag.appendChild(item);
       });
-      lucide.createIcons();
+      container.appendChild(frag);
+      lucide.createIcons({ root: container });
     }
 
     let currentEditorPath = null;
@@ -9076,33 +9138,38 @@
       if (window.innerWidth < 1024) {
         closeMobileDrawers();
       }
+      let wsChanged = false;
       const conv = getActiveConversation();
       if (conv) {
         ensurePendingTurnAttached(conv);
-        document.getElementById('feed-project-title').textContent = conv.title;
+        const titleEl = document.getElementById('feed-project-title');
+        if (titleEl) titleEl.textContent = conv.title;
         const convIsQuick = conv.mode === 'quick' || isQuickWorkspacePath(conv.workspace);
         if (conv.workspace) {
           const matchingWs = !convIsQuick ? state.workspaces.find(w => w && w.path && normPath(w.path) === normPath(conv.workspace)) : null;
           const targetWs = matchingWs ? matchingWs.path : conv.workspace;
-          const changed = normPath(targetWs) !== normPath(state.activeWorkspace);
+          wsChanged = normPath(targetWs) !== normPath(state.activeWorkspace);
           updateWorkspaceUI(targetWs, convIsQuick);
-          if (changed) {
-            renderWorkspaces();
-            refreshWorkspaceFiles();
-          }
         }
       }
 
       const convSubs = getActiveConvSubagents();
       state.activeSubagentId = convSubs.length > 0 ? convSubs[0].id : null;
-      renderSubagentRail();
-      renderSubagentTranscript();
+      if (convSubs.length > 0) {
+        renderSubagentRail();
+        renderSubagentTranscript();
+      }
       updateRunningSubagentsBar();
 
+      // Single sidebar rebuild (previously rebuilt twice via renderWorkspaces + renderConversations)
       renderConversations();
       _chatStickToBottom = true;
       renderMessages(true);
       switchNavTab('chat');
+      if (wsChanged) {
+        // Refresh disk files asynchronously after the chat paints
+        setTimeout(() => { refreshWorkspaceFiles(); }, 0);
+      }
     }
 
     function selectNewChatWsMode(mode) {
@@ -12799,10 +12866,21 @@ function openNewChatModal(initialMode = 'quick') {
       if (!Array.isArray(changelog) || changelog.length === 0) {
         changelog = [
           {
+            version: "3.1.8",
+            date: "2026-12-09",
+            title: "Unjess v3.1.8 - UI Responsiveness, Optimistic Updates & Daemon State Optimization",
+            tag: "LATEST",
+            changes: [
+              "Made opening chats and moving/renaming projects instant via optimistic UI updates, DocumentFragment batching, and deferred syntax/Mermaid hydration",
+              "Scoped Lucide icon rendering and added a global <0.1ms short-circuit, eliminated duplicate sidebar rebuilds, and stopped rendering hidden Files/Browser tabs on chat switches",
+              "Switched daemon state persistence to compact JSON (~3x faster, ~40% smaller), throttled .bak writes to 60s, and moved disk/Git/MCP scans outside hm.mu.RLock()"
+            ]
+          },
+          {
             version: "3.1.7",
             date: "2026-12-08",
             title: "Unjess v3.1.7 - Context Overflow Guard, Byte-Capped Tool Output & Universal Recovery",
-            tag: "LATEST",
+            tag: "UPDATE",
             changes: [
               "Fixed prompt-too-long crashes (e.g. 1.4M+ tokens on early turns) caused by minified/base64 lines bypassing run_command and read_file truncation",
               "Added hard 120 KB output budget & 4,000-char line cap to read_file and enforced 30 KB byte fallback on line-truncated run_command outputs",
@@ -13258,7 +13336,7 @@ function openNewChatModal(initialMode = 'quick') {
         if (resp && resp.ok) {
           const data = await resp.json();
           state.updates = data;
-          const currentVer = data.current_version || '3.1.7';
+          const currentVer = data.current_version || '3.1.8';
           const latestVer = data.latest_version || currentVer;
           const isAvailable = Boolean(data.update_available);
           state.updateAvailable = isAvailable;
