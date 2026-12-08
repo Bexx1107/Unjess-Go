@@ -3590,17 +3590,29 @@ func (t *ToolExecutor) executeReadFile(args map[string]any) (string, bool) {
 			e = endLine
 		}
 		const maxLines = 1000
+		const maxReadBytes = 120000
 		if e <= 0 || (e-s) > maxLines {
 			e = s + maxLines
 		}
 
+		byteCapped := false
+		lastShownLine := s
 		for {
 			lineStr, err := reader.ReadString('\n')
 			if len(lineStr) > 0 {
 				lineNum++
-				if lineNum >= (s+1) && lineNum <= e {
+				if !byteCapped && lineNum >= (s+1) && lineNum <= e {
 					cleanLine := strings.TrimRight(lineStr, "\r\n")
-					sb.WriteString(fmt.Sprintf("%d: %s\n", lineNum, cleanLine))
+					if len(cleanLine) > 4000 {
+						cleanLine = cleanLine[:4000] + fmt.Sprintf(" ... [line truncated: %d chars total]", len(cleanLine))
+					}
+					entry := fmt.Sprintf("%d: %s\n", lineNum, cleanLine)
+					if sb.Len()+len(entry) > maxReadBytes {
+						byteCapped = true
+					} else {
+						sb.WriteString(entry)
+						lastShownLine = lineNum
+					}
 				}
 			}
 			if err != nil {
@@ -3614,10 +3626,17 @@ func (t *ToolExecutor) executeReadFile(args map[string]any) (string, bool) {
 		if e > total {
 			e = total
 		}
+		if byteCapped && lastShownLine >= s+1 {
+			e = lastShownLine
+		}
 		t.MarkFileRead(safePath)
 		t.MarkFileRead(relPath)
 		header := fmt.Sprintf("File: %s (%d lines total, showing %d-%d)\n", filepath.ToSlash(relPath), total, s+1, e)
-		return header + strings.TrimRight(sb.String(), "\n"), true
+		out := header + strings.TrimRight(sb.String(), "\n")
+		if byteCapped {
+			out += fmt.Sprintf("\n... [Truncated at %d KB output budget (stopped at line %d of %d). Use start_line/end_line or grep_search to inspect further.]", maxReadBytes/1000, e, total)
+		}
+		return out, true
 	}
 
 	data, err := os.ReadFile(safePath)
@@ -3646,18 +3665,39 @@ func (t *ToolExecutor) executeReadFile(args map[string]any) (string, bool) {
 	}
 
 	const maxLines = 1000
+	const maxReadBytes = 120000
 	if (e - s) > maxLines {
 		e = s + maxLines
 	}
 
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("File: %s (%d lines total, showing %d-%d)\n", filepath.ToSlash(relPath), total, s+1, e))
-
+	var body strings.Builder
+	byteCapped := false
+	lastShownLine := s
 	for i := s; i < e; i++ {
-		sb.WriteString(fmt.Sprintf("%d: %s\n", i+1, lines[i]))
+		line := lines[i]
+		if len(line) > 4000 {
+			line = line[:4000] + fmt.Sprintf(" ... [line truncated: %d chars total]", len(line))
+		}
+		entry := fmt.Sprintf("%d: %s\n", i+1, line)
+		if body.Len()+len(entry) > maxReadBytes {
+			byteCapped = true
+			break
+		}
+		body.WriteString(entry)
+		lastShownLine = i + 1
+	}
+	if byteCapped && lastShownLine >= s+1 {
+		e = lastShownLine
 	}
 
-	return strings.TrimRight(sb.String(), "\n"), true
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("File: %s (%d lines total, showing %d-%d)\n", filepath.ToSlash(relPath), total, s+1, e))
+	sb.WriteString(strings.TrimRight(body.String(), "\n"))
+	if byteCapped {
+		sb.WriteString(fmt.Sprintf("\n... [Truncated at %d KB output budget (stopped at line %d of %d). Use start_line/end_line or grep_search to inspect further.]", maxReadBytes/1000, e, total))
+	}
+
+	return sb.String(), true
 }
 
 // writeFileWithRetry writes data to a file, retrying up to 3 times on Windows in case of transient file locks.
@@ -5046,14 +5086,23 @@ func (t *ToolExecutor) truncateAndCacheOutput(command, output string) string {
 				b.WriteString("\n")
 			}
 			b.WriteString(strings.Join(tailLines, "\n"))
-			return b.String()
+			res := b.String()
+			if len(res) <= maxBytesThreshold {
+				return res
+			}
+			// Fall through to byte-based cap if individual lines were huge (e.g. minified/base64)
+			output = res
+		} else {
+			omittedCount := len(lines) - (headCount + tailCount)
+			banner := fmt.Sprintf("\n... [Truncated %d lines. Full output saved to %s. Use grep or read_file to inspect] ...\n",
+				omittedCount, relLogPath)
+			res := strings.Join(headLines, "\n") + banner + strings.Join(tailLines, "\n")
+			if len(res) <= maxBytesThreshold {
+				return res
+			}
+			// Fall through to byte-based cap if individual lines were huge
+			output = res
 		}
-
-		omittedCount := len(lines) - (headCount + tailCount)
-		banner := fmt.Sprintf("\n... [Truncated %d lines. Full output saved to %s. Use grep or read_file to inspect] ...\n",
-			omittedCount, relLogPath)
-
-		return strings.Join(headLines, "\n") + banner + strings.Join(tailLines, "\n")
 	}
 
 	// Byte-based fallback for few massive lines

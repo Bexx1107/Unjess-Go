@@ -90,10 +90,21 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.1.7",
+			Date:    "2026-12-08",
+			Title:   "Unjess v3.1.7 - Context Overflow Guard, Byte-Capped Tool Output & Universal Recovery",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Fixed prompt-too-long crashes (e.g. 1.4M+ tokens on early turns) caused by minified/base64 lines bypassing run_command and read_file truncation",
+				"Added hard 120 KB output budget & 4,000-char line cap to read_file and enforced 30 KB byte fallback on line-truncated run_command outputs",
+				"Added pre-flight hard context ceiling (80% of model limit) and universal overflow recovery that trims oversized tool outputs even on step 1-2",
+			},
+		},
+		{
 			Version: "3.1.6",
 			Date:    "2026-12-08",
 			Title:   "Unjess v3.1.6 - Non-Destructive Compaction, Workspace Folders, Project Renaming, Quick Chats & Completion Sound",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Fixed auto-compaction wiping visible chat transcripts on long conversations: all original turns now remain scrollable while LLM context compacts cleanly in the background",
 				"Fixed Quick Chats being treated as projects: clicking '+' starts a lightweight Quick Chat immediately, uses a shared scratchpad without spawning per-chat folders, and stays isolated across reloads",

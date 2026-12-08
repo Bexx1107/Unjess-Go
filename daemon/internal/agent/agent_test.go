@@ -2219,4 +2219,29 @@ func TestQuickChatPreservedAcrossReload(t *testing.T) {
 	}
 }
 
+func TestHardContextBudgetStopsSingleToolExplosion(t *testing.T) {
+	// Simulate 1 user prompt + 1 assistant tool call + 1 giant 6 MB (~1.5M token) tool result
+	giantPayload := strings.Repeat("A", 6*1024*1024)
+	msgs := []llm.Message{
+		{Role: "user", Content: "Make me a webpage using the floyo design skill"},
+		{Role: "assistant", Content: "", ToolCalls: []llm.ToolCall{{ID: "tc1", Name: "run_command"}}},
+		{Role: "tool", ToolCallID: "tc1", ToolName: "run_command", Content: giantPayload},
+	}
+
+	changed, beforeTok, afterTok := enforceHardContextBudget("system prompt", msgs, 800000)
+	if !changed {
+		t.Fatalf("expected enforceHardContextBudget to trim 6MB tool payload")
+	}
+	if beforeTok < 1400000 {
+		t.Fatalf("expected beforeTok >= 1.4M, got %d", beforeTok)
+	}
+	if afterTok > 100000 {
+		t.Fatalf("expected afterTok to be trimmed well under 100k, got %d", afterTok)
+	}
+	if len(msgs[2].Content) > 160000 {
+		t.Fatalf("expected single tool message to be capped <= 160KB, got %d bytes", len(msgs[2].Content))
+	}
+}
+
+
 

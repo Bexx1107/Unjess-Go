@@ -6074,6 +6074,10 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		}
 
 		// #1 KV-Cache-Friendly Intra-Turn Context Compaction & Dynamic Auto-Compact
+		modelLimit := GetModelContextLimit(model, ctxOverride)
+		if modelLimit <= 0 {
+			modelLimit = 200000
+		}
 		if enableCompaction {
 			compactMessagesSmartlyWithThresholds(messages, stage1Chars, stage2Chars)
 
@@ -6119,6 +6123,19 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 					hm.liveMu.Unlock()
 				}
 			}
+		}
+
+		// Hard pre-flight safety ceiling: even on turn 1-2 (few messages), never allow a giant
+		// tool output or attachment to exceed 80% of the model's context limit.
+		if trimmed, beforeTok, afterTok := enforceHardContextBudget(systemPrompt, messages, int(float64(modelLimit)*0.80)); trimmed {
+			hm.liveMu.Lock()
+			live.PlanningSteps = append(live.PlanningSteps, map[string]any{
+				"id":     "step_hardcap_" + generateID(6),
+				"type":   "compaction",
+				"text":   fmt.Sprintf("Trimmed oversized tool/context payload (~%dk → ~%dk tokens) to stay within model limit", beforeTok/1000, afterTok/1000),
+				"status": "completed",
+			})
+			hm.liveMu.Unlock()
 		}
 
 		chatOpts := llm.ChatOptions{
@@ -6234,11 +6251,27 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		res, err := llm.ChatStream(turnCtx, chatOpts, callbacks)
 		thinkDur := time.Since(iterStart).Seconds()
 		if err != nil {
-			if isContextLengthError(err) && contextOverflowRecoveries < 2 && len(messages) > 4 {
+			if isContextLengthError(err) && contextOverflowRecoveries < 2 && len(messages) > 0 {
 				contextOverflowRecoveries++
-				compacted, summaryUsed, beforeTok, afterTok := compactLiveLoopMessages(turnCtx, chatOpts, messages, systemPrompt, true)
-				if summaryUsed {
-					messages = compacted
+				beforeTok := estimateMessagesTokens(systemPrompt, messages)
+				recovered := false
+				if len(messages) > 3 {
+					if compacted, summaryUsed, _, _ := compactLiveLoopMessages(turnCtx, chatOpts, messages, systemPrompt, true); summaryUsed {
+						messages = compacted
+						recovered = true
+					}
+				}
+				// Always enforce a strict 55% (then 35%) budget on overflow so even a single massive
+				// tool result or attachment in the kept tail gets trimmed before retrying.
+				targetFrac := 0.55
+				if contextOverflowRecoveries >= 2 {
+					targetFrac = 0.35
+				}
+				if trimmed, _, _ := enforceHardContextBudget(systemPrompt, messages, int(float64(modelLimit)*targetFrac)); trimmed {
+					recovered = true
+				}
+				afterTok := estimateMessagesTokens(systemPrompt, messages)
+				if recovered && afterTok < beforeTok {
 					lastPromptTokens = 0
 					hm.liveMu.Lock()
 					live.PlanningSteps = append(live.PlanningSteps, map[string]any{
@@ -7956,10 +7989,89 @@ func compactLiveLoopMessages(ctx context.Context, baseOpts llm.ChatOptions, mess
 			Content: "Understood. Continuing from the compacted context checkpoint.",
 		})
 	}
+	if emergencyDeterministicOnly {
+		// Also cap any oversized tool results inside the kept tail so overflow retries cannot re-send megabytes.
+		for i := range tail {
+			if tail[i].Role == "tool" && len(tail[i].Content) > 40000 {
+				if pruned, changed := pruneToolResultHeadTail(tail[i].Content, 40000, 16000, 8000); changed {
+					tail[i].Content = pruned
+				}
+			}
+		}
+	}
 	compacted = append(compacted, tail...)
 
 	afterTokens := estimateMessagesTokens(systemPrompt, compacted)
 	return compacted, true, beforeTokens, afterTokens
+}
+
+// enforceHardContextBudget guarantees that no individual tool output or combined message payload
+// exceeds targetMaxTokens (even when len(messages) is small, e.g. 1-2 tool calls returning megabytes).
+func enforceHardContextBudget(systemPrompt string, messages []llm.Message, targetMaxTokens int) (bool, int, int) {
+	if len(messages) == 0 || targetMaxTokens <= 0 {
+		return false, 0, 0
+	}
+	beforeTok := estimateMessagesTokens(systemPrompt, messages)
+	changed := false
+
+	// Step 1: Always cap any individual tool message > 160 KB (~40k tokens) regardless of message count.
+	const maxSingleToolChars = 160000
+	for i := range messages {
+		if messages[i].Role == "tool" && len(messages[i].Content) > maxSingleToolChars {
+			if pruned, ok := pruneToolResultHeadTail(messages[i].Content, maxSingleToolChars, 80000, 20000); ok {
+				messages[i].Content = pruned
+				changed = true
+			}
+		}
+	}
+
+	// Step 2: If total estimated tokens still exceed targetMaxTokens, progressively shrink tool results
+	// (including recent ones) and then oversized non-system messages until safely within budget.
+	if estimateMessagesTokens(systemPrompt, messages) > targetMaxTokens {
+		passes := []struct {
+			threshold int
+			head      int
+			tail      int
+		}{
+			{40000, 16000, 6000},
+			{12000, 5000, 2000},
+			{4000, 1800, 600},
+		}
+		for _, p := range passes {
+			if estimateMessagesTokens(systemPrompt, messages) <= targetMaxTokens {
+				break
+			}
+			for i := range messages {
+				if messages[i].Role == "tool" && len(messages[i].Content) > p.threshold {
+					if pruned, ok := pruneToolResultHeadTail(messages[i].Content, p.threshold, p.head, p.tail); ok {
+						messages[i].Content = pruned
+						changed = true
+					}
+				}
+			}
+		}
+	}
+
+	// Step 3: Last-resort cap on oversized user/assistant messages (e.g. huge pasted docs/attachments)
+	if estimateMessagesTokens(systemPrompt, messages) > targetMaxTokens {
+		maxMsgChars := (targetMaxTokens * 3) / len(messages)
+		if maxMsgChars < 4000 {
+			maxMsgChars = 4000
+		}
+		for i := range messages {
+			if len(messages[i].Content) > maxMsgChars {
+				head := maxMsgChars * 2 / 3
+				tail := maxMsgChars - head
+				if pruned, ok := pruneToolResultHeadTail(messages[i].Content, maxMsgChars, head, tail); ok {
+					messages[i].Content = pruned
+					changed = true
+				}
+			}
+		}
+	}
+
+	afterTok := estimateMessagesTokens(systemPrompt, messages)
+	return changed, beforeTok, afterTok
 }
 
 // compactMessagesSmartly performs Two-Stage KV-cache-friendly intra-turn context management
