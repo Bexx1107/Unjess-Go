@@ -2909,6 +2909,91 @@ func (hm *HarnessManager) DeleteWorkspaceGroup(name string) (map[string]any, err
 	}, nil
 }
 
+// ReorderWorkspaces persists a custom drag-and-drop display order for project workspaces.
+func (hm *HarnessManager) ReorderWorkspaces(orderedPaths []string) map[string]any {
+	hm.mu.Lock()
+	defer hm.mu.Unlock()
+
+	raw, _ := hm.state["workspaces"].([]any)
+	byNorm := make(map[string]map[string]any, len(raw))
+	for _, w := range raw {
+		if wm, ok := w.(map[string]any); ok {
+			p := strings.ToLower(filepath.Clean(fmt.Sprint(wm["path"])))
+			byNorm[p] = wm
+		}
+	}
+
+	reordered := make([]any, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, p := range orderedPaths {
+		key := strings.ToLower(filepath.Clean(strings.TrimSpace(p)))
+		if wm, ok := byNorm[key]; ok && !seen[key] {
+			seen[key] = true
+			reordered = append(reordered, wm)
+		}
+	}
+	// Preserve any workspaces not present in orderedPaths (e.g. quick-chat)
+	for _, w := range raw {
+		if wm, ok := w.(map[string]any); ok {
+			key := strings.ToLower(filepath.Clean(fmt.Sprint(wm["path"])))
+			if !seen[key] {
+				seen[key] = true
+				reordered = append(reordered, wm)
+			}
+		}
+	}
+
+	hm.state["workspaces"] = reordered
+	_ = hm.saveStateLocked()
+
+	return map[string]any{
+		"status":           "ok",
+		"workspaces":       hm.state["workspaces"],
+		"workspace_groups": hm.state["workspace_groups"],
+	}
+}
+
+// ReorderWorkspaceGroups persists a custom drag-and-drop display order for sidebar workspace folders.
+func (hm *HarnessManager) ReorderWorkspaceGroups(orderedGroups []string) map[string]any {
+	hm.mu.Lock()
+	defer hm.mu.Unlock()
+
+	raw, _ := hm.state["workspace_groups"].([]any)
+	reordered := make([]any, 0, len(orderedGroups)+len(raw))
+	seen := make(map[string]bool)
+	for _, g := range orderedGroups {
+		trimmed := strings.TrimSpace(g)
+		if trimmed == "" {
+			continue
+		}
+		k := strings.ToLower(trimmed)
+		if !seen[k] {
+			seen[k] = true
+			reordered = append(reordered, trimmed)
+		}
+	}
+	for _, item := range raw {
+		s := strings.TrimSpace(fmt.Sprint(item))
+		if s == "" {
+			continue
+		}
+		k := strings.ToLower(s)
+		if !seen[k] {
+			seen[k] = true
+			reordered = append(reordered, s)
+		}
+	}
+
+	hm.state["workspace_groups"] = reordered
+	_ = hm.saveStateLocked()
+
+	return map[string]any{
+		"status":           "ok",
+		"workspace_groups": hm.state["workspace_groups"],
+		"workspaces":       hm.state["workspaces"],
+	}
+}
+
 // SelectWorkspace activates a workspace, adding it to workspaces list if absent.
 func (hm *HarnessManager) SelectWorkspace(wsPath string) (map[string]any, error) {
 	raw := strings.TrimSpace(wsPath)

@@ -90,10 +90,20 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.1.9",
+			Date:    "2026-12-09",
+			Title:   "Unjess v3.1.9 - Scheduled Task Model & New-Chat Option, Plus Sidebar Drag-to-Reorder",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Added per-task Primary Model selection (with automatic provider routing) and an opt-in 'Create a new chat in project on each run' option for Scheduled Tasks, plus an Open Chat button on task cards",
+				"Added drag-to-reorder for Projects and Workspace Folders in the sidebar with glowing drop-position highlight indicators and persistent ordering",
+			},
+		},
+		{
 			Version: "3.1.8",
 			Date:    "2026-12-09",
 			Title:   "Unjess v3.1.8 - UI Responsiveness, Optimistic Updates & Daemon State Optimization",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Made opening chats and moving/renaming projects instant via optimistic UI updates, DocumentFragment batching, and deferred syntax/Mermaid hydration",
 				"Scoped Lucide icon rendering and added a global <0.1ms short-circuit, eliminated duplicate sidebar rebuilds, and stopped rendering hidden Files/Browser tabs on chat switches",

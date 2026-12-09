@@ -24,15 +24,17 @@ type ScheduledTask struct {
 	Workspace      string     `json:"workspace"`       // path to target workspace directory
 	Action         string     `json:"action"`          // "watchdog", "prompt", "command"
 	Prompt         string     `json:"prompt"`          // instruction prompt or shell command
-	Model          string     `json:"model,omitempty"` // optional model override
-	Effort         string     `json:"effort,omitempty"`
-	Enabled        bool       `json:"enabled"`
-	NotifyOn       string     `json:"notify_on"` // "always", "on_error", "never"
-	LastRunAt      *time.Time `json:"last_run_at,omitempty"`
-	NextRunAt      *time.Time `json:"next_run_at,omitempty"`
-	LastStatus     string     `json:"last_status,omitempty"` // "success", "error", "skipped"
-	LastOutput     string     `json:"last_output,omitempty"`
-	CreatedAt      time.Time  `json:"created_at"`
+	Model              string     `json:"model,omitempty"` // optional primary model override
+	Effort             string     `json:"effort,omitempty"`
+	CreateNewChat      bool       `json:"create_new_chat,omitempty"` // when true, each run creates a new interactive chat in the task's project
+	Enabled            bool       `json:"enabled"`
+	NotifyOn           string     `json:"notify_on"` // "always", "on_error", "never"
+	LastRunAt          *time.Time `json:"last_run_at,omitempty"`
+	NextRunAt          *time.Time `json:"next_run_at,omitempty"`
+	LastStatus         string     `json:"last_status,omitempty"` // "success", "error", "skipped"
+	LastOutput         string     `json:"last_output,omitempty"`
+	LastConversationID string     `json:"last_conversation_id,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
 }
 
 // TaskExecutor defines the callback interface for executing a scheduled task action.
@@ -516,10 +518,13 @@ func (s *Scheduler) UpdateTask(id string, updates map[string]any) (*ScheduledTas
 		task.Prompt = prompt
 	}
 	if model, ok := updates["model"].(string); ok {
-		task.Model = model
+		task.Model = strings.TrimSpace(model)
 	}
 	if effort, ok := updates["effort"].(string); ok {
 		task.Effort = effort
+	}
+	if createNewChat, ok := updates["create_new_chat"].(bool); ok {
+		task.CreateNewChat = createNewChat
 	}
 	if notify, ok := updates["notify_on"].(string); ok && strings.TrimSpace(notify) != "" {
 		task.NotifyOn = strings.TrimSpace(notify)
@@ -623,6 +628,9 @@ func (s *Scheduler) RunTaskNow(ctx context.Context, id string) (*ScheduledTask, 
 	}
 
 	currTask.LastRunAt = &now
+	if taskCopy.LastConversationID != "" {
+		currTask.LastConversationID = taskCopy.LastConversationID
+	}
 	if execErr != nil {
 		currTask.LastStatus = "error"
 		currTask.LastOutput = fmt.Sprintf("Error: %v\nOutput: %s", execErr, out)

@@ -167,6 +167,29 @@
     }
     .markdown-body tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.015); }
     .markdown-body tbody tr:hover { background: rgba(255, 255, 255, 0.04); }
+    /* Crisp drag-to-reorder drop highlight indicators in sidebar */
+    .sidebar-drop-before,
+    .sidebar-drop-after {
+      position: relative;
+    }
+    .sidebar-drop-before::before,
+    .sidebar-drop-after::after {
+      content: '';
+      position: absolute;
+      left: 6px;
+      right: 6px;
+      height: 2px;
+      background: #38bdf8;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.85);
+      border-radius: 999px;
+      pointer-events: none;
+      z-index: 30;
+    }
+    .sidebar-drop-before::before { top: -2px; }
+    .sidebar-drop-after::after { bottom: -2px; }
+    .sidebar-dragging {
+      opacity: 0.45;
+    }
     .markdown-body pre {
       background-color: #09090b;
       border: 1px solid rgba(255, 255, 255, 0.08);
@@ -229,7 +252,7 @@
       </div>
       <button id="btn-header-version" type="button" class="!hidden items-center space-x-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-700/60 transition cursor-pointer select-none" title="Unjess Version & Updates (Click to check)">
         <span id="header-version-dot" class="hidden w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
-        <span id="header-version-text">v3.1.8</span>
+        <span id="header-version-text">v3.1.9</span>
       </button>
       <span id="backend-status-pill" class="!hidden">
         <span id="backend-status-dot"></span>
@@ -1880,7 +1903,7 @@
                   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-unjessBorder pb-4">
                     <div class="space-y-1">
                       <div class="flex items-center space-x-2.5">
-                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.1.8</span>
+                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.1.9</span>
                         <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60">
                           Go + Rust Native Engine • unjess.si
                         </span>
@@ -1892,7 +1915,7 @@
                       <!-- Status Pill -->
                       <span id="update-check-status-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center space-x-1.5 bg-zinc-900 border border-zinc-700/60 text-zinc-300">
                         <span id="update-status-badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span id="update-status-badge-text">Up to date (v3.1.8)</span>
+                        <span id="update-status-badge-text">Up to date (v3.1.9)</span>
                       </span>
 
                       <!-- Check for Updates Button -->
@@ -2107,8 +2130,18 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block text-slate-400 mb-1">Workspace Directory (empty for active)</label>
-            <input id="schedule-input-workspace" type="text" placeholder="Default: active workspace" class="w-full bg-slate-900 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500 select-text">
+            <input id="schedule-input-workspace" list="schedule-workspace-list" type="text" placeholder="Default: active workspace" class="w-full bg-slate-900 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500 select-text">
+            <datalist id="schedule-workspace-list"></datalist>
           </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Primary Model (optional override)</label>
+            <select id="schedule-input-model" class="w-full bg-slate-900 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500">
+              <option value="">Default (Active App Model)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block text-slate-400 mb-1">Desktop Toast Notification</label>
             <select id="schedule-input-notify" class="w-full bg-slate-900 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500">
@@ -2116,6 +2149,12 @@
               <option value="always">Always notify</option>
               <option value="never">Never notify</option>
             </select>
+          </div>
+          <div class="flex items-end pb-1.5">
+            <label for="schedule-input-create-new-chat" class="flex items-center space-x-2 text-slate-300 font-medium cursor-pointer select-none">
+              <input type="checkbox" id="schedule-input-create-new-chat" class="rounded border-unjessBorder bg-slate-900 text-sky-400 focus:ring-0">
+              <span>Create a new chat in project on each run</span>
+            </label>
           </div>
         </div>
 
@@ -4860,6 +4899,103 @@
       }
     }
 
+    let _sidebarDragState = null;
+
+    function clearSidebarDropIndicators() {
+      document.querySelectorAll('.sidebar-drop-before, .sidebar-drop-after').forEach(el => {
+        el.classList.remove('sidebar-drop-before', 'sidebar-drop-after');
+      });
+    }
+
+    async function reorderWorkspaceRelative(srcPath, targetPath, insertAfter, targetGroup) {
+      if (!srcPath || !targetPath) return;
+      const srcNorm = normPath(srcPath);
+      const tgtNorm = normPath(targetPath);
+      if (srcNorm === tgtNorm) return;
+
+      const list = Array.isArray(state.workspaces) ? [...state.workspaces] : [];
+      const srcIdx = list.findIndex(w => w && normPath(w.path) === srcNorm);
+      if (srcIdx === -1) return;
+      const [moved] = list.splice(srcIdx, 1);
+
+      const groupClean = String(targetGroup || '').trim();
+      const groupChanged = String(moved.group || '').trim().toLowerCase() !== groupClean.toLowerCase();
+      if (groupClean) {
+        moved.group = groupClean;
+      } else {
+        delete moved.group;
+      }
+
+      const tgtIdx = list.findIndex(w => w && normPath(w.path) === tgtNorm);
+      if (tgtIdx === -1) {
+        list.push(moved);
+      } else {
+        list.splice(insertAfter ? tgtIdx + 1 : tgtIdx, 0, moved);
+      }
+
+      // Instant optimistic update
+      state.workspaces = list;
+      renderSidebarProjectsTree();
+
+      try {
+        if (groupChanged) {
+          await fetch(`${API_BASE}/api/harness/workspaces/group`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: moved.path, id: moved.id || '', group: groupClean })
+          });
+        }
+        await fetch(`${API_BASE}/api/harness/workspaces/reorder`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ paths: list.map(w => w.path) })
+        });
+      } catch (e) {
+        console.warn('Failed persisting workspace order:', e);
+      }
+    }
+
+    async function reorderWorkspaceGroupRelative(srcGroup, targetGroup, insertAfter) {
+      const sClean = String(srcGroup || '').trim();
+      const tClean = String(targetGroup || '').trim();
+      if (!sClean || !tClean || sClean.toLowerCase() === tClean.toLowerCase()) return;
+
+      // Build deduplicated ordered group list
+      const groups = [];
+      const seen = new Set();
+      [...(Array.isArray(state.workspaceGroups) ? state.workspaceGroups : []), ...(state.workspaces || []).map(w => w?.group || '')].forEach(g => {
+        const c = String(g || '').trim();
+        if (c && !seen.has(c.toLowerCase())) {
+          seen.add(c.toLowerCase());
+          groups.push(c);
+        }
+      });
+
+      const srcIdx = groups.findIndex(g => g.toLowerCase() === sClean.toLowerCase());
+      if (srcIdx === -1) return;
+      const [moved] = groups.splice(srcIdx, 1);
+      const tgtIdx = groups.findIndex(g => g.toLowerCase() === tClean.toLowerCase());
+      if (tgtIdx === -1) {
+        groups.push(moved);
+      } else {
+        groups.splice(insertAfter ? tgtIdx + 1 : tgtIdx, 0, moved);
+      }
+
+      // Instant optimistic update
+      state.workspaceGroups = groups;
+      renderSidebarProjectsTree();
+
+      try {
+        await fetch(`${API_BASE}/api/harness/workspace-groups/reorder`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ groups })
+        });
+      } catch (e) {
+        console.warn('Failed persisting workspace folder order:', e);
+      }
+    }
+
     async function promptMoveWorkspaceToGroup(ws) {
       if (!ws || !ws.path) return;
       const existing = Array.from(new Set([
@@ -5102,9 +5238,50 @@
           }`;
 
           folderRow.addEventListener('dragstart', (e) => {
+            e.stopPropagation();
+            _sidebarDragState = { type: 'project', path: ws.path };
+            projectBlock.classList.add('sidebar-dragging');
             if (e.dataTransfer) {
               e.dataTransfer.setData('text/unjess-ws-path', ws.path);
               e.dataTransfer.effectAllowed = 'move';
+            }
+          });
+          folderRow.addEventListener('dragend', () => {
+            _sidebarDragState = null;
+            projectBlock.classList.remove('sidebar-dragging');
+            clearSidebarDropIndicators();
+          });
+
+          // Drag-to-reorder projects with clear top/bottom drop highlight bar
+          projectBlock.addEventListener('dragover', (e) => {
+            const isProjDrag = (_sidebarDragState && _sidebarDragState.type === 'project') ||
+              (e.dataTransfer && e.dataTransfer.types.includes('text/unjess-ws-path'));
+            if (!isProjDrag) return;
+            if (_sidebarDragState && normPath(_sidebarDragState.path) === wsNorm) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = folderRow.getBoundingClientRect();
+            const after = (e.clientY - rect.top) > (rect.height / 2);
+            clearSidebarDropIndicators();
+            projectBlock.classList.add(after ? 'sidebar-drop-after' : 'sidebar-drop-before');
+          });
+          projectBlock.addEventListener('dragleave', (e) => {
+            if (!projectBlock.contains(e.relatedTarget)) {
+              projectBlock.classList.remove('sidebar-drop-before', 'sidebar-drop-after');
+            }
+          });
+          projectBlock.addEventListener('drop', (e) => {
+            const isProjDrag = (_sidebarDragState && _sidebarDragState.type === 'project') ||
+              (e.dataTransfer && e.dataTransfer.types.includes('text/unjess-ws-path'));
+            if (!isProjDrag) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = folderRow.getBoundingClientRect();
+            const after = (e.clientY - rect.top) > (rect.height / 2);
+            const srcPath = (e.dataTransfer && e.dataTransfer.getData('text/unjess-ws-path')) || (_sidebarDragState && _sidebarDragState.path) || '';
+            clearSidebarDropIndicators();
+            if (srcPath && normPath(srcPath) !== wsNorm) {
+              reorderWorkspaceRelative(srcPath, ws.path, after, ws.group || '');
             }
           });
 
@@ -5290,7 +5467,22 @@
               groupBlock.className = 'space-y-1 rounded-lg border border-white/[0.04] bg-zinc-900/30 p-1';
 
               const groupHeader = document.createElement('div');
+              groupHeader.draggable = true;
               groupHeader.className = 'group flex items-center justify-between px-1.5 py-1 rounded-md cursor-pointer hover:bg-zinc-800/50 transition select-none';
+              groupHeader.addEventListener('dragstart', (e) => {
+                e.stopPropagation();
+                _sidebarDragState = { type: 'group', name: groupName };
+                groupBlock.classList.add('sidebar-dragging');
+                if (e.dataTransfer) {
+                  e.dataTransfer.setData('text/unjess-group-name', groupName);
+                  e.dataTransfer.effectAllowed = 'move';
+                }
+              });
+              groupHeader.addEventListener('dragend', () => {
+                _sidebarDragState = null;
+                groupBlock.classList.remove('sidebar-dragging');
+                clearSidebarDropIndicators();
+              });
               groupHeader.innerHTML = `
                 <div class="flex items-center space-x-1.5 min-w-0 flex-1">
                   <span class="sidebar-chevron ${isGroupCollapsed ? 'is-collapsed' : ''} inline-flex items-center justify-center text-zinc-500 flex-shrink-0">
@@ -5324,20 +5516,48 @@
                 toggleWorkspaceGroupCollapse(groupName);
               });
 
-              // Drag & drop projects into this Workspace Folder
+              // Drag & drop: reorder Workspace Folders OR drop a project into this Workspace Folder
               groupBlock.addEventListener('dragover', (e) => {
-                if (e.dataTransfer && e.dataTransfer.types.includes('text/unjess-ws-path')) {
+                const isGroupDrag = (_sidebarDragState && _sidebarDragState.type === 'group') ||
+                  (e.dataTransfer && e.dataTransfer.types.includes('text/unjess-group-name'));
+                if (isGroupDrag) {
+                  if (_sidebarDragState && String(_sidebarDragState.name || '').toLowerCase() === gKey) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const rect = groupBlock.getBoundingClientRect();
+                  const after = (e.clientY - rect.top) > (rect.height / 2);
+                  clearSidebarDropIndicators();
+                  groupBlock.classList.add(after ? 'sidebar-drop-after' : 'sidebar-drop-before');
+                  return;
+                }
+                const isProjDrag = (_sidebarDragState && _sidebarDragState.type === 'project') ||
+                  (e.dataTransfer && e.dataTransfer.types.includes('text/unjess-ws-path'));
+                if (isProjDrag) {
                   e.preventDefault();
                   groupBlock.classList.add('ring-1', 'ring-sky-400/70', 'bg-sky-950/20');
                 }
               });
-              groupBlock.addEventListener('dragleave', () => {
-                groupBlock.classList.remove('ring-1', 'ring-sky-400/70', 'bg-sky-950/20');
+              groupBlock.addEventListener('dragleave', (e) => {
+                if (!groupBlock.contains(e.relatedTarget)) {
+                  groupBlock.classList.remove('ring-1', 'ring-sky-400/70', 'bg-sky-950/20', 'sidebar-drop-before', 'sidebar-drop-after');
+                }
               });
               groupBlock.addEventListener('drop', (e) => {
                 e.preventDefault();
                 groupBlock.classList.remove('ring-1', 'ring-sky-400/70', 'bg-sky-950/20');
-                const wsPath = e.dataTransfer.getData('text/unjess-ws-path');
+                const isGroupDrag = (_sidebarDragState && _sidebarDragState.type === 'group') ||
+                  (e.dataTransfer && e.dataTransfer.types.includes('text/unjess-group-name'));
+                if (isGroupDrag) {
+                  e.stopPropagation();
+                  const rect = groupBlock.getBoundingClientRect();
+                  const after = (e.clientY - rect.top) > (rect.height / 2);
+                  const srcGroup = (e.dataTransfer && e.dataTransfer.getData('text/unjess-group-name')) || (_sidebarDragState && _sidebarDragState.name) || '';
+                  clearSidebarDropIndicators();
+                  if (srcGroup) reorderWorkspaceGroupRelative(srcGroup, groupName, after);
+                  return;
+                }
+                clearSidebarDropIndicators();
+                const wsPath = (e.dataTransfer && e.dataTransfer.getData('text/unjess-ws-path')) || (_sidebarDragState && _sidebarDragState.path) || '';
                 const wsObj = (state.workspaces || []).find(w => normPath(w.path) === normPath(wsPath));
                 if (wsObj) assignWorkspaceGroup(wsObj, groupName);
               });
@@ -7359,20 +7579,36 @@
           `;
         }
 
+        const modelBadge = sc.model
+          ? `<span class="text-[10px] bg-zinc-800/90 text-sky-300 border border-sky-500/20 px-2 py-0.5 rounded font-mono">${escapeHtml(sc.model)}</span>`
+          : '';
+        const newChatBadge = sc.create_new_chat
+          ? `<span class="text-[10px] bg-emerald-950/60 text-emerald-300 border border-emerald-500/20 px-2 py-0.5 rounded font-mono">New Chat</span>`
+          : '';
+        const openChatBtn = sc.last_conversation_id
+          ? `<button onclick="openScheduledTaskChat('${escapeHtml(sc.last_conversation_id)}')" class="px-2.5 py-1.5 rounded-lg bg-sky-950/60 hover:bg-sky-900/70 text-sky-300 border border-sky-500/30 text-xs font-medium transition flex items-center space-x-1" title="Open the chat created by the last run">
+              <i data-lucide="message-square" class="w-3.5 h-3.5"></i>
+              <span>Open Chat</span>
+            </button>`
+          : '';
+
         card.innerHTML = `
           <div class="flex items-start justify-between gap-4">
             <div class="space-y-1 min-w-0">
-              <div class="flex items-center space-x-2 flex-wrap">
+              <div class="flex items-center space-x-2 flex-wrap gap-y-1">
                 <i data-lucide="clock" class="w-4 h-4 text-unjessEmerald"></i>
                 <h4 class="font-semibold text-white text-sm">${escapeHtml(sc.title || sc.prompt || 'Untitled Task')}</h4>
                 <span class="text-[10px] bg-slate-800 text-yellow-300 border border-white/5 px-2 py-0.5 rounded font-mono">${escapeHtml(sc.cron_expression)}</span>
                 <span class="text-[10px] bg-slate-800 text-unjessCyan border border-white/5 px-2 py-0.5 rounded font-mono">${escapeHtml(sc.action || 'prompt')}</span>
+                ${modelBadge}
+                ${newChatBadge}
                 ${statusBadge}
               </div>
               <p class="text-xs text-slate-300 font-mono line-clamp-2">${escapeHtml(sc.prompt || '')}</p>
             </div>
 
             <div class="flex items-center space-x-2 flex-shrink-0">
+              ${openChatBtn}
               <button onclick="toggleScheduleEnabled('${escapeHtml(sc.id)}')" class="px-2.5 py-1.5 rounded-lg border border-unjessBorder hover:bg-slate-800 text-slate-300 text-xs transition" title="Toggle active/paused">
                 ${isEnabled ? 'Pause' : 'Resume'}
               </button>
@@ -7404,39 +7640,91 @@
       lucide.createIcons();
     }
 
+    function populateScheduleModalSelects(selectedModel = '') {
+      const wsList = document.getElementById('schedule-workspace-list');
+      if (wsList) {
+        wsList.innerHTML = '';
+        (state.workspaces || []).forEach(w => {
+          if (!w || !w.path || isQuickWorkspacePath(w.path, w.name)) return;
+          const opt = document.createElement('option');
+          opt.value = w.path;
+          opt.label = w.name ? `${w.name} (${w.path})` : w.path;
+          wsList.appendChild(opt);
+        });
+      }
+      const modelSelect = document.getElementById('schedule-input-model');
+      if (modelSelect) {
+        modelSelect.innerHTML = `<option value="">Default (Active App Model${state.selectedModel ? ': ' + state.selectedModel : ''})</option>`;
+        if (Array.isArray(state.models) && state.models.length > 0 && typeof appendGroupedModelOptgroups === 'function') {
+          appendGroupedModelOptgroups(modelSelect, state.models, '');
+        }
+        if (selectedModel && !Array.from(modelSelect.options).some(o => o.value === selectedModel)) {
+          const customOpt = document.createElement('option');
+          customOpt.value = selectedModel;
+          customOpt.textContent = selectedModel;
+          modelSelect.appendChild(customOpt);
+        }
+        modelSelect.value = selectedModel || '';
+      }
+    }
+
+    async function openScheduledTaskChat(convId) {
+      if (!convId) return;
+      if (!state.conversations.some(c => c.id === convId)) {
+        try {
+          const hResp = await fetch(`${API_BASE}/api/harness/state`);
+          if (hResp.ok) {
+            const hData = await hResp.json();
+            const hs = hData.state || {};
+            if (Array.isArray(hs.conversations)) state.conversations = hs.conversations;
+            if (Array.isArray(hs.workspaces)) state.workspaces = hs.workspaces;
+          }
+        } catch (e) {}
+      }
+      if (state.conversations.some(c => c.id === convId)) {
+        selectConversation(convId);
+      } else {
+        showToast('Chat session no longer exists.', 'info');
+      }
+    }
+
     function openNewScheduleModal() {
+      populateScheduleModalSelects('');
       document.getElementById('schedule-input-id').value = '';
       document.getElementById('schedule-input-title').value = '';
       document.getElementById('schedule-input-cron').value = '0 22 * * *';
       document.getElementById('schedule-input-action').value = 'prompt';
       document.getElementById('schedule-input-workspace').value = state.activeWorkspace || '';
       document.getElementById('schedule-input-notify').value = 'on_error';
+      document.getElementById('schedule-input-create-new-chat').checked = false;
       document.getElementById('schedule-input-prompt').value = '';
       document.getElementById('schedule-input-enabled').checked = true;
 
       document.getElementById('schedule-modal-header-title').textContent = 'Create New Scheduled Task';
       document.getElementById('schedule-modal-delete-btn').classList.add('hidden');
       document.getElementById('schedule-modal').classList.remove('hidden');
-      lucide.createIcons();
+      lucide.createIcons({ root: document.getElementById('schedule-modal') });
     }
 
     function openEditScheduleModal(id) {
       const sc = state.schedules.find(s => s.id === id);
       if (!sc) return;
 
+      populateScheduleModalSelects(sc.model || '');
       document.getElementById('schedule-input-id').value = sc.id;
       document.getElementById('schedule-input-title').value = sc.title || '';
       document.getElementById('schedule-input-cron').value = sc.cron_expression || '';
       document.getElementById('schedule-input-action').value = sc.action || 'prompt';
       document.getElementById('schedule-input-workspace').value = sc.workspace || '';
       document.getElementById('schedule-input-notify').value = sc.notify_on || 'on_error';
+      document.getElementById('schedule-input-create-new-chat').checked = Boolean(sc.create_new_chat);
       document.getElementById('schedule-input-prompt').value = sc.prompt || '';
       document.getElementById('schedule-input-enabled').checked = sc.enabled !== false;
 
       document.getElementById('schedule-modal-header-title').textContent = 'Edit Scheduled Task';
       document.getElementById('schedule-modal-delete-btn').classList.remove('hidden');
       document.getElementById('schedule-modal').classList.remove('hidden');
-      lucide.createIcons();
+      lucide.createIcons({ root: document.getElementById('schedule-modal') });
     }
 
     function closeScheduleModal() {
@@ -7453,7 +7741,9 @@
       const cronExpr = document.getElementById('schedule-input-cron').value.trim();
       const action = document.getElementById('schedule-input-action').value;
       const workspace = document.getElementById('schedule-input-workspace').value.trim();
+      const model = (document.getElementById('schedule-input-model')?.value || '').trim();
       const notify = document.getElementById('schedule-input-notify').value;
+      const createNewChat = Boolean(document.getElementById('schedule-input-create-new-chat')?.checked);
       const prompt = document.getElementById('schedule-input-prompt').value.trim();
       const enabled = document.getElementById('schedule-input-enabled').checked;
 
@@ -7471,6 +7761,8 @@
         cron_expression: cronExpr,
         action,
         workspace,
+        model,
+        create_new_chat: createNewChat,
         notify_on: notify,
         prompt,
         enabled,
@@ -7525,7 +7817,20 @@
       try {
         const resp = await fetch(`${API_BASE}/api/schedules/${encodeURIComponent(id)}/run`, { method: 'POST' });
         if (resp.ok) {
+          const data = await resp.json().catch(() => ({}));
           await loadSchedules();
+          if (data.schedule && data.schedule.last_conversation_id) {
+            try {
+              const hResp = await fetch(`${API_BASE}/api/harness/state`);
+              if (hResp.ok) {
+                const hData = await hResp.json();
+                const hs = hData.state || {};
+                if (Array.isArray(hs.conversations)) state.conversations = hs.conversations;
+                if (Array.isArray(hs.workspaces)) state.workspaces = hs.workspaces;
+                renderSidebarProjectsTree();
+              }
+            } catch (_) {}
+          }
         }
       } catch (err) {
         console.error('Failed to run schedule:', err);
@@ -12866,10 +13171,20 @@ function openNewChatModal(initialMode = 'quick') {
       if (!Array.isArray(changelog) || changelog.length === 0) {
         changelog = [
           {
+            version: "3.1.9",
+            date: "2026-12-09",
+            title: "Unjess v3.1.9 - Scheduled Task Model & New-Chat Option, Plus Sidebar Drag-to-Reorder",
+            tag: "LATEST",
+            changes: [
+              "Added per-task Primary Model selection (with automatic provider routing) and an opt-in 'Create a new chat in project on each run' option for Scheduled Tasks, plus an Open Chat button on task cards",
+              "Added drag-to-reorder for Projects and Workspace Folders in the sidebar with glowing drop-position highlight indicators and persistent ordering"
+            ]
+          },
+          {
             version: "3.1.8",
             date: "2026-12-09",
             title: "Unjess v3.1.8 - UI Responsiveness, Optimistic Updates & Daemon State Optimization",
-            tag: "LATEST",
+            tag: "UPDATE",
             changes: [
               "Made opening chats and moving/renaming projects instant via optimistic UI updates, DocumentFragment batching, and deferred syntax/Mermaid hydration",
               "Scoped Lucide icon rendering and added a global <0.1ms short-circuit, eliminated duplicate sidebar rebuilds, and stopped rendering hidden Files/Browser tabs on chat switches",
@@ -13336,7 +13651,7 @@ function openNewChatModal(initialMode = 'quick') {
         if (resp && resp.ok) {
           const data = await resp.json();
           state.updates = data;
-          const currentVer = data.current_version || '3.1.8';
+          const currentVer = data.current_version || '3.1.9';
           const latestVer = data.latest_version || currentVer;
           const isAvailable = Boolean(data.update_available);
           state.updateAvailable = isAvailable;

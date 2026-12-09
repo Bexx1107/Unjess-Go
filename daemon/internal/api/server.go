@@ -20,6 +20,7 @@ import (
 	"unjess-daemon/internal/agent"
 	"unjess-daemon/internal/config"
 	"unjess-daemon/internal/frontier"
+	"unjess-daemon/internal/llm"
 	"unjess-daemon/internal/mcp"
 	"unjess-daemon/internal/memory"
 	"unjess-daemon/internal/scheduler"
@@ -218,9 +219,11 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/harness/workspaces/select", s.handleSelectWorkspace)
 	mux.HandleFunc("POST /api/harness/workspaces/rename", s.handleRenameWorkspace)
 	mux.HandleFunc("POST /api/harness/workspaces/group", s.handleSetWorkspaceGroup)
+	mux.HandleFunc("POST /api/harness/workspaces/reorder", s.handleReorderWorkspaces)
 	mux.HandleFunc("POST /api/harness/workspace-groups", s.handleCreateWorkspaceGroup)
 	mux.HandleFunc("POST /api/harness/workspace-groups/rename", s.handleRenameWorkspaceGroup)
 	mux.HandleFunc("POST /api/harness/workspace-groups/delete", s.handleDeleteWorkspaceGroup)
+	mux.HandleFunc("POST /api/harness/workspace-groups/reorder", s.handleReorderWorkspaceGroups)
 	mux.HandleFunc("DELETE /api/harness/workspace-groups", s.handleDeleteWorkspaceGroup)
 	mux.HandleFunc("PUT /api/harness/workspace", s.handleSelectWorkspace)
 	mux.HandleFunc("POST /api/harness/workspaces/browse", s.handleBrowseWorkspace)
@@ -835,6 +838,28 @@ func (s *Server) handleDeleteWorkspaceGroup(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleReorderWorkspaces(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Paths []string `json:"paths"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Harness.ReorderWorkspaces(body.Paths))
+}
+
+func (s *Server) handleReorderWorkspaceGroups(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Groups []string `json:"groups"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Harness.ReorderWorkspaceGroups(body.Groups))
 }
 
 func (s *Server) handleBrowseWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -2440,15 +2465,47 @@ func (s *Server) ExecuteTask(ctx context.Context, task *scheduler.ScheduledTask)
 		return out, nil
 
 	default: // "prompt"
+		var convID string
+		if task.CreateNewChat {
+			chatTitle := strings.TrimSpace(task.Title)
+			if chatTitle == "" {
+				chatTitle = "Scheduled Task"
+			}
+			chatTitle = fmt.Sprintf("%s (%s)", chatTitle, time.Now().Format("Jan 02 15:04"))
+			created := s.Harness.CreateConversation(chatTitle, ws, "workspace")
+			if conv, ok := created["conversation"].(map[string]any); ok {
+				convID, _ = conv["id"].(string)
+				task.LastConversationID = convID
+			}
+		}
+
+		reqProvider := ""
+		if strings.TrimSpace(task.Model) != "" {
+			defaultProv := "ollama"
+			if s.Settings != nil && s.Settings.Provider != "" {
+				defaultProv = s.Settings.Provider
+			}
+			reqProvider = llm.DetectProvider(task.Model, defaultProv)
+		}
+
 		req := agent.ChatTurnRequest{
+			ConversationID:  convID,
 			Prompt:          task.Prompt,
 			Workspace:       ws,
-			Model:           task.Model,
+			Model:           strings.TrimSpace(task.Model),
+			Provider:        reqProvider,
 			ReasoningEffort: task.Effort,
 		}
 		res, err := s.Harness.RunAgentTurn(ctx, req)
 		if err != nil {
 			return "", err
+		}
+		if convID == "" {
+			if conv, ok := res["conversation"].(map[string]any); ok {
+				if cid, _ := conv["id"].(string); cid != "" {
+					task.LastConversationID = cid
+				}
+			}
 		}
 		if turn, ok := res["turn"].(map[string]any); ok {
 			if txt, ok := turn["text"].(string); ok && txt != "" {
