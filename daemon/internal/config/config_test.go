@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -123,10 +122,10 @@ func TestSerializeSettingsDict(t *testing.T) {
 	requiredKeys := []string{
 		"default_model", "model", "provider", "ollama_base_url", "ollama_api_base_url",
 		"lmstudio_base_url", "llamacpp_base_url", "kimi_base_url", "qwen_base_url",
-		"mashina_url", "api_keys", "ollama_api_key", "has_ollama_key", "openai_api_key",
+		"api_keys", "ollama_api_key", "has_ollama_key", "openai_api_key",
 		"anthropic_api_key", "google_api_key", "groq_api_key", "mistral_api_key",
 		"xai_api_key", "openrouter_api_key", "cerebras_api_key", "kimi_api_key",
-		"qwen_api_key", "mashina_collab_token", "max_iterations",
+		"qwen_api_key", "max_iterations",
 		"subagent_max_turns", "command_timeout", "llm_timeout", "planning_mode",
 		"confirm_commands", "strict_workspace_sandbox", "enable_compaction", "enable_stuck_detection",
 		"context_window_override", "ignore_patterns", "verbosity", "language",
@@ -179,29 +178,12 @@ func TestApplySettingsUpdate(t *testing.T) {
 	DefaultKeysPath = filepath.Join(tmpDir, "keys.yaml")
 	DefaultMCPPath = filepath.Join(tmpDir, "mcp.json")
 
-	// Create dummy mcp.json
-	initialMCP := map[string]any{
-		"mcpServers": map[string]any{
-			"mashina-collab": map[string]any{
-				"headers": map[string]any{
-					"Authorization": "Bearer old-mashina",
-				},
-				"env": map[string]any{
-					"MASHINA_COLLAB_TOKEN": "old-mashina",
-				},
-			},
-		},
-	}
-	mcpBytes, _ := json.Marshal(initialMCP)
-	_ = os.WriteFile(DefaultMCPPath, mcpBytes, 0644)
-
 	s := NewDefaultSettings()
 
 	body := map[string]any{
 		"default_model":        "gpt-4o",
 		"provider":             "openai",
 		"openai_api_key":       "sk-new-openai",
-		"mashina_collab_token": "mashina-new-token",
 		"max_iterations":       150,
 		"planning_mode":        "on",
 		"show_diffs":           false,
@@ -280,22 +262,6 @@ func TestApplySettingsUpdate(t *testing.T) {
 	}
 	if len(s.IgnorePatterns) != 3 || s.IgnorePatterns[2] != "custom_dir" {
 		t.Errorf("expected ignore patterns parsed, got %v", s.IgnorePatterns)
-	}
-
-	// Verify mcp.json was updated
-	mcpUpdatedBytes, err := os.ReadFile(DefaultMCPPath)
-	if err != nil {
-		t.Fatalf("failed to read updated mcp.json: %v", err)
-	}
-	var updatedMCP map[string]any
-	if err := json.Unmarshal(mcpUpdatedBytes, &updatedMCP); err != nil {
-		t.Fatalf("invalid json in updated mcp.json: %v", err)
-	}
-	servers := updatedMCP["mcpServers"].(map[string]any)
-	mash := servers["mashina-collab"].(map[string]any)
-	mashHeaders := mash["headers"].(map[string]any)
-	if mashHeaders["Authorization"] != "Bearer mashina-new-token" {
-		t.Errorf("expected mashina auth header updated, got '%v'", mashHeaders["Authorization"])
 	}
 }
 

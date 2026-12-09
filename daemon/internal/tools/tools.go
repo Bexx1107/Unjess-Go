@@ -1081,7 +1081,7 @@ func CoreToolDefinitions() []map[string]any {
 					"properties": map[string]any{
 						"key": map[string]any{
 							"type":        "string",
-							"description": "Short identifier or topic key for this memory (e.g. user_stack_preference, mashina_project_notes).",
+							"description": "Short identifier or topic key for this memory (e.g. user_stack_preference, project_architecture_notes).",
 						},
 						"content": map[string]any{
 							"type":        "string",
@@ -1104,7 +1104,7 @@ func CoreToolDefinitions() []map[string]any {
 				"properties": map[string]any{
 					"key": map[string]any{
 						"type":        "string",
-						"description": "Short identifier or topic key for this memory (e.g. user_stack_preference, mashina_project_notes).",
+						"description": "Short identifier or topic key for this memory (e.g. user_stack_preference, project_architecture_notes).",
 					},
 					"content": map[string]any{
 						"type":        "string",
@@ -1255,10 +1255,10 @@ func CoreToolDefinitions() []map[string]any {
 		{
 			"type":        "function",
 			"name":        "mcp_status",
-			"description": "Check the live connection status, configured servers, and available tools of all Model Context Protocol (MCP) servers (e.g. mashina-collab, rea, filesystem, github, fetch).",
+			"description": "Check the live connection status, configured servers, and available tools of all Model Context Protocol (MCP) servers (e.g. rea, filesystem, github, fetch).",
 			"function": map[string]any{
 				"name":        "mcp_status",
-				"description": "Check the live connection status, configured servers, and available tools of all Model Context Protocol (MCP) servers (e.g. mashina-collab, rea, filesystem, github, fetch).",
+				"description": "Check the live connection status, configured servers, and available tools of all Model Context Protocol (MCP) servers (e.g. rea, filesystem, github, fetch).",
 				"parameters": map[string]any{
 					"type":       "object",
 					"properties": map[string]any{},
@@ -6587,7 +6587,7 @@ func (t *ToolExecutor) executeMCPStatus(args map[string]any) (string, bool) {
 		return fmt.Sprintf("Error reading MCP configuration: %v", err), false
 	}
 	if len(configs) == 0 {
-		return "No MCP servers configured in ~/.unjess/mcp.json.\nPresets available: mashina-collab, rea, filesystem, github, fetch.", true
+		return "No MCP servers configured in ~/.unjess/mcp.json.\nPresets available: rea, filesystem, github, fetch.", true
 	}
 
 	mgr := mcp.NewManagerWithConfig(configs, t.WorkspacePath)
@@ -6637,9 +6637,6 @@ func (t *ToolExecutor) executeMCPStatus(args map[string]any) (string, bool) {
 		tools := serverTools[sName]
 		if len(tools) > 0 {
 			sb.WriteString(fmt.Sprintf("  - Available Tools (%d): `%s`\n", len(tools), strings.Join(tools, "`, `")))
-			if sName == "mashina-collab" {
-				sb.WriteString("  - Tip: When calling `mcp_mashina-collab_collab_deploy`, you can pass `files: [{\"path\": \"index.html\"}, ...]` with `content` omitted/empty (or `content: \"@disk\"`), and the Unjess daemon will automatically read the exact file bytes from your workspace disk without transcription.\n")
-			}
 		} else if sCfg.Enabled && statusStr == "connected" {
 			sb.WriteString("  - Tools: None exported or discovery pending\n")
 		} else if !sCfg.Enabled {

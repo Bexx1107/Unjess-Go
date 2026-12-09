@@ -86,7 +86,7 @@ func TestSaveAndLoadMemory(t *testing.T) {
 func TestSearchMemories(t *testing.T) {
 	setupTestMemory(t)
 
-	_, _ = SaveMemory("mashina_db", "architecture", "Uses SQLite for relational state and JSON files for logs", "C:\\projects\\mashina", []string{"db", "sqlite"})
+	_, _ = SaveMemory("project_db", "architecture", "Uses SQLite for relational state and JSON files for logs", "C:\\projects\\app", []string{"db", "sqlite"})
 	_, _ = SaveMemory("coding_style", "preference", "Always use strict typing and no any types", "global", []string{"style", "typescript"})
 	_, _ = SaveMemory("deploy_target", "fact", "Deployment server is AWS ECS running in eu-central-1", "global", []string{"deploy", "aws"})
 
@@ -103,15 +103,15 @@ func TestSearchMemories(t *testing.T) {
 	}
 
 	// Search with query matching key
-	mashinaRes := SearchMemories("mashina", "", "")
-	if len(mashinaRes) != 1 || mashinaRes[0].Key != "mashina_db" {
-		t.Fatalf("expected mashina_db, got %+v", mashinaRes)
+	projRes := SearchMemories("project_db", "", "")
+	if len(projRes) != 1 || projRes[0].Key != "project_db" {
+		t.Fatalf("expected project_db, got %+v", projRes)
 	}
 
 	// Search with query matching content
 	sqliteRes := SearchMemories("sqlite", "", "")
-	if len(sqliteRes) != 1 || sqliteRes[0].Key != "mashina_db" {
-		t.Fatalf("expected sqlite match on mashina_db, got %+v", sqliteRes)
+	if len(sqliteRes) != 1 || sqliteRes[0].Key != "project_db" {
+		t.Fatalf("expected sqlite match on project_db, got %+v", sqliteRes)
 	}
 
 	// Search with query matching tag

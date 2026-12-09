@@ -14454,7 +14454,7 @@ function openNewChatModal(initialMode = 'quick') {
         setVal('settings-kimi-url', s.kimi_base_url || '');
         setVal('settings-qwen-url', s.qwen_base_url || '');
 
-        // API Keys (12 keys + mashina_collab_token)
+        // API Keys (12 keys)
         setVal('settings-openai-key', s.openai_api_key || apiKeys['openai'] || '');
         setVal('settings-anthropic-key', s.anthropic_api_key || apiKeys['anthropic'] || '');
         setVal('settings-google-key', s.google_api_key || apiKeys['google'] || apiKeys['gemini'] || '');
@@ -14465,7 +14465,6 @@ function openNewChatModal(initialMode = 'quick') {
         setVal('settings-cerebras-key', s.cerebras_api_key || apiKeys['cerebras'] || '');
         setVal('settings-kimi-key', s.kimi_api_key || apiKeys['kimi'] || '');
         setVal('settings-qwen-key', s.qwen_api_key || apiKeys['qwen'] || '');
-        setVal('settings-mashina-collab-token', s.mashina_collab_token || apiKeys['mashina'] || apiKeys['mashina-collab'] || '');
 
         // Agent Behavior & Execution
         setVal('settings-max-iterations', s.max_iterations !== undefined ? s.max_iterations : 200);
@@ -14594,7 +14593,6 @@ function openNewChatModal(initialMode = 'quick') {
         cerebras_api_key: getVal('settings-cerebras-key'),
         kimi_api_key: getVal('settings-kimi-key'),
         qwen_api_key: getVal('settings-qwen-key'),
-        mashina_collab_token: getVal('settings-mashina-collab-token'),
 
         max_iterations: getInt('settings-max-iterations', 200),
         subagent_max_turns: getInt('settings-subagent-max-turns', 50),
@@ -15876,7 +15874,6 @@ function openNewChatModal(initialMode = 'quick') {
       container.innerHTML = '';
       state.mcpServers.forEach(srv => {
         const isREA = srv.name === 'rea';
-        const isMashina = srv.name === 'mashina-collab' || srv.name === 'mashina' || (srv.url && srv.url.includes('mashina.si')) || (srv.command && srv.command.includes('mashina.si'));
         const isHttp = Boolean(srv.url || (srv.command && (srv.command.startsWith('http://') || srv.command.startsWith('https://'))));
         const endpointUrl = srv.url || (isHttp ? srv.command : '');
         const isEnabled = srv.enabled !== false;
@@ -15884,15 +15881,12 @@ function openNewChatModal(initialMode = 'quick') {
         const envKeys = srv.env ? Object.keys(srv.env) : [];
         const hasAuth = Boolean(
           (srv.headers && (srv.headers.Authorization || srv.headers.authorization)) ||
-          (srv.env && (srv.env.MASHINA_COLLAB_TOKEN || srv.env.MASHINA_TOKEN)) ||
-          (document.getElementById('settings-mashina-collab-token')?.value?.trim())
+          (srv.env && (srv.env.Authorization || srv.env.authorization || srv.env.MCP_AUTH_TOKEN))
         );
 
         const card = document.createElement('div');
         card.className = `bg-slate-900/60 border rounded-xl p-4 flex flex-col justify-between space-y-3 transition group ${
-          isMashina
-            ? 'border-zinc-700 bg-slate-900/80 hover:border-zinc-500'
-            : isREA
+          isREA
             ? 'border-zinc-700 bg-slate-900/80 hover:border-zinc-500'
             : 'border-unjessBorder hover:border-slate-600'
         }`;
@@ -15901,8 +15895,8 @@ function openNewChatModal(initialMode = 'quick') {
           <div class="space-y-3">
             <div class="flex items-start justify-between">
               <div class="flex items-center space-x-2.5 min-w-0 pr-2">
-                <div class="w-9 h-9 rounded-xl ${isMashina ? 'bg-zinc-800 border border-zinc-700 text-emerald-400' : isREA ? 'bg-zinc-800 border border-zinc-700 text-zinc-200' : 'bg-slate-800 border border-white/5 text-slate-300'} flex items-center justify-center flex-shrink-0">
-                  <i data-lucide="${isMashina ? 'share-2' : 'server'}" class="w-4 h-4"></i>
+                <div class="w-9 h-9 rounded-xl ${isREA ? 'bg-zinc-800 border border-zinc-700 text-zinc-200' : 'bg-slate-800 border border-white/5 text-slate-300'} flex items-center justify-center flex-shrink-0">
+                  <i data-lucide="server" class="w-4 h-4"></i>
                 </div>
                 <div class="min-w-0">
                   <div class="flex items-center space-x-2">
@@ -16004,19 +15998,7 @@ function openNewChatModal(initialMode = 'quick') {
     }
 
     function addMcpPreset(key) {
-      const mashinaToken = (document.getElementById('settings-mashina-collab-token')?.value || '').trim();
       const presets = {
-        'mashina-collab': {
-          name: 'mashina-collab',
-          command: 'https://mashina.si/api/collab/mcp',
-          url: 'https://mashina.si/api/collab/mcp',
-          args: [],
-          enabled: true,
-          headers: mashinaToken ? { Authorization: `Bearer ${mashinaToken}` } : {},
-          env: mashinaToken ? { MASHINA_COLLAB_TOKEN: mashinaToken } : { MASHINA_COLLAB_TOKEN: '' },
-          cwd: '',
-          description: 'Multi-agent coordination, concurrency control, file locking (collab_lock) & agent presence on mashina.si.'
-        },
         rea: {
           name: 'rea',
           command: 'npx',
@@ -16054,22 +16036,6 @@ function openNewChatModal(initialMode = 'quick') {
       const preset = presets[key];
       if (!preset) return;
 
-      if (key === 'mashina-collab' && mashinaToken) {
-        // Direct save and activate if token is already present
-        fetch(`${API_BASE}/api/harness/mcp`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(preset)
-        }).then(async (resp) => {
-          if (resp.ok) {
-            await loadMcpServers();
-          } else {
-            openMcpModal(preset);
-          }
-        }).catch(() => openMcpModal(preset));
-        return;
-      }
-
       openMcpModal(preset);
     }
 
@@ -16086,7 +16052,7 @@ function openNewChatModal(initialMode = 'quick') {
       if (header) header.textContent = srv ? `Configure MCP Server: ${srv.name}` : 'Add New MCP Server';
       if (nameInput) {
         nameInput.value = srv ? srv.name : '';
-        nameInput.readOnly = Boolean(srv && (srv.name === 'rea' || srv.name === 'mashina-collab'));
+        nameInput.readOnly = Boolean(srv && srv.name === 'rea');
       }
       if (cmdInput) cmdInput.value = srv ? (srv.url || srv.command || 'npx') : 'npx';
       if (argsInput) {
@@ -16164,9 +16130,6 @@ function openNewChatModal(initialMode = 'quick') {
       if (isHttp) {
         if (env.Authorization || env.authorization) {
           payload.headers = { Authorization: env.Authorization || env.authorization };
-        } else if (name === 'mashina-collab' || command.includes('mashina.si')) {
-          const tok = (document.getElementById('settings-mashina-collab-token')?.value || '').trim();
-          if (tok) payload.headers = { Authorization: `Bearer ${tok}` };
         }
       }
 

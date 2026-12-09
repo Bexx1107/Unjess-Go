@@ -73,32 +73,23 @@ func TestConfigLoadSaveDelete(t *testing.T) {
 	}
 }
 
-func TestResolveMashinaToken(t *testing.T) {
+func TestResolveBearerToken(t *testing.T) {
 	// From Header
 	cfg1 := ServerConfig{
 		Headers: map[string]string{"Authorization": "Bearer test-header-tok"},
 	}
-	tok1 := ResolveMashinaToken(cfg1)
+	tok1 := ResolveBearerToken(cfg1)
 	if tok1 != "test-header-tok" {
 		t.Errorf("expected 'test-header-tok', got %q", tok1)
 	}
 
 	// From Env map
 	cfg2 := ServerConfig{
-		Env: map[string]string{"MASHINA_COLLAB_TOKEN": "test-env-tok"},
+		Env: map[string]string{"MCP_AUTH_TOKEN": "test-env-tok"},
 	}
-	tok2 := ResolveMashinaToken(cfg2)
+	tok2 := ResolveBearerToken(cfg2)
 	if tok2 != "test-env-tok" {
 		t.Errorf("expected 'test-env-tok', got %q", tok2)
-	}
-
-	// From OS Env
-	os.Setenv("MASHINA_COLLAB_TOKEN", "os-tok")
-	defer os.Unsetenv("MASHINA_COLLAB_TOKEN")
-	cfg3 := ServerConfig{}
-	tok3 := ResolveMashinaToken(cfg3)
-	if tok3 != "os-tok" {
-		t.Errorf("expected 'os-tok', got %q", tok3)
 	}
 }
 
@@ -179,36 +170,35 @@ func TestHTTPTransportAndManager(t *testing.T) {
 	}
 }
 
-func TestResolveMashinaToken_FromEnvAuthorization(t *testing.T) {
+func TestResolveBearerToken_FromEnvAuthorization(t *testing.T) {
 	// 1. Token in cfg.Env["Authorization"]
 	cfg1 := ServerConfig{
-		Name:    "mashina-collab",
-		Command: "https://mashina.si/api/collab/mcp",
-		URL:     "https://mashina.si/api/collab/mcp",
+		Name:    "custom-http-mcp",
+		Command: "https://example.com/api/mcp",
+		URL:     "https://example.com/api/mcp",
 		Env: map[string]string{
-			"Authorization":        "mca_test_secret_123",
-			"MASHINA_COLLAB_TOKEN": "",
+			"Authorization": "mcp_test_secret_123",
 		},
 		Headers: map[string]string{
 			"Authorization": "",
 		},
 	}
-	tok1 := ResolveMashinaToken(cfg1)
-	if tok1 != "mca_test_secret_123" {
-		t.Errorf("expected token 'mca_test_secret_123', got %q", tok1)
+	tok1 := ResolveBearerToken(cfg1)
+	if tok1 != "mcp_test_secret_123" {
+		t.Errorf("expected token 'mcp_test_secret_123', got %q", tok1)
 	}
 
 	// 2. Token in cfg.Env["Authorization"] with "Bearer " prefix
 	cfg2 := ServerConfig{
-		Name:    "mashina-collab",
-		Command: "https://mashina.si/api/collab/mcp",
+		Name:    "custom-http-mcp",
+		Command: "https://example.com/api/mcp",
 		Env: map[string]string{
-			"authorization": "Bearer mca_bearer_token",
+			"authorization": "Bearer mcp_bearer_token",
 		},
 	}
-	tok2 := ResolveMashinaToken(cfg2)
-	if tok2 != "mca_bearer_token" {
-		t.Errorf("expected token 'mca_bearer_token', got %q", tok2)
+	tok2 := ResolveBearerToken(cfg2)
+	if tok2 != "mcp_bearer_token" {
+		t.Errorf("expected token 'mcp_bearer_token', got %q", tok2)
 	}
 }
 
@@ -216,16 +206,14 @@ func TestLoadMCPConfigFromPath_PopulatesAuthorizationHeader(t *testing.T) {
 	tmpDir := t.TempDir()
 	cfgPath := filepath.Join(tmpDir, "mcp.json")
 
-	// Raw JSON matching the user's ~/.unjess/mcp.json
 	rawJSON := `{
 		"mcpServers": {
-			"mashina-collab": {
-				"command": "https://mashina.si/api/collab/mcp",
-				"url": "https://mashina.si/api/collab/mcp",
+			"custom-http-mcp": {
+				"command": "https://example.com/api/mcp",
+				"url": "https://example.com/api/mcp",
 				"enabled": true,
 				"env": {
-					"Authorization": "mca_loaded_token",
-					"MASHINA_COLLAB_TOKEN": ""
+					"Authorization": "mcp_loaded_token"
 				},
 				"headers": {
 					"Authorization": ""
@@ -242,12 +230,12 @@ func TestLoadMCPConfigFromPath_PopulatesAuthorizationHeader(t *testing.T) {
 		t.Fatalf("LoadMCPConfigFromPath failed: %v", err)
 	}
 
-	srv, ok := servers["mashina-collab"]
+	srv, ok := servers["custom-http-mcp"]
 	if !ok {
-		t.Fatalf("expected server 'mashina-collab' to be loaded")
+		t.Fatalf("expected server 'custom-http-mcp' to be loaded")
 	}
 
-	if srv.Headers["Authorization"] != "Bearer mca_loaded_token" {
-		t.Errorf("expected header 'Bearer mca_loaded_token', got %q", srv.Headers["Authorization"])
+	if srv.Headers["Authorization"] != "Bearer mcp_loaded_token" {
+		t.Errorf("expected header 'Bearer mcp_loaded_token', got %q", srv.Headers["Authorization"])
 	}
 }

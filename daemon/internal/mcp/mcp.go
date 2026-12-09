@@ -198,7 +198,7 @@ func LoadMCPConfigFromPath(cfgPath string) (map[string]ServerConfig, error) {
 				}
 				authH := strings.TrimSpace(cfg.Headers["Authorization"])
 				if authH == "" || authH == "Bearer <TOKEN>" {
-					tok := ResolveMashinaToken(cfg)
+					tok := ResolveBearerToken(cfg)
 					if tok != "" {
 						cfg.Headers["Authorization"] = "Bearer " + tok
 					}
@@ -251,7 +251,7 @@ func SaveMCPServerToPath(cfgPath string, cfg ServerConfig) error {
 	if strings.HasPrefix(cfg.URL, "http") || strings.HasPrefix(cfg.Command, "http") {
 		authH := strings.TrimSpace(cfg.Headers["Authorization"])
 		if authH == "" || authH == "Bearer <TOKEN>" {
-			tok := ResolveMashinaToken(cfg)
+			tok := ResolveBearerToken(cfg)
 			if tok != "" {
 				cfg.Headers["Authorization"] = "Bearer " + tok
 			}
@@ -324,8 +324,8 @@ func ListMCPServers() ([]ServerConfig, error) {
 	return list, nil
 }
 
-// ResolveMashinaToken resolves the Mashina Bearer token for mashina-collab or mashina.si endpoints.
-func ResolveMashinaToken(cfg ServerConfig) string {
+// ResolveBearerToken resolves a Bearer token for HTTP MCP endpoints from headers or env.
+func ResolveBearerToken(cfg ServerConfig) string {
 	// 1. cfg.Headers["Authorization"]
 	for k, v := range cfg.Headers {
 		if strings.EqualFold(k, "Authorization") && strings.TrimSpace(v) != "" {
@@ -341,8 +341,8 @@ func ResolveMashinaToken(cfg ServerConfig) string {
 		}
 	}
 
-	// 2. cfg.Env (Authorization, MASHINA_COLLAB_TOKEN, etc.)
-	for _, envKey := range []string{"Authorization", "authorization", "MASHINA_COLLAB_TOKEN", "mashina_collab_token", "MASHINA_TOKEN", "mashina_token"} {
+	// 2. cfg.Env (Authorization, MCP_AUTH_TOKEN, etc.)
+	for _, envKey := range []string{"Authorization", "authorization", "MCP_AUTH_TOKEN", "mcp_auth_token"} {
 		if v, ok := cfg.Env[envKey]; ok && strings.TrimSpace(v) != "" {
 			val := strings.TrimSpace(v)
 			if strings.HasPrefix(strings.ToLower(val), "bearer ") {
@@ -356,7 +356,7 @@ func ResolveMashinaToken(cfg ServerConfig) string {
 		}
 	}
 	for k, v := range cfg.Env {
-		if (strings.EqualFold(k, "authorization") || strings.EqualFold(k, "mashina_collab_token") || strings.EqualFold(k, "mashina_token")) && strings.TrimSpace(v) != "" {
+		if (strings.EqualFold(k, "authorization") || strings.EqualFold(k, "mcp_auth_token")) && strings.TrimSpace(v) != "" {
 			val := strings.TrimSpace(v)
 			if strings.HasPrefix(strings.ToLower(val), "bearer ") {
 				tok := strings.TrimSpace(val[7:])
@@ -365,36 +365,6 @@ func ResolveMashinaToken(cfg ServerConfig) string {
 				}
 			} else if val != "<TOKEN>" && val != "" {
 				return val
-			}
-		}
-	}
-
-	// 3. os.Getenv("MASHINA_COLLAB_TOKEN") or os.Getenv("MASHINA_TOKEN")
-	if t := os.Getenv("MASHINA_COLLAB_TOKEN"); strings.TrimSpace(t) != "" {
-		return strings.TrimSpace(t)
-	}
-	if t := os.Getenv("MASHINA_TOKEN"); strings.TrimSpace(t) != "" {
-		return strings.TrimSpace(t)
-	}
-
-	// 4. ~/.unjess/config.yaml
-	home, err := os.UserHomeDir()
-	if err == nil {
-		yamlPath := filepath.Join(home, ".unjess", "config.yaml")
-		if data, err := os.ReadFile(yamlPath); err == nil {
-			var raw map[string]any
-			if err := yaml.Unmarshal(data, &raw); err == nil {
-				if t, ok := raw["mashina_collab_token"].(string); ok && strings.TrimSpace(t) != "" {
-					return strings.TrimSpace(t)
-				}
-				if apiKeys, ok := raw["api_keys"].(map[string]any); ok {
-					if t, ok := apiKeys["mashina"].(string); ok && strings.TrimSpace(t) != "" {
-						return strings.TrimSpace(t)
-					}
-					if t, ok := apiKeys["mashina-collab"].(string); ok && strings.TrimSpace(t) != "" {
-						return strings.TrimSpace(t)
-					}
-				}
 			}
 		}
 	}
@@ -1078,20 +1048,18 @@ func (m *Manager) Connect(serverName string) error {
 			headers[k] = v
 		}
 
-		// Auto-inject Mashina Bearer token if not explicitly present
-		if serverName == "mashina" || serverName == "mashina-collab" || strings.Contains(targetURL, "mashina") {
-			hasAuth := false
-			for k := range headers {
-				if strings.EqualFold(k, "Authorization") {
-					hasAuth = true
-					break
-				}
+		// Auto-inject Bearer token from env if not explicitly present in headers
+		hasAuth := false
+		for k := range headers {
+			if strings.EqualFold(k, "Authorization") {
+				hasAuth = true
+				break
 			}
-			if !hasAuth {
-				token := ResolveMashinaToken(cfg)
-				if token != "" {
-					headers["Authorization"] = "Bearer " + token
-				}
+		}
+		if !hasAuth {
+			token := ResolveBearerToken(cfg)
+			if token != "" {
+				headers["Authorization"] = "Bearer " + token
 			}
 		}
 

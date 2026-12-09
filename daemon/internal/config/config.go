@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -78,9 +77,7 @@ type Settings struct {
 	LlamaCppBaseURL    string `yaml:"llamacpp_base_url" json:"llamacpp_base_url"`
 	LMStudioBaseURL    string `yaml:"lmstudio_base_url" json:"lmstudio_base_url"`
 	KimiBaseURL        string `yaml:"kimi_base_url" json:"kimi_base_url"`
-	QwenBaseURL        string `yaml:"qwen_base_url" json:"qwen_base_url"`
-	MashinaURL         string `yaml:"mashina_url" json:"mashina_url"`
-	MashinaCollabToken string `yaml:"mashina_collab_token" json:"mashina_collab_token"`
+	QwenBaseURL string `yaml:"qwen_base_url" json:"qwen_base_url"`
 
 	// Workspace
 	Workspace string `yaml:"workspace,omitempty" json:"workspace"`
@@ -166,8 +163,6 @@ func NewDefaultSettings() *Settings {
 		LMStudioBaseURL:        "http://localhost:1234",
 		KimiBaseURL:            "https://api.moonshot.ai/v1",
 		QwenBaseURL:            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
-		MashinaURL:             "https://mashina.si",
-		MashinaCollabToken:     "",
 		Workspace:              ".",
 		FallbackChain:          []string{},
 		StarredModels:          []string{},
@@ -226,8 +221,6 @@ var envKeyMap = map[string]string{
 	"DASHSCOPE_API_KEY":    "qwen",
 	"QWEN_API_KEY":         "qwen",
 	"OLLAMA_API_KEY":       "ollama-api",
-	"MASHINA_COLLAB_TOKEN": "mashina",
-	"MASHINA_TOKEN":        "mashina",
 }
 
 // loadEnvKeys merges API keys from environment variables into settings.
@@ -241,19 +234,6 @@ func loadEnvKeys(s *Settings) {
 			if curr, exists := s.APIKeys[providerName]; !exists || curr == "" {
 				s.APIKeys[providerName] = val
 			}
-		}
-	}
-
-	if s.MashinaCollabToken == "" {
-		tok := os.Getenv("MASHINA_COLLAB_TOKEN")
-		if tok == "" {
-			tok = os.Getenv("MASHINA_TOKEN")
-		}
-		if tok == "" {
-			tok = s.APIKeys["mashina"]
-		}
-		if tok != "" {
-			s.MashinaCollabToken = tok
 		}
 	}
 
@@ -494,106 +474,6 @@ func SaveConfigToPath(s *Settings, configPath, keysPath string) error {
 	return nil
 }
 
-// readMashinaCollabTokenFromMCP retrieves MASHINA_COLLAB_TOKEN from ~/.unjess/mcp.json if available.
-func readMashinaCollabTokenFromMCP(mcpPath string) string {
-	if mcpPath == "" {
-		mcpPath = DefaultMCPPath
-	}
-	data, err := os.ReadFile(mcpPath)
-	if err != nil {
-		return ""
-	}
-	var mcpData map[string]any
-	if err := json.Unmarshal(data, &mcpData); err != nil {
-		return ""
-	}
-	var servers map[string]any
-	if srvs, ok := mcpData["mcpServers"].(map[string]any); ok {
-		servers = srvs
-	} else if srvs, ok := mcpData["mcp_servers"].(map[string]any); ok {
-		servers = srvs
-	}
-	if mashina, ok := servers["mashina-collab"].(map[string]any); ok {
-		if headers, ok := mashina["headers"].(map[string]any); ok {
-			if auth, ok := headers["Authorization"].(string); ok {
-				if strings.HasPrefix(auth, "Bearer ") {
-					return strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
-				}
-			}
-		}
-		if env, ok := mashina["env"].(map[string]any); ok {
-			if tok, ok := env["MASHINA_COLLAB_TOKEN"].(string); ok {
-				return tok
-			}
-		}
-	}
-	return ""
-}
-
-// syncMCPTokens syncs MASHINA_COLLAB_TOKEN to ~/.unjess/mcp.json.
-func syncMCPTokens(mcpPath string, mashinaToken string, updateMashina bool) error {
-	if !updateMashina {
-		return nil
-	}
-	if mcpPath == "" {
-		mcpPath = DefaultMCPPath
-	}
-	data, err := os.ReadFile(mcpPath)
-	if err != nil {
-		return nil // if mcp.json does not exist, nothing to update
-	}
-	var mcpData map[string]any
-	if err := json.Unmarshal(data, &mcpData); err != nil {
-		return err
-	}
-	serversKey := "mcpServers"
-	servers, ok := mcpData["mcpServers"].(map[string]any)
-	if !ok {
-		serversKey = "mcp_servers"
-		servers, ok = mcpData["mcp_servers"].(map[string]any)
-	}
-	if !ok || servers == nil {
-		return nil
-	}
-
-	modified := false
-	if updateMashina {
-		if mash, ok := servers["mashina-collab"].(map[string]any); ok {
-			headers, ok := mash["headers"].(map[string]any)
-			if !ok || headers == nil {
-				headers = make(map[string]any)
-				mash["headers"] = headers
-			}
-			if mashinaToken != "" {
-				headers["Authorization"] = "Bearer " + mashinaToken
-			} else {
-				headers["Authorization"] = ""
-			}
-
-			env, ok := mash["env"].(map[string]any)
-			if !ok || env == nil {
-				env = make(map[string]any)
-				mash["env"] = env
-			}
-			env["MASHINA_COLLAB_TOKEN"] = mashinaToken
-			if mashinaToken != "" {
-				mash["enabled"] = true
-			}
-			modified = true
-		}
-	}
-
-	if modified {
-		mcpData[serversKey] = servers
-		updatedBytes, err := json.MarshalIndent(mcpData, "", "  ")
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(mcpPath, updatedBytes, 0644)
-	}
-	return nil
-}
-
 // SerializeSettingsDict returns the complete dictionary matching _serialize_settings_dict in src/unjess/api/routes.py.
 func SerializeSettingsDict(s *Settings) map[string]any {
 	if s == nil {
@@ -624,17 +504,6 @@ func SerializeSettingsDict(s *Settings) map[string]any {
 		googleKey = keysCopy["gemini"]
 	}
 
-	mashinaToken := s.MashinaCollabToken
-	if mashinaToken == "" {
-		mashinaToken = keysCopy["mashina"]
-	}
-	if mashinaToken == "" {
-		mashinaToken = keysCopy["mashina-collab"]
-	}
-	if mashinaToken == "" {
-		mashinaToken = readMashinaCollabTokenFromMCP(DefaultMCPPath)
-	}
-
 	fallbackChain := s.FallbackChain
 	if fallbackChain == nil {
 		fallbackChain = []string{}
@@ -661,7 +530,6 @@ func SerializeSettingsDict(s *Settings) map[string]any {
 		"llamacpp_base_url":   s.LlamaCppBaseURL,
 		"kimi_base_url":       s.KimiBaseURL,
 		"qwen_base_url":       s.QwenBaseURL,
-		"mashina_url":         s.MashinaURL,
 
 		// API Keys
 		"api_keys":             keysCopy,
@@ -677,7 +545,6 @@ func SerializeSettingsDict(s *Settings) map[string]any {
 		"cerebras_api_key":     keysCopy["cerebras"],
 		"kimi_api_key":         keysCopy["kimi"],
 		"qwen_api_key":         keysCopy["qwen"],
-		"mashina_collab_token": mashinaToken,
 
 		// Behavior & Execution
 		"max_iterations":            s.MaxIterations,
@@ -834,7 +701,6 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 		"llamacpp_base_url":   &s.LlamaCppBaseURL,
 		"kimi_base_url":       &s.KimiBaseURL,
 		"qwen_base_url":       &s.QwenBaseURL,
-		"mashina_url":         &s.MashinaURL,
 	}
 	for field, target := range urlFields {
 		if val, ok := body[field]; ok && val != nil {
@@ -904,24 +770,6 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 					delete(s.APIKeys, "gemini")
 				}
 			}
-		}
-	}
-
-	// Mashina Collab token convenience & sync
-	updateMashina := false
-	mashinaVal := ""
-	if val, ok := body["mashina_collab_token"]; ok {
-		updateMashina = true
-		if val != nil {
-			mashinaVal = strings.TrimSpace(fmt.Sprint(val))
-		}
-		s.MashinaCollabToken = mashinaVal
-		if mashinaVal != "" {
-			s.APIKeys["mashina"] = mashinaVal
-			s.APIKeys["mashina-collab"] = mashinaVal
-		} else {
-			delete(s.APIKeys, "mashina")
-			delete(s.APIKeys, "mashina-collab")
 		}
 	}
 
@@ -1182,9 +1030,6 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 	if err := SaveKeys(s.APIKeys, s.APIKeyPool, DefaultKeysPath); err != nil {
 		return err
 	}
-
-	// Sync MCP configuration tokens
-	_ = syncMCPTokens(DefaultMCPPath, mashinaVal, updateMashina)
 
 	return nil
 }
