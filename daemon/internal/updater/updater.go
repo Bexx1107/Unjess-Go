@@ -90,10 +90,19 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.1.10",
+			Date:    "2026-12-09",
+			Title:   "Unjess v3.1.10 - Distinct Question Notification Sound",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Added a distinct 3-note rising chime when Unjess asks you a question (separate from the completion chime), plus Test Done and Test Question buttons in Settings",
+			},
+		},
+		{
 			Version: "3.1.9",
 			Date:    "2026-12-09",
 			Title:   "Unjess v3.1.9 - Scheduled Task Model & New-Chat Option, Plus Sidebar Drag-to-Reorder",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Added per-task Primary Model selection (with automatic provider routing) and an opt-in 'Create a new chat in project on each run' option for Scheduled Tasks, plus an Open Chat button on task cards",
 				"Added drag-to-reorder for Projects and Workspace Folders in the sidebar with glowing drop-position highlight indicators and persistent ordering",
