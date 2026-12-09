@@ -1775,7 +1775,7 @@
       </div>
       <button id="btn-header-version" type="button" class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-lg text-[10px] font-mono transition cursor-pointer select-none" style="background:var(--well);box-shadow:var(--recess);color:var(--fg-secondary);" title="Unjess Version & Updates (Click to check)">
         <span id="header-version-dot" class="hidden w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span id="header-version-text">v3.2.0</span>
+        <span id="header-version-text">v3.2.1</span>
       </button>
       <span id="backend-status-pill" class="!hidden">
         <span id="backend-status-dot"></span>
@@ -3025,13 +3025,42 @@
 
               <!-- Skills Grid -->
               <div class="space-y-3">
-                <div class="flex items-center justify-between">
-                  <h3 class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Discovered Skills</h3>
+                <div class="flex items-center justify-between flex-wrap gap-2">
+                  <div class="flex items-center space-x-2">
+                    <h3 class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Discovered Skills</h3>
+                    <span id="skills-filtered-count" class="text-[11px] font-mono text-slate-500"></span>
+                  </div>
                   <button onclick="loadSkillsList()" class="text-xs text-unjessCyan hover:underline flex items-center space-x-1 font-mono">
                     <i data-lucide="refresh-cw" class="w-3 h-3"></i>
                     <span>Reload Skills</span>
                   </button>
                 </div>
+
+                <!-- Search, Scope Filter & Sort Controls -->
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <div class="relative flex-1 min-w-0">
+                    <i data-lucide="search" class="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                    <input id="skills-search-input" type="text" oninput="renderSkillsGrid()" placeholder="Search skills by name, description, or #trigger..." class="w-full bg-slate-900 border border-unjessBorder rounded-lg pl-8 pr-7 py-1.5 text-white text-xs font-mono focus:outline-none focus:border-slate-500 select-text">
+                    <button id="skills-search-clear" type="button" onclick="clearSkillsSearch()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white p-0.5 rounded transition" title="Clear search">
+                      <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                    </button>
+                  </div>
+                  <div class="flex items-center gap-2 flex-shrink-0">
+                    <select id="skills-scope-filter" onchange="renderSkillsGrid()" class="bg-slate-900 border border-unjessBorder rounded-lg px-2.5 py-1.5 text-white text-xs font-mono focus:outline-none focus:border-slate-500">
+                      <option value="all">All Scopes</option>
+                      <option value="workspace">Workspace</option>
+                      <option value="global">Global</option>
+                      <option value="preinstalled">Preinstalled</option>
+                    </select>
+                    <select id="skills-sort-select" onchange="renderSkillsGrid()" class="bg-slate-900 border border-unjessBorder rounded-lg px-2.5 py-1.5 text-white text-xs font-mono focus:outline-none focus:border-slate-500">
+                      <option value="name-asc">Sort: Name (A → Z)</option>
+                      <option value="name-desc">Sort: Name (Z → A)</option>
+                      <option value="scope">Sort: Scope</option>
+                      <option value="triggers">Sort: Most Triggers</option>
+                    </select>
+                  </div>
+                </div>
+
                 <div id="skills-grid-container" class="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <!-- Populated via JS -->
                 </div>
@@ -3395,7 +3424,7 @@
                   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-unjessBorder pb-4">
                     <div class="space-y-1">
                       <div class="flex items-center space-x-2.5">
-                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.0</span>
+                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.1</span>
                         <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60">
                           Go + Rust Native Engine • unjess.si
                         </span>
@@ -3407,7 +3436,7 @@
                       <!-- Status Pill -->
                       <span id="update-check-status-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center space-x-1.5 bg-zinc-900 border border-zinc-700/60 text-zinc-300">
                         <span id="update-status-badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span id="update-status-badge-text">Up to date (v3.2.0)</span>
+                        <span id="update-status-badge-text">Up to date (v3.2.1)</span>
                       </span>
 
                       <!-- Check for Updates Button -->
@@ -14723,10 +14752,19 @@ function openNewChatModal(initialMode = 'quick') {
       if (!Array.isArray(changelog) || changelog.length === 0) {
         changelog = [
           {
+            version: "3.2.1",
+            date: "2026-12-09",
+            title: "Unjess v3.2.1 - Skills Library Search, Scope Filter & Sorting",
+            tag: "LATEST",
+            changes: [
+              "Added instant client-side search (by name, description, #triggers, scope, or repo), scope filter (All / Workspace / Global / Preinstalled), and sorting (Name A-Z, Name Z-A, Scope, Most Triggers) to the Skills Library"
+            ]
+          },
+          {
             version: "3.2.0",
             date: "2026-12-09",
             title: "Unjess v3.2.0 - Matte Ceramic UI Redesign (Dark & Light) & Live-Streaming Performance Fix",
-            tag: "LATEST",
+            tag: "UPDATE",
             changes: [
               "Complete Matte Ceramic Desktop UI redesign with Volcanic Basalt (Dark) and Kiln Porcelain (Light) themes in Settings > Display, custom ceramic dialogs replacing native browser popups, and 100% feature parity",
               "Fixed severe UI lag during long AI runs: fixed updateLiveTurnDOM fast path, stopped running Highlight.js/Mermaid mid-stream, added live poll in-flight guard & hidden-tab skip, and slimmed /api/harness/live payloads"
@@ -15222,7 +15260,7 @@ function openNewChatModal(initialMode = 'quick') {
         if (resp && resp.ok) {
           const data = await resp.json();
           state.updates = data;
-          const currentVer = data.current_version || '3.2.0';
+          const currentVer = data.current_version || '3.2.1';
           const latestVer = data.latest_version || currentVer;
           const isAvailable = Boolean(data.update_available);
           state.updateAvailable = isAvailable;
@@ -15418,6 +15456,15 @@ function openNewChatModal(initialMode = 'quick') {
     }
 
     // Skills Library
+    function clearSkillsSearch() {
+      const inp = document.getElementById('skills-search-input');
+      if (inp) {
+        inp.value = '';
+        inp.focus();
+      }
+      renderSkillsGrid();
+    }
+
     async function loadSkillsList() {
       const container = document.getElementById('skills-grid-container');
       if (!container) return;
@@ -15438,7 +15485,67 @@ function openNewChatModal(initialMode = 'quick') {
       const inspCount = document.getElementById('inspector-skills-count');
       if (inspCount) inspCount.textContent = `${count} loaded`;
 
-      if (state.skills.length === 0) {
+      renderSkillsGrid();
+    }
+
+    function renderSkillsGrid() {
+      const container = document.getElementById('skills-grid-container');
+      if (!container) return;
+
+      const allSkills = Array.isArray(state.skills) ? state.skills : [];
+      const query = (document.getElementById('skills-search-input')?.value || '').trim().toLowerCase();
+      const scopeFilter = (document.getElementById('skills-scope-filter')?.value || 'all').toLowerCase();
+      const sortBy = (document.getElementById('skills-sort-select')?.value || 'name-asc').toLowerCase();
+
+      const clearBtn = document.getElementById('skills-search-clear');
+      if (clearBtn) clearBtn.classList.toggle('hidden', !query);
+
+      const isPreinstalledSkill = (sk) =>
+        sk.scope === 'preinstalled' ||
+        sk.name === 'reverse-engineer-anything' ||
+        (Array.isArray(sk.triggers) && sk.triggers.includes('reverse engineer'));
+
+      const filtered = allSkills.filter(skill => {
+        if (!skill) return false;
+        const pre = isPreinstalledSkill(skill);
+        const scopeVal = pre ? 'preinstalled' : String(skill.scope || 'global').toLowerCase();
+        if (scopeFilter !== 'all' && scopeVal !== scopeFilter) return false;
+        if (!query) return true;
+        const triggersStr = Array.isArray(skill.triggers) ? skill.triggers.join(' ') : '';
+        const haystack = `${skill.name || ''} ${skill.description || ''} ${triggersStr} ${skill.scope || ''} ${skill.repo || ''}`.toLowerCase();
+        return haystack.includes(query);
+      });
+
+      const scopeRank = (sk) => {
+        if (String(sk.scope || '').toLowerCase() === 'workspace') return 0;
+        if (isPreinstalledSkill(sk)) return 1;
+        return 2;
+      };
+
+      filtered.sort((a, b) => {
+        const na = String(a.name || '').toLowerCase();
+        const nb = String(b.name || '').toLowerCase();
+        if (sortBy === 'name-desc') return nb.localeCompare(na);
+        if (sortBy === 'scope') {
+          const d = scopeRank(a) - scopeRank(b);
+          return d !== 0 ? d : na.localeCompare(nb);
+        }
+        if (sortBy === 'triggers') {
+          const ta = Array.isArray(a.triggers) ? a.triggers.length : 0;
+          const tb = Array.isArray(b.triggers) ? b.triggers.length : 0;
+          return tb !== ta ? tb - ta : na.localeCompare(nb);
+        }
+        return na.localeCompare(nb);
+      });
+
+      const countEl = document.getElementById('skills-filtered-count');
+      if (countEl) {
+        countEl.textContent = (query || scopeFilter !== 'all')
+          ? `(${filtered.length} of ${allSkills.length})`
+          : (allSkills.length > 0 ? `(${allSkills.length})` : '');
+      }
+
+      if (allSkills.length === 0) {
         container.innerHTML = `
           <div class="col-span-full p-8 text-center bg-slate-900/40 border border-unjessBorder rounded-xl space-y-2">
             <i data-lucide="sparkles" class="w-8 h-8 text-slate-500 mx-auto"></i>
@@ -15446,12 +15553,25 @@ function openNewChatModal(initialMode = 'quick') {
             <p class="text-xs text-slate-500">Create a new skill or install from GitHub (e.g. https://github.com/morluto/rea)</p>
           </div>
         `;
-        lucide.createIcons();
+        lucide.createIcons({ root: container });
+        return;
+      }
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="col-span-full p-8 text-center bg-slate-900/40 border border-unjessBorder rounded-xl space-y-2">
+            <i data-lucide="search" class="w-7 h-7 text-slate-500 mx-auto"></i>
+            <div class="text-sm font-semibold text-slate-300">No matching skills</div>
+            <p class="text-xs text-slate-500">No skills matched "${escapeHtml(query)}" in the selected scope.</p>
+          </div>
+        `;
+        lucide.createIcons({ root: container });
         return;
       }
 
       container.innerHTML = '';
-      state.skills.forEach(skill => {
+      const frag = document.createDocumentFragment();
+      filtered.forEach(skill => {
         const isREA = skill.name === 'reverse-engineer-anything' || (skill.triggers && skill.triggers.includes('reverse engineer'));
         const triggers = Array.isArray(skill.triggers) ? skill.triggers : [];
 
@@ -15532,10 +15652,10 @@ function openNewChatModal(initialMode = 'quick') {
           deleteSkillByName(skill.name);
         });
 
-        container.appendChild(card);
+        frag.appendChild(card);
       });
-
-      lucide.createIcons();
+      container.appendChild(frag);
+      lucide.createIcons({ root: container });
     }
 
     function useSkillInChat(skillName) {
