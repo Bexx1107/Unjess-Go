@@ -90,10 +90,20 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.2.2",
+			Date:    "2026-12-09",
+			Title:   "Unjess v3.2.2 - Matte Ceramic Polish (Model Dropdown & Active Chat Pill)",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Fixed overlapping/transparent sticky group headers when scrolling the Model Selector dropdown",
+				"Removed the curved left white edge on active sidebar conversation rows for a cleaner raised ceramic pill",
+			},
+		},
+		{
 			Version: "3.2.1",
 			Date:    "2026-12-09",
 			Title:   "Unjess v3.2.1 - Skills Library Search, Scope Filter & Sorting",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Added instant client-side search (by name, description, #triggers, scope, or repo), scope filter (All / Workspace / Global / Preinstalled), and sorting (Name A-Z, Name Z-A, Scope, Most Triggers) to the Skills Library",
 			},
