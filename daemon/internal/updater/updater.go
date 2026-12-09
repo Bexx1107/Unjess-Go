@@ -90,10 +90,20 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.2.3",
+			Date:    "2026-12-09",
+			Title:   "Unjess v3.2.3 - Frameless Custom Desktop Title Bar",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Replaced the native Windows title bar with a unified frameless header bar featuring integrated minimize, maximize/restore, and close controls",
+				"Added native window dragging across empty header space, double-click to maximize/restore, and automatic maximize icon sync with Windows Snap",
+			},
+		},
+		{
 			Version: "3.2.2",
 			Date:    "2026-12-09",
 			Title:   "Unjess v3.2.2 - Matte Ceramic Polish (Model Dropdown & Active Chat Pill)",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Fixed overlapping/transparent sticky group headers when scrolling the Model Selector dropdown",
 				"Removed the curved left white edge on active sidebar conversation rows for a cleaner raised ceramic pill",

@@ -1,33 +1,43 @@
-{
-    "version":  "3.2.2",
+﻿{
+    "version":  "3.2.3",
     "published_at":  "2026-12-09",
     "channel":  "stable",
-    "download_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.2/Unjess.exe",
-    "installer_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.2/Unjess-Setup.exe",
-    "portable_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.2/Unjess-Portable-win64.zip",
-    "webview2_loader_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.2/WebView2Loader.dll",
-    "daemon_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.2/unjessd.exe",
-    "cli_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.2/unjess-cli.exe",
-    "desktop_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.2/unjess-linux-desktop-amd64",
+    "download_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/Unjess.exe",
+    "installer_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/Unjess-Setup.exe",
+    "portable_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/Unjess-Portable-win64.zip",
+    "webview2_loader_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/WebView2Loader.dll",
+    "daemon_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/unjessd.exe",
+    "cli_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/unjess-cli.exe",
+    "desktop_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/unjess-linux-desktop-amd64",
     "desktop_linux_amd64_sha256":  "f416e6d8cdc45c60a6b5bc396410ee56fb99c4229f209d3eb532ce09fbe4209c",
-    "cli_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.2/unjess-linux-amd64",
-    "cli_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.2/unjess-linux-arm64",
-    "daemon_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.2/unjessd-linux-amd64",
-    "daemon_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.2/unjessd-linux-arm64",
-    "sha256":  "c5adc0ccce2e38e2847b605f2aca7397cb91db9b5a26e84c750aca0d0f3bea15",
-    "installer_sha256":  "e4272f84740db6f3065e7c066f2aa7f0544c12a2f775fc6c796fc12223bebe27",
-    "portable_sha256":  "3c75f52c612500ffd668fea179de39848d465c46b36fa5c00177ba0e4e7fa920",
-    "daemon_sha256":  "74280048e6d59249fab929c479be287806612e69ae5c7c8faf20342a91a60324",
-    "cli_sha256":  "94abb9116c3802c8f023fc34f0dcde7ece3928f338b6d8d695e817ea3a0139e3",
-    "desktop_sha256":  "c5adc0ccce2e38e2847b605f2aca7397cb91db9b5a26e84c750aca0d0f3bea15",
+    "cli_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/unjess-linux-amd64",
+    "cli_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/unjess-linux-arm64",
+    "daemon_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/unjessd-linux-amd64",
+    "daemon_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/unjessd-linux-arm64",
+    "sha256":  "1ed71e965e1209b167c61cd9a961b11ecee50bd191995d5ec5e8a5e25d8793b6",
+    "installer_sha256":  "a1f0292dcb33a7f21b77b79dc4e86b7cd7379d69205a74b39dd5e9d770850a6d",
+    "portable_sha256":  "1a4647dab92ae52e006d8dc852c6c9e214f7aab14ef2c654f4939c108ed0dc7e",
+    "daemon_sha256":  "0faa486a62a6849401cc68aae600beb119f32a7f00739264564834b4d9ef6848",
+    "cli_sha256":  "f77c76f1953873d53a7a08b922496e9f1c6bb360d96353635446de4547816293",
+    "desktop_sha256":  "1ed71e965e1209b167c61cd9a961b11ecee50bd191995d5ec5e8a5e25d8793b6",
     "webview2_loader_sha256":  "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5",
-    "notes":  "Unjess v3.2.2 - Matte Ceramic Polish (Model Dropdown \u0026 Active Chat Pill).",
+    "notes":  "Unjess v3.2.3 - Frameless Custom Desktop Title Bar.",
     "changelog":  [
+                      {
+                          "version":  "3.2.3",
+                          "date":  "2026-12-09",
+                          "title":  "Unjess v3.2.3 - Frameless Custom Desktop Title Bar",
+                          "tag":  "LATEST",
+                          "changes":  [
+                                          "Replaced the native Windows title bar with a unified frameless header bar featuring integrated minimize, maximize/restore, and close controls",
+                                          "Added native window dragging across empty header space, double-click to maximize/restore, and automatic maximize icon sync with Windows Snap"
+                                      ]
+                      },
                       {
                           "version":  "3.2.2",
                           "date":  "2026-12-09",
                           "title":  "Unjess v3.2.2 - Matte Ceramic Polish (Model Dropdown \u0026 Active Chat Pill)",
-                          "tag":  "LATEST",
+                          "tag":  "UPDATE",
                           "changes":  [
                                           "Fixed overlapping/transparent sticky group headers when scrolling the Model Selector dropdown",
                                           "Removed the curved left white edge on active sidebar conversation rows for a cleaner raised ceramic pill"
@@ -156,7 +166,7 @@
                                           "Eliminated cross-turn tool history amnesia: buildConversationHistoryMessages now preserves all file-mutating tool calls and final verification steps instead of dropping calls after step 12",
                                           "Fixed CompactConversation live-turn struct extraction, auto-attached PLAN.md into \u003cworkspace_overview\u003e, and silenced pre-exit scratch cleanup so internal checks never hijack user-facing replies",
                                           "Added Antigravity / OpenCode communication \u0026 work-efficiency protocol (direct answer first, clear \u0027What Works vs. What Is Missing\u0027 structure, batched commands, and no unsolicited desktop GUI hijacking)",
-                                          "Added instant multi-token Model Search, ★ Starred model pinning (persisted to config.yaml), GFM Markdown table/list/link renderer, and separate \u0027Ollama Cloud (Local)\u0027 vs. \u0027Ollama API\u0027 routing"
+                                          "Added instant multi-token Model Search, â˜… Starred model pinning (persisted to config.yaml), GFM Markdown table/list/link renderer, and separate \u0027Ollama Cloud (Local)\u0027 vs. \u0027Ollama API\u0027 routing"
                                       ]
                       },
                       {
@@ -165,8 +175,8 @@
                           "title":  "Unjess v3.1.0 - Native Sidebar Browser (WebView2), Persistent Sessions \u0026 Transient Retry Hardening",
                           "tag":  "UPDATE",
                           "changes":  [
-                                          "Added embedded Native Sidebar Browser (child WebView2) docked in the Right Inspector (Diffs | Browser | Controls) — zero iframe restrictions, real GPU rendering, persistent logins, and no headless CDP bot flags",
-                                          "Added instant multi-token Model Search (with Arrow/Enter keyboard navigation) and Starred Favorites (★ Starred always pinned to the top across selectors and persisted to config.yaml)",
+                                          "Added embedded Native Sidebar Browser (child WebView2) docked in the Right Inspector (Diffs | Browser | Controls) â€” zero iframe restrictions, real GPU rendering, persistent logins, and no headless CDP bot flags",
+                                          "Added instant multi-token Model Search (with Arrow/Enter keyboard navigation) and Starred Favorites (â˜… Starred always pinned to the top across selectors and persisted to config.yaml)",
                                           "Separated local Ollama Cloud (:cloud) models into \u0027Ollama Cloud (Local)\u0027 routed via local localhost:11434 vs direct \u0027Ollama API\u0027 (ollama.com)",
                                           "Added automatic exponential backoff retries for transient upstream LLM errors (503, 429, 502, 504, 529), orphaned workspace pruning, workspace removal endpoints, and skill folder frontmatter normalization"
                                       ]

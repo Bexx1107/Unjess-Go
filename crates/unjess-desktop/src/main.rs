@@ -24,6 +24,8 @@ use tao::platform::unix::WindowExtUnix;
 #[cfg(target_os = "linux")]
 use wry::WebViewBuilderExtUnix;
 #[cfg(windows)]
+use tao::platform::windows::WindowBuilderExtWindows;
+#[cfg(windows)]
 use wry::{WebViewBuilderExtWindows, WebViewExtWindows};
 
 const ICON_RGBA_32: &[u8] = include_bytes!("../../../assets/unjess_icon_32.rgba");
@@ -298,6 +300,9 @@ enum UserEvent {
         method: String,
         params_json: String,
         tx: mpsc::Sender<Result<String, String>>,
+    },
+    WindowControl {
+        action: String,
     },
 }
 
@@ -1218,8 +1223,13 @@ fn run() -> Result<(), Box<dyn Error>> {
     let window_icon = Icon::from_rgba(ICON_RGBA_32.to_vec(), 32, 32).ok();
     let mut wb = WindowBuilder::new()
         .with_title("Unjess — Autonomous AI Coding Harness")
+        .with_decorations(false)
         .with_inner_size(LogicalSize::new(1360.0, 860.0))
         .with_min_inner_size(LogicalSize::new(480.0, 400.0));
+    #[cfg(windows)]
+    {
+        wb = wb.with_undecorated_shadow(true);
+    }
     if let Some(icon) = window_icon {
         wb = wb.with_window_icon(Some(icon));
     }
@@ -1277,6 +1287,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                         let _ = ipc_proxy.send_event(UserEvent::BrowserUiCommand {
                             action: msg.action,
                             url: msg.url,
+                        });
+                    }
+                    "window_control" => {
+                        let _ = ipc_proxy.send_event(UserEvent::WindowControl {
+                            action: msg.action,
                         });
                     }
                     _ => {}
@@ -1381,6 +1396,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
 
     let mut ui_requested_visible = false;
+    let mut last_maximized = window.is_maximized();
     let mut last_bounds = Rect {
         position: LogicalPosition::new(0.0, 0.0).into(),
         size: WryLogicalSize::new(420.0, 720.0).into(),
@@ -1551,7 +1567,54 @@ fn run() -> Result<(), Box<dyn Error>> {
                         let _ = tx.send(Err("Browser WebView unavailable".to_string()));
                     }
                 }
+                UserEvent::WindowControl { action } => {
+                    match action.as_str() {
+                        "drag" => {
+                            let _ = window.drag_window();
+                        }
+                        "minimize" => {
+                            window.set_minimized(true);
+                        }
+                        "toggle_maximize" => {
+                            let next = !window.is_maximized();
+                            window.set_maximized(next);
+                            last_maximized = next;
+                            let js = format!(
+                                "window.__onNativeWindowState && window.__onNativeWindowState({{\"maximized\":{next}}});"
+                            );
+                            let _ = ui_webview.evaluate_script(&js);
+                        }
+                        "close" => {
+                            if let Some(mut child) = server_child.take() {
+                                let _ = child.kill();
+                            }
+                            *control_flow = ControlFlow::Exit;
+                        }
+                        "sync_state" => {
+                            let is_max = window.is_maximized();
+                            last_maximized = is_max;
+                            let js = format!(
+                                "window.__onNativeWindowState && window.__onNativeWindowState({{\"maximized\":{is_max}}});"
+                            );
+                            let _ = ui_webview.evaluate_script(&js);
+                        }
+                        _ => {}
+                    }
+                }
             },
+            Event::WindowEvent {
+                event: WindowEvent::Resized(_),
+                ..
+            } => {
+                let is_max = window.is_maximized();
+                if is_max != last_maximized {
+                    last_maximized = is_max;
+                    let js = format!(
+                        "window.__onNativeWindowState && window.__onNativeWindowState({{\"maximized\":{is_max}}});"
+                    );
+                    let _ = ui_webview.evaluate_script(&js);
+                }
+            }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
