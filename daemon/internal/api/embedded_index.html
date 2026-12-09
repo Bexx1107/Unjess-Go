@@ -8,17 +8,17 @@
   
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <!-- Google Fonts: Inter (crisp 2026 UI sans) & JetBrains Mono (code only) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <!-- Lucide Icons -->
+  <!-- Lucide Icons (wrapped by Pack 04 Matte Ceramic Icon Engine) -->
   <script src="https://unpkg.com/lucide@latest"></script>
   <!-- Rich Markdown, Sanitizer, Syntax Highlighting & Mermaid Diagrams -->
   <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/github-dark.min.css">
-  <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/lib/common.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
 
   <script>
@@ -27,33 +27,33 @@
       theme: {
         extend: {
           colors: {
-            unjessBg: '#050505',
-            unjessSidebar: '#0a0a0b',
-            unjessCard: '#111113',
-            unjessCardHover: '#18181b',
-            unjessBorder: 'rgba(255, 255, 255, 0.08)',
-            unjessBorderActive: 'rgba(255, 255, 255, 0.22)',
-            unjessEmerald: '#f4f4f5',
-            unjessTeal: '#d4d4d8',
-            unjessCyan: 'var(--unjess-accent, #7dd3fc)',
-            unjessAccent: 'var(--unjess-accent, #7dd3fc)',
-            unjessMuted: '#71717a',
+            unjessBg: 'var(--bg, #171719)',
+            unjessSidebar: 'var(--bg, #171719)',
+            unjessCard: 'var(--pad, #202023)',
+            unjessCardHover: 'var(--pad-hover, #27272b)',
+            unjessBorder: 'var(--divider, rgba(255, 255, 255, 0.07))',
+            unjessBorderActive: 'rgba(255, 255, 255, 0.16)',
+            unjessEmerald: 'var(--fg, #f1efe9)',
+            unjessTeal: 'var(--fg-secondary, #a4a19b)',
+            unjessCyan: 'var(--fg, #f1efe9)',
+            unjessAccent: 'var(--fg, #f1efe9)',
+            unjessMuted: 'var(--fg-muted, #73706b)',
             slate: {
-              50: '#fafafa',
-              100: '#f4f4f5',
-              200: '#e4e4e7',
-              300: '#d4d4d8',
-              400: '#a1a1aa',
-              500: '#71717a',
-              600: '#52525b',
-              700: '#3f3f46',
-              800: '#222225',
-              900: '#141416',
-              950: '#09090b',
+              50: '#f5f3ef',
+              100: '#efede8',
+              200: '#e2dfd8',
+              300: '#c7c3ba',
+              400: '#a4a19b',
+              500: '#73706b',
+              600: '#59554e',
+              700: '#35353a',
+              800: '#27272b',
+              900: '#202023',
+              950: '#111113',
             },
           },
           fontFamily: {
-            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
             mono: ['"JetBrains Mono"', 'monospace'],
           }
         }
@@ -232,6 +232,1529 @@
       height: 0 !important;
       pointer-events: none !important;
     }
+
+    /* ==========================================================================
+       PACK 04 · SCULPTED MATTE CERAMIC (2026) — 10/10 UNJESSGO REDESIGN
+       Bead-Blasted Volcanic Basalt (#171719) | Matte Kiln Porcelain (#ECEAE5)
+       Strict Raised Ceramic Pads vs. Milled Recessed Wells. Zero harsh borders.
+       ========================================================================== */
+    :root,
+    html.dark {
+      color-scheme: dark;
+      --bg: #171719;
+      --pad: #202023;
+      --pad-hover: #27272b;
+      --well: #111113;
+      --fg: #f1efe9;
+      --fg-secondary: #a4a19b;
+      --fg-muted: #73706b;
+      --divider: rgba(255, 255, 255, 0.06);
+
+      --raise: inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        0 1px 2px rgba(0, 0, 0, 0.48),
+        0 14px 28px -12px rgba(0, 0, 0, 0.72);
+      --raise-sm: inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        0 1px 2px rgba(0, 0, 0, 0.48),
+        0 6px 14px -6px rgba(0, 0, 0, 0.65);
+      --recess: inset 0 2px 4px rgba(0, 0, 0, 0.58),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+      --press: inset 0 2px 5px rgba(0, 0, 0, 0.72),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+
+      --primary-bg: #efede8;
+      --primary-fg: #171719;
+      --primary-raise: inset 0 1px 0 rgba(255, 255, 255, 1),
+        0 8px 18px -6px rgba(0, 0, 0, 0.65);
+
+      --danger-bg: #2f1f1f;
+      --danger-bg-hover: #3b2626;
+      --danger-fg: #ee827a;
+      --unjess-accent: #f1efe9;
+      --unjess-accent-glow: rgba(241, 239, 233, 0.1);
+    }
+
+    html.light {
+      color-scheme: light;
+      --bg: #eceae5;
+      --pad: #f5f3ef;
+      --pad-hover: #faf9f6;
+      --well: #e2dfd8;
+      --fg: #1c1a18;
+      --fg-secondary: #59554e;
+      --fg-muted: #847f77;
+      --divider: rgba(28, 26, 24, 0.08);
+
+      --raise: inset 0 1px 0 rgba(255, 255, 255, 0.95),
+        0 1px 2px rgba(28, 26, 24, 0.07),
+        0 10px 22px -12px rgba(28, 26, 24, 0.14);
+      --raise-sm: inset 0 1px 0 rgba(255, 255, 255, 0.92),
+        0 1px 2px rgba(28, 26, 24, 0.08),
+        0 4px 10px -6px rgba(28, 26, 24, 0.12);
+      --recess: inset 0 1.5px 3px rgba(28, 26, 24, 0.10),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.78);
+      --press: inset 0 2px 4px rgba(28, 26, 24, 0.14),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.7);
+
+      --primary-bg: #201e1c;
+      --primary-fg: #f7f5f1;
+      --primary-raise: inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        0 6px 14px -6px rgba(20, 18, 16, 0.42);
+
+      --danger-bg: #f4e2e0;
+      --danger-bg-hover: #edd6d3;
+      --danger-fg: #a8352d;
+      --unjess-accent: #1c1a18;
+      --unjess-accent-glow: rgba(28, 26, 24, 0.08);
+    }
+
+    html, body {
+      background-color: var(--bg) !important;
+      color: var(--fg) !important;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+      letter-spacing: -0.011em;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Clean unified solid matte surface across all views (no noise/grain overlay) */
+    button, button:focus { outline: none !important; }
+    button:focus-visible { outline: 1.5px solid var(--fg-muted) !important; outline-offset: 2px; }
+
+    /* Zero glass blur rule */
+    .backdrop-blur, .backdrop-blur-xs, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+
+    /* Matte Ceramic SVG Icon Spec (.c-ico) */
+    .c-ico {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+
+    /* ==========================================================================
+       01 · TOP APP HEADER (52px Balanced Sculpted Ceramic Bar)
+       ========================================================================== */
+    body > header {
+      height: 52px !important;
+      padding: 0 16px !important;
+      background-color: var(--bg) !important;
+      border-bottom: 1px solid var(--divider) !important;
+      color: var(--fg) !important;
+    }
+    body > header #btn-toggle-left-sidebar,
+    body > header #btn-toggle-right-inspector {
+      width: 34px;
+      height: 34px;
+      padding: 0 !important;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 0 !important;
+      border-radius: 11px !important;
+      background-color: var(--pad) !important;
+      color: var(--fg-secondary) !important;
+      box-shadow: var(--raise-sm) !important;
+      transition: transform 110ms ease, box-shadow 150ms ease, background-color 150ms ease, color 150ms ease !important;
+    }
+    body > header #btn-toggle-left-sidebar:hover,
+    body > header #btn-toggle-right-inspector:hover {
+      background-color: var(--pad-hover) !important;
+      color: var(--fg) !important;
+    }
+    /* Right Utility Dock as Milled Ceramic Well */
+    body > header > div:last-child {
+      background: var(--well);
+      box-shadow: var(--recess);
+      padding: 4px;
+      border-radius: 15px;
+      gap: 3px;
+    }
+    body > header > div:last-child > button:not(#btn-toggle-right-inspector) {
+      border: 0 !important;
+      background: transparent !important;
+      box-shadow: none !important;
+      color: var(--fg-secondary) !important;
+      border-radius: 11px !important;
+      padding: 5px 10px !important;
+      font-family: 'Plus Jakarta Sans', sans-serif !important;
+      font-weight: 500 !important;
+      font-size: 12px !important;
+      transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 110ms ease !important;
+    }
+    body > header > div:last-child > button:not(#btn-toggle-right-inspector):hover {
+      background-color: var(--pad) !important;
+      color: var(--fg) !important;
+      box-shadow: var(--raise-sm) !important;
+    }
+    body > header button:active {
+      box-shadow: var(--press) !important;
+      transform: scale(0.975);
+    }
+
+    /* ==========================================================================
+       02 · LEFT SIDEBAR RAIL & MILLED NAVIGATION WELL
+       ========================================================================== */
+    #left-sidebar {
+      background-color: var(--bg) !important;
+      border-right: 1px solid var(--divider) !important;
+      color: var(--fg) !important;
+    }
+    /* Milled recessed well around primary nav links — ONLY active item rises! */
+    #left-sidebar > nav {
+      margin: 12px 10px 6px !important;
+      padding: 5px !important;
+      border-radius: 16px !important;
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border-bottom: 0 !important;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    #left-sidebar button[id^="nav-btn-"] {
+      border: 0 !important;
+      background-color: transparent !important;
+      box-shadow: none !important;
+      color: var(--fg-secondary) !important;
+      border-radius: 11px !important;
+      padding: 8px 11px !important;
+      font-weight: 500 !important;
+      transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 110ms ease !important;
+    }
+    #left-sidebar button[id^="nav-btn-"]:hover {
+      color: var(--fg) !important;
+      background-color: rgba(255, 255, 255, 0.03) !important;
+    }
+    html.light #left-sidebar button[id^="nav-btn-"]:hover {
+      background-color: rgba(28, 26, 24, 0.04) !important;
+    }
+    /* Active Nav Pad: Sculpted Raised Ceramic */
+    #left-sidebar button[id^="nav-btn-"].bg-unjessCard,
+    #left-sidebar button[id^="nav-btn-"].text-white {
+      background-color: var(--pad) !important;
+      color: var(--fg) !important;
+      font-weight: 600 !important;
+      box-shadow: var(--raise-sm) !important;
+    }
+    #left-sidebar button[id^="nav-btn-"] span[id$="-count"] {
+      background-color: var(--bg) !important;
+      color: var(--fg-muted) !important;
+      border: 1px solid var(--divider) !important;
+      border-radius: 7px !important;
+      padding: 1px 6px !important;
+      font-size: 10px !important;
+    }
+    /* Sidebar conversation active item */
+    #left-sidebar .bg-zinc-800\/90,
+    #left-sidebar .bg-zinc-800,
+    #left-sidebar .bg-unjessCard {
+      background-color: var(--pad) !important;
+      box-shadow: var(--raise-sm) !important;
+      border: 0 !important;
+      border-radius: 12px !important;
+      color: var(--fg) !important;
+    }
+
+    /* ==========================================================================
+       03 · CHAT CANVAS, THINKING STEPS & SCULPTED MESSAGE CARDS
+       ========================================================================== */
+    /* Unified seamless canvas background — no vertical two-tone gutters on max-w-* views */
+    #tab-view-chat,
+    #tab-view-agents,
+    #tab-view-workflows,
+    #tab-view-schedules,
+    #tab-view-files,
+    #tab-view-browser,
+    #tab-view-settings,
+    #messages-container,
+    #chat-input-dock {
+      background-color: transparent !important;
+    }
+    #chat-input-dock {
+      border-top: 0 !important;
+      padding-top: 8px !important;
+      padding-bottom: 18px !important;
+    }
+    /* Remove harsh 1px white/zinc borders inside chat stream */
+    #messages-container [class*="border-zinc-"],
+    #messages-container [class*="border-white/"],
+    #messages-container [class*="border-slate-"],
+    #messages-container .border {
+      border-color: transparent !important;
+    }
+    /* Sculpted Raised Ceramic Assistant & User Cards */
+    #messages-container > div > div[class*="rounded-2xl"],
+    #messages-container > div > div[class*="rounded-xl"] {
+      background-color: var(--pad) !important;
+      box-shadow: var(--raise) !important;
+      border: 0 !important;
+      border-radius: 20px !important;
+      padding: 18px 20px !important;
+      color: var(--fg) !important;
+    }
+    /* Subtle internal divider inside message headers */
+    #messages-container .border-b {
+      border-bottom: 1px solid var(--divider) !important;
+    }
+    /* Milled Recessed Wells for Thinking Steps, Agent Activity & Tool Outputs */
+    #messages-container .bg-zinc-900\/80,
+    #messages-container .bg-zinc-900\/70,
+    #messages-container .bg-zinc-900\/60,
+    #messages-container .bg-zinc-950\/80,
+    #messages-container .bg-\[\#0d0d11\],
+    #messages-container .bg-\[\#09090b\],
+    #messages-container pre {
+      background-color: var(--well) !important;
+      border: 0 !important;
+      box-shadow: var(--recess) !important;
+      border-radius: 14px !important;
+    }
+    /* Quiet hover-only action buttons under user messages (Copy & Undo) */
+    #messages-container .user-msg-action-btn {
+      background-color: transparent !important;
+      box-shadow: none !important;
+      border: 0 !important;
+      color: var(--fg-muted) !important;
+      border-radius: 8px !important;
+      padding: 4px !important;
+    }
+    #messages-container .user-msg-action-btn:hover {
+      background-color: var(--well) !important;
+      color: var(--fg) !important;
+    }
+    #messages-container button:not(.user-msg-action-btn) {
+      border: 0 !important;
+      border-radius: 10px !important;
+      background-color: var(--bg) !important;
+      color: var(--fg-secondary) !important;
+      box-shadow: var(--raise-sm) !important;
+      transition: transform 110ms ease, background-color 140ms ease, color 140ms ease !important;
+    }
+    #messages-container button:not(.user-msg-action-btn):hover {
+      background-color: var(--pad-hover) !important;
+      color: var(--fg) !important;
+    }
+    #messages-container button:active {
+      box-shadow: var(--press) !important;
+      transform: scale(0.975);
+    }
+
+    /* ==========================================================================
+       04 · COMPOSER DOCK, MILLED SEGMENTED MODE & PRIMARY SEND PAD
+       ========================================================================== */
+    /* Coding / Chat Mode Selector -> Authentic Pack 04 .c-segment Milled Well */
+    #chat-mode-selector {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border: 0 !important;
+      padding: 4px !important;
+      border-radius: 14px !important;
+      gap: 3px !important;
+    }
+    #chat-mode-selector .agent-mode-pill {
+      border: 0 !important;
+      border-radius: 10px !important;
+      padding: 5px 13px !important;
+      font-family: 'Plus Jakarta Sans', sans-serif !important;
+      font-size: 12px !important;
+      font-weight: 500 !important;
+      background-color: transparent !important;
+      color: var(--fg-secondary) !important;
+      box-shadow: none !important;
+      transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease !important;
+    }
+    /* Active Mode Segment rises as a Sculpted Ceramic Pad (NOT stark #fff!) */
+    #chat-mode-selector .agent-mode-pill.bg-white,
+    #chat-mode-selector .agent-mode-pill.bg-zinc-100,
+    #chat-mode-selector .agent-mode-pill.text-black,
+    #chat-mode-selector .agent-mode-pill.text-zinc-950,
+    #chat-mode-selector .agent-mode-pill.text-white {
+      background-color: var(--pad) !important;
+      color: var(--fg) !important;
+      font-weight: 600 !important;
+      box-shadow: var(--raise-sm) !important;
+    }
+
+    /* Caveman / Ponytail / Compact Ceramic Mini-Pads (with unmistakable Active ON state!) */
+    #btn-dock-caveman,
+    #btn-dock-ponytail,
+    #btn-dock-compact {
+      border: 0 !important;
+      background-color: var(--pad) !important;
+      color: var(--fg-secondary) !important;
+      box-shadow: var(--raise-sm) !important;
+      border-radius: 10px !important;
+      padding: 5px 10px !important;
+      font-family: 'Plus Jakarta Sans', sans-serif !important;
+      font-size: 11px !important;
+      font-weight: 500 !important;
+      transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 110ms ease !important;
+    }
+    #btn-dock-caveman:hover,
+    #btn-dock-ponytail:hover,
+    #btn-dock-compact:hover {
+      background-color: var(--pad-hover) !important;
+      color: var(--fg) !important;
+    }
+    /* Active / Pressed ON state for Caveman & Ponytail — unmistakable Monochrome Primary Ceramic */
+    #btn-dock-caveman.bg-zinc-100,
+    #btn-dock-ponytail.bg-zinc-100,
+    #btn-dock-caveman.font-semibold,
+    #btn-dock-ponytail.font-semibold {
+      background-color: var(--primary-bg) !important;
+      color: var(--primary-fg) !important;
+      box-shadow: var(--primary-raise) !important;
+      font-weight: 600 !important;
+    }
+    #btn-dock-caveman.bg-zinc-100 *,
+    #btn-dock-ponytail.bg-zinc-100 *,
+    #btn-dock-caveman.font-semibold *,
+    #btn-dock-ponytail.font-semibold * {
+      color: var(--primary-fg) !important;
+    }
+
+    /* Sculpted Raised Ceramic Composer Tray */
+    #chat-input-box {
+      background-color: var(--pad) !important;
+      border: 0 !important;
+      border-radius: 22px !important;
+      padding: 12px 14px !important;
+      box-shadow: var(--raise) !important;
+    }
+    #chat-input-box > div.border-t {
+      border-top: 1px solid var(--divider) !important;
+      margin-top: 10px;
+      padding-top: 10px !important;
+    }
+    /* Milled Recessed Textarea Well (generous min-height so 2-line placeholder never clips) */
+    #chat-input-textarea {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border: 0 !important;
+      border-radius: 14px !important;
+      padding: 11px 14px !important;
+      min-height: 54px !important;
+      line-height: 1.5 !important;
+      color: var(--fg) !important;
+      font-size: 13px !important;
+    }
+    /* Composer Left Icon Pads & Model Selector Pad */
+    #btn-dock-file, #btn-dock-attach, #btn-dock-search, #btn-dock-terminal {
+      width: 32px;
+      height: 32px;
+      padding: 0 !important;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px !important;
+      background-color: var(--bg) !important;
+      color: var(--fg-secondary) !important;
+      box-shadow: var(--raise-sm) !important;
+      border: 0 !important;
+    }
+    #btn-dock-file:hover, #btn-dock-attach:hover, #btn-dock-search:hover, #btn-dock-terminal:hover {
+      background-color: var(--pad-hover) !important;
+      color: var(--fg) !important;
+    }
+    #model-pill-btn {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border: 0 !important;
+      border-radius: 11px !important;
+      padding: 6px 11px !important;
+      color: var(--fg) !important;
+    }
+    #active-effort-badge {
+      background-color: var(--pad) !important;
+      color: var(--fg-secondary) !important;
+      border: 1px solid var(--divider) !important;
+      box-shadow: var(--raise-sm) !important;
+      border-radius: 6px !important;
+    }
+    /* Monochrome Ceramic Primary Send Button */
+    #send-btn,
+    #btn-send-chat,
+    #btn-subagent-send {
+      width: 34px !important;
+      height: 34px !important;
+      border-radius: 12px !important;
+      background-color: var(--primary-bg) !important;
+      color: var(--primary-fg) !important;
+      box-shadow: var(--primary-raise) !important;
+      border: 0 !important;
+    }
+    #send-btn:active {
+      transform: scale(0.95);
+    }
+
+    /* ==========================================================================
+       05 · APPROVAL MODALS & DIALOG SHEETS (Zero Borders, Sculpted Ceramic)
+       ========================================================================== */
+    #command-approval-modal,
+    #question-approval-modal,
+    #plan-approval-modal,
+    #subagent-approval-modal,
+    #new-chat-modal > div,
+    #delete-project-modal > div,
+    #file-viewer-modal > div,
+    #usage-context-modal > div,
+    #agent-modal > div,
+    #workflow-modal > div,
+    #schedule-modal > div,
+    #mcp-modal > div,
+    #skill-modal > div,
+    #modal-spawn-subagent > div,
+    #model-menu,
+    #at-mention-popover,
+    #slash-command-popover {
+      background-color: var(--pad) !important;
+      color: var(--fg) !important;
+      border: 0 !important;
+      border-radius: 22px !important;
+      box-shadow: var(--raise) !important;
+    }
+    #command-approval-modal,
+    #question-approval-modal,
+    #plan-approval-modal,
+    #subagent-approval-modal {
+      padding: 20px 22px !important;
+    }
+    #command-approval-modal pre,
+    #command-approval-modal code,
+    #plan-approval-modal #plan-card-scroll-body {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border: 0 !important;
+      border-radius: 14px !important;
+    }
+    /* Destructive Ceramic Buttons (Matte Terracotta-Crimson Restraint) */
+    #command-approval-modal button[onclick*="deny"],
+    #command-approval-modal button[class*="red"],
+    #ag-modal-delete-btn,
+    #wf-modal-delete-btn,
+    #schedule-modal-delete-btn,
+    #mcp-modal-delete-btn,
+    #skill-modal-delete-btn,
+    #btn-subagent-stop,
+    #btn-abort-chat {
+      background-color: var(--danger-bg) !important;
+      color: var(--danger-fg) !important;
+      box-shadow: var(--raise-sm) !important;
+      border: 0 !important;
+      border-radius: 12px !important;
+    }
+    #command-approval-modal button[onclick*="deny"]:hover,
+    #command-approval-modal button[class*="red"]:hover {
+      background-color: var(--danger-bg-hover) !important;
+    }
+
+    /* ==========================================================================
+       06 · SETTINGS (7 SUBTABS), MANAGEMENT VIEWS & INSPECTOR
+       ========================================================================== */
+    #inspector-controls-panel,
+    #subagent-split-panel,
+    #terminal-drawer {
+      background-color: var(--bg) !important;
+      border-color: var(--divider) !important;
+      color: var(--fg) !important;
+    }
+    /* Milled Inputs, Selects & Textareas across Settings & Modals (preserve pl-* for icon-prefixed inputs!) */
+    input[type="text"],
+    input[type="password"],
+    input[type="number"],
+    input[type="url"],
+    input[type="search"],
+    textarea:not(#chat-input-textarea),
+    select,
+    #terminal-output {
+      background-color: var(--well) !important;
+      color: var(--fg) !important;
+      border: 0 !important;
+      box-shadow: var(--recess) !important;
+      border-radius: 13px !important;
+      padding-top: 9px;
+      padding-bottom: 9px;
+      padding-right: 13px;
+    }
+    input:not([class*="pl-"]),
+    textarea:not(#chat-input-textarea):not([class*="pl-"]),
+    select:not([class*="pl-"]) {
+      padding-left: 13px;
+    }
+    input[class*="pl-7"] { padding-left: 2rem !important; }
+    input[class*="pl-8"] { padding-left: 2.25rem !important; }
+    input[class*="pl-9"] { padding-left: 2.5rem !important; }
+    input[class*="pl-10"] { padding-left: 2.75rem !important; }
+
+    /* Custom inset Pack 04 ceramic chevron on all <select> dropdowns (never jammed to the right edge) */
+    select {
+      -webkit-appearance: none !important;
+      appearance: none !important;
+      padding-right: 38px !important;
+      background-repeat: no-repeat !important;
+      background-position: right 14px center !important;
+      background-size: 14px 14px !important;
+      cursor: pointer;
+    }
+    html.dark select,
+    :root select {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a4a19b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5l6 6 6-6'/%3E%3C/svg%3E") !important;
+    }
+    html.light select {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2359554e' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5l6 6 6-6'/%3E%3C/svg%3E") !important;
+    }
+    input::placeholder,
+    textarea::placeholder {
+      color: var(--fg-muted) !important;
+    }
+    /* Primary Ceramic CTAs across Settings & Management */
+    #btn-save-settings,
+    #btn-new-agent,
+    #btn-new-workflow,
+    #btn-new-schedule,
+    #btn-new-mcp,
+    #btn-new-skill,
+    #btn-apply-update,
+    #btn-spawn-subagent-submit {
+      background-color: var(--primary-bg) !important;
+      color: var(--primary-fg) !important;
+      box-shadow: var(--primary-raise) !important;
+      border: 0 !important;
+      border-radius: 13px !important;
+      font-weight: 600 !important;
+    }
+    /* Sculpted Ceramic Cards across Settings & Management */
+    #agents-grid-container > div,
+    #workflows-list-container > div,
+    #schedules-list-container > div,
+    #mcp-servers-container > div,
+    #skills-grid-container > div,
+    #inspector-diffs-list > div,
+    #tab-view-settings .bg-unjessCard,
+    #tab-view-settings .bg-zinc-900,
+    #tab-view-settings .bg-zinc-900\/60,
+    #tab-view-settings .bg-zinc-900\/80 {
+      background-color: var(--pad) !important;
+      border: 0 !important;
+      border-radius: 20px !important;
+      box-shadow: var(--raise) !important;
+      color: var(--fg) !important;
+    }
+    /* Settings Subtab Strip -> Scrollable Milled Nav Well (no clipping!) */
+    #tab-view-settings [id^="btn-settings-subtab-"] {
+      border-radius: 11px !important;
+      border: 0 !important;
+      color: var(--fg-secondary) !important;
+      background: transparent !important;
+      box-shadow: none !important;
+      white-space: nowrap !important;
+      flex-shrink: 0 !important;
+      padding: 7px 13px !important;
+      font-weight: 500 !important;
+    }
+    #tab-view-settings [id^="btn-settings-subtab-"].bg-white\/10,
+    #tab-view-settings [id^="btn-settings-subtab-"].bg-unjessCard,
+    #tab-view-settings [id^="btn-settings-subtab-"].text-white {
+      background-color: var(--pad) !important;
+      color: var(--fg) !important;
+      font-weight: 600 !important;
+      box-shadow: var(--raise-sm) !important;
+    }
+
+    /* ==========================================================================
+       07 · UNIVERSAL SCULPTED SURFACES, HOVER PHYSICS & KILN PORCELAIN PARITY
+       Eliminates ALL hardcoded dark boxes, muddy folders, and unreadable badges
+       across Chat, Agents, Workflows, Schedules, Files, Browser, Settings & Modals.
+       ========================================================================== */
+
+    /* 1. Convert ALL hardcoded pitch-black wells (#05..#10) into milled ceramic wells in BOTH modes */
+    [class*="bg-[#0"]:not(.fixed),
+    [class*="bg-[#10"]:not(.fixed) {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border-color: transparent !important;
+      color: var(--fg) !important;
+    }
+
+    /* 2. Universal tactile ceramic hover & press for card action buttons (Schedules, Agents, Workflows, Modals) */
+    #agents-grid-container button,
+    #workflows-list-container button,
+    #schedules-list-container button,
+    #mcp-servers-container button,
+    #skills-grid-container button,
+    #tab-view-files button,
+    #tab-view-browser button,
+    #tab-view-settings button:not([id^="btn-settings-subtab-"]),
+    #command-approval-modal button,
+    #question-approval-modal button,
+    #plan-approval-modal button,
+    #subagent-approval-modal button {
+      border: 0 !important;
+      border-radius: 11px !important;
+      transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 110ms ease !important;
+    }
+    #agents-grid-container button:active,
+    #workflows-list-container button:active,
+    #schedules-list-container button:active,
+    #mcp-servers-container button:active,
+    #skills-grid-container button:active,
+    #tab-view-files button:active,
+    #tab-view-browser button:active,
+    #command-approval-modal button:active,
+    #question-approval-modal button:active,
+    #plan-approval-modal button:active,
+    #subagent-approval-modal button:active {
+      box-shadow: var(--press) !important;
+      transform: scale(0.975);
+    }
+
+    /* Secondary buttons inside cards -> Raised Ceramic Pads */
+    #schedules-list-container button:not([class*="bg-white"]):not([class*="bg-zinc-100"]),
+    #workflows-list-container button:not([class*="bg-white"]):not([class*="bg-zinc-100"]),
+    #agents-grid-container button:not([class*="bg-white"]):not([class*="bg-zinc-100"]) {
+      background-color: var(--pad) !important;
+      color: var(--fg) !important;
+      box-shadow: var(--raise-sm) !important;
+    }
+    #schedules-list-container button:not([class*="bg-white"]):not([class*="bg-zinc-100"]):hover,
+    #workflows-list-container button:not([class*="bg-white"]):not([class*="bg-zinc-100"]):hover,
+    #agents-grid-container button:not([class*="bg-white"]):not([class*="bg-zinc-100"]):hover {
+      background-color: var(--pad-hover) !important;
+      color: var(--fg) !important;
+    }
+
+    /* Primary action buttons inside cards (Dispatch, Run Workflow, Run Now, Allow Command) */
+    #agents-grid-container button[class*="bg-white"],
+    #agents-grid-container button[class*="bg-zinc-100"],
+    #workflows-list-container button[class*="bg-white"],
+    #workflows-list-container button[class*="bg-zinc-100"],
+    #schedules-list-container button[class*="bg-white"],
+    #schedules-list-container button[class*="bg-zinc-100"],
+    #command-approval-modal button[class*="bg-white"],
+    #command-approval-modal button[class*="bg-zinc-100"],
+    #question-approval-modal button[class*="bg-white"],
+    #plan-approval-modal button[class*="bg-white"],
+    #subagent-approval-modal button[class*="bg-white"] {
+      background-color: var(--primary-bg) !important;
+      color: var(--primary-fg) !important;
+      box-shadow: var(--primary-raise) !important;
+      font-weight: 600 !important;
+    }
+    #agents-grid-container button[class*="bg-white"]:hover,
+    #workflows-list-container button[class*="bg-white"]:hover,
+    #schedules-list-container button[class*="bg-white"]:hover,
+    #command-approval-modal button[class*="bg-white"]:hover {
+      opacity: 0.92;
+    }
+
+    /* Settings subtab container -> Single-row Milled Ceramic Nav Well (no awkward 2nd row!) */
+    #tab-view-settings div:has(> #btn-settings-subtab-models) {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border: 0 !important;
+      border-radius: 15px !important;
+      padding: 4px !important;
+      gap: 2px !important;
+      flex-wrap: nowrap !important;
+      overflow-x: auto !important;
+    }
+    #tab-view-settings [id^="btn-settings-subtab-"] {
+      padding: 6px 9px !important;
+      font-size: 11.5px !important;
+      gap: 5px !important;
+    }
+    /* Pure Monochrome Ceramic Icons on Settings Subtabs & Skills Presets (Zero neon rainbow!) */
+    #tab-view-settings [id^="btn-settings-subtab-"] svg,
+    #settings-subtab-skills svg,
+    #skills-grid-container svg {
+      color: var(--fg-secondary) !important;
+    }
+    #settings-subtab-skills button:not(#btn-new-skill):not(#btn-install-github-skill) {
+      background-color: var(--pad) !important;
+      color: var(--fg) !important;
+      box-shadow: var(--raise-sm) !important;
+      border: 0 !important;
+      border-radius: 11px !important;
+      padding: 6px 10px !important;
+    }
+    #settings-subtab-skills button:not(#btn-new-skill):not(#btn-install-github-skill):hover {
+      background-color: var(--pad-hover) !important;
+    }
+    /* Monochrome Ceramic Badges on Skills */
+    #skills-grid-container [class*="bg-cyan-"],
+    #skills-grid-container [class*="bg-sky-"] {
+      background-color: var(--well) !important;
+      color: var(--fg-secondary) !important;
+      border: 1px solid var(--divider) !important;
+      box-shadow: var(--recess) !important;
+    }
+
+    /* Sculpted #model-menu Popover — clean Inter typography, zero stacked grey bars */
+    #model-menu {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+      padding: 10px !important;
+      gap: 8px !important;
+    }
+    #model-menu input[type="text"],
+    #model-menu input[type="search"] {
+      padding-right: 36px !important;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+      font-size: 12px !important;
+    }
+    /* Strip stacked grey bars & dividers inside #model-menu */
+    #model-menu > div,
+    #model-menu [class*="border-b"],
+    #model-menu [class*="border-t"],
+    #model-menu [class*="bg-zinc-9"],
+    #model-menu [class*="bg-zinc-8"],
+    #model-menu [class*="bg-slate-9"],
+    #model-menu [class*="bg-slate-8"] {
+      background-color: transparent !important;
+      box-shadow: none !important;
+      border-color: transparent !important;
+    }
+    /* Keep the search input well visibly recessed */
+    #model-menu .model-search-input,
+    #model-menu input {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border-radius: 12px !important;
+    }
+    /* Clean Milled Segmented Track for Effort Pills (immediately visible as clickable control) */
+    #model-menu div:has(> .effort-level-pill-btn) {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border-radius: 12px !important;
+      padding: 4px !important;
+      gap: 3px !important;
+    }
+    #model-menu .effort-level-pill-btn {
+      border: 0 !important;
+      border-radius: 9px !important;
+      background-color: transparent !important;
+      box-shadow: none !important;
+      color: var(--fg-secondary) !important;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+      font-weight: 500 !important;
+      cursor: pointer !important;
+      transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease !important;
+    }
+    #model-menu .effort-level-pill-btn:hover {
+      background-color: var(--pad) !important;
+      color: var(--fg) !important;
+      box-shadow: var(--raise-sm) !important;
+    }
+    /* Selected effort pill -> Unmistakable Monochrome Primary Ceramic */
+    #model-menu .effort-level-pill-btn.font-semibold,
+    #model-menu .effort-level-pill-btn[class*="bg-sky-"] {
+      background-color: var(--primary-bg) !important;
+      color: var(--primary-fg) !important;
+      box-shadow: var(--primary-raise) !important;
+      font-weight: 600 !important;
+    }
+    /* Model rows: crisp clickable hover lift + unmistakable selected ceramic highlight */
+    #model-menu [data-model-row="1"] {
+      padding: 8px 10px !important;
+      border-radius: 12px !important;
+      border: 1px solid transparent !important;
+      cursor: pointer !important;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+      transition: background-color 130ms ease, box-shadow 130ms ease, border-color 130ms ease !important;
+    }
+    #model-menu [data-model-row="1"]:hover {
+      background-color: var(--pad-hover) !important;
+      box-shadow: var(--raise-sm) !important;
+      border-color: var(--divider) !important;
+    }
+    #model-menu [data-model-row="1"].font-semibold,
+    #model-menu [data-model-row="1"][class*="bg-zinc-800"] {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border-color: var(--divider) !important;
+      color: var(--fg) !important;
+    }
+    /* Monochrome icons inside #model-menu; keep selected check high-contrast */
+    #model-menu svg {
+      color: var(--fg-muted) !important;
+    }
+    #model-menu [data-model-row="1"].font-semibold svg:last-child {
+      color: var(--fg) !important;
+    }
+    #model-menu [class*="bg-sky-"],
+    #model-menu [class*="bg-cyan-"] {
+      background-color: var(--well) !important;
+      color: var(--fg-secondary) !important;
+      border: 0 !important;
+      box-shadow: none !important;
+    }
+
+    /* Inspector Diffs / Browser Switcher -> Milled Segmented Well */
+    div:has(> #inspector-tab-diffs) {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border: 0 !important;
+      border-radius: 13px !important;
+      padding: 4px !important;
+      gap: 3px !important;
+    }
+    #inspector-tab-diffs,
+    #inspector-tab-browser {
+      border: 0 !important;
+      border-radius: 10px !important;
+      background-color: transparent !important;
+      box-shadow: none !important;
+      color: var(--fg-secondary) !important;
+    }
+    #inspector-tab-diffs.text-white,
+    #inspector-tab-browser.text-white,
+    #inspector-tab-diffs.bg-unjessCard,
+    #inspector-tab-browser.bg-unjessCard {
+      background-color: var(--pad) !important;
+      color: var(--fg) !important;
+      box-shadow: var(--raise-sm) !important;
+      font-weight: 600 !important;
+    }
+
+    /* Subagent Split Panel Buttons -> Sculpted Ceramic Pads */
+    #subagent-split-panel button:not(#btn-subagent-send):not(#btn-subagent-stop) {
+      border: 0 !important;
+      border-radius: 10px !important;
+      background-color: var(--pad) !important;
+      color: var(--fg) !important;
+      box-shadow: var(--raise-sm) !important;
+    }
+    #subagent-split-panel button:not(#btn-subagent-send):not(#btn-subagent-stop):hover {
+      background-color: var(--pad-hover) !important;
+    }
+
+    /* Clean Architectural Projects & Quick Chats Tree (NO nested grey boxes-in-boxes!) */
+    #left-sidebar #btn-toggle-projects-section,
+    #left-sidebar #btn-toggle-quick-chats-section,
+    #left-sidebar #btn-add-workspace-group,
+    #left-sidebar #btn-add-workspace,
+    #left-sidebar #btn-new-quick-chat {
+      background-color: transparent !important;
+      box-shadow: none !important;
+      border: 0 !important;
+      color: var(--fg-muted) !important;
+      border-radius: 8px !important;
+    }
+    #left-sidebar #btn-toggle-projects-section,
+    #left-sidebar #btn-toggle-quick-chats-section {
+      font-size: 11px !important;
+      font-weight: 600 !important;
+      letter-spacing: 0.04em !important;
+      text-transform: uppercase !important;
+    }
+    #left-sidebar #btn-toggle-projects-section:hover,
+    #left-sidebar #btn-toggle-quick-chats-section:hover,
+    #left-sidebar #btn-add-workspace-group:hover,
+    #left-sidebar #btn-add-workspace:hover,
+    #left-sidebar #btn-new-quick-chat:hover {
+      background-color: var(--well) !important;
+      color: var(--fg) !important;
+    }
+    /* Flatten all nested project/group boxes — EXCLUDING active chat & active project! */
+    #projects-tree-container > div,
+    html.light #projects-tree-container > div,
+    #projects-tree-container div[class*="bg-"]:not([data-conv-active="true"]):not([data-ws-active="true"]),
+    html.light #projects-tree-container div[class*="bg-"]:not([data-conv-active="true"]):not([data-ws-active="true"]) {
+      background-color: transparent !important;
+      background-image: none !important;
+      border: 0 !important;
+      box-shadow: none !important;
+      padding-left: 2px !important;
+      padding-right: 2px !important;
+      border-radius: 10px !important;
+    }
+    #projects-tree-container button {
+      background-color: transparent !important;
+      box-shadow: none !important;
+      border: 0 !important;
+      border-radius: 9px !important;
+      color: var(--fg-secondary) !important;
+    }
+    #projects-tree-container button:hover {
+      background-color: var(--well) !important;
+      color: var(--fg) !important;
+    }
+    /* ONLY the active conversation row rises as a sculpted ceramic pad (beats html.light specificity!) */
+    #projects-tree-container > div,
+    html.light #projects-tree-container > div {
+      background-color: transparent !important;
+      border: 0 !important;
+      box-shadow: none !important;
+    }
+    /* Active project row -> clear subtle milled ceramic highlight */
+    #projects-tree-container div[data-ws-active="true"],
+    html.light #projects-tree-container div[data-ws-active="true"] {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border-radius: 10px !important;
+      padding: 5px 8px !important;
+      color: var(--fg) !important;
+      font-weight: 600 !important;
+    }
+    /* Active conversation row -> unmistakable raised ceramic pad + crisp left accent bar */
+    #projects-tree-container div[data-conv-active="true"],
+    html.light #projects-tree-container div[data-conv-active="true"],
+    #quick-chats-list-container div[data-conv-active="true"],
+    html.light #quick-chats-list-container div[data-conv-active="true"] {
+      background-color: var(--pad-hover) !important;
+      box-shadow: inset 3px 0 0 var(--fg), var(--raise-sm) !important;
+      border: 1px solid var(--divider) !important;
+      border-radius: 11px !important;
+      color: var(--fg) !important;
+      font-weight: 600 !important;
+      padding: 6px 10px 6px 12px !important;
+      margin-top: 2px !important;
+      margin-bottom: 2px !important;
+    }
+    #projects-tree-container [data-conv-active="false"]:hover,
+    html.light #projects-tree-container [data-conv-active="false"]:hover {
+      background-color: var(--well) !important;
+      color: var(--fg) !important;
+      border-radius: 10px !important;
+    }
+    /* Strip dark gradients from ALL cards & popups (fixes dark gradient on Skills card!) */
+    #skills-grid-container > div,
+    #agents-grid-container > div,
+    #workflows-list-container > div,
+    #schedules-list-container > div,
+    #mcp-servers-container > div,
+    #tab-view-settings [class*="bg-gradient-"],
+    [id$="-modal"] [class*="bg-gradient-"] {
+      background-image: none !important;
+      background-color: var(--pad) !important;
+      border: 0 !important;
+      box-shadow: var(--raise) !important;
+      border-radius: 20px !important;
+    }
+    /* Sculpted Soft-Edge Terminal Drawer */
+    #terminal-drawer {
+      border-top: 1px solid var(--divider) !important;
+      border-radius: 20px 20px 0 0 !important;
+      box-shadow: var(--raise) !important;
+      padding: 8px 14px 12px !important;
+    }
+    #terminal-drawer button {
+      border: 0 !important;
+      border-radius: 9px !important;
+      background-color: var(--pad) !important;
+      color: var(--fg-secondary) !important;
+      box-shadow: var(--raise-sm) !important;
+      padding: 4px 10px !important;
+    }
+    #terminal-drawer button:hover {
+      background-color: var(--pad-hover) !important;
+      color: var(--fg) !important;
+    }
+    /* Stop using monospace on normal UI buttons */
+    #tab-view-settings button,
+    #tab-view-agents button,
+    #tab-view-workflows button,
+    #tab-view-schedules button,
+    #terminal-drawer button {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+    }
+
+    /* ==========================================================================
+       08 · SCULPTED USAGE & CONTEXT MODAL + NEW CHAT MODAL (Pack 04 10/10)
+       ========================================================================== */
+
+    /* Usage & Context Modal (#usage-context-modal) */
+    #usage-context-modal > div {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+      padding: 0 !important;
+      overflow: hidden !important;
+    }
+    /* Milled Segmented Switcher for Token Budget / Context Window */
+    #usage-context-modal div:has(> #tab-btn-budget) {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border: 0 !important;
+      border-radius: 13px !important;
+      padding: 3px !important;
+      gap: 3px !important;
+    }
+    #tab-btn-budget,
+    #tab-btn-context {
+      border: 0 !important;
+      border-radius: 10px !important;
+      background-color: transparent !important;
+      box-shadow: none !important;
+      color: var(--fg-secondary) !important;
+      font-family: 'Inter', sans-serif !important;
+      font-weight: 500 !important;
+      padding: 6px 12px !important;
+    }
+    #tab-btn-budget.bg-unjessCard,
+    #tab-btn-budget.text-white,
+    #tab-btn-context.bg-unjessCard,
+    #tab-btn-context.text-white {
+      background-color: var(--pad) !important;
+      color: var(--fg) !important;
+      box-shadow: var(--raise-sm) !important;
+      font-weight: 600 !important;
+    }
+    /* Fix cramped 6-col metric grid -> spacious 3x2 Pack 04 metric cards */
+    #usage-view-budget .grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+      gap: 12px !important;
+    }
+    #usage-view-budget .grid > div {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border: 0 !important;
+      border-radius: 16px !important;
+      padding: 14px 16px !important;
+    }
+    /* Crisp monochrome Pack 04 metric numerals (no neon green!) */
+    #usage-context-modal [class*="text-emerald-"],
+    #usage-context-modal [class*="text-sky-"],
+    #usage-context-modal [class*="text-cyan-"] {
+      color: var(--fg) !important;
+    }
+    #usage-context-modal svg {
+      color: var(--fg-secondary) !important;
+    }
+    #usage-context-modal table,
+    #usage-context-modal .overflow-x-auto {
+      border-radius: 14px !important;
+      border: 0 !important;
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+    }
+    #usage-context-modal button:not(#tab-btn-budget):not(#tab-btn-context) {
+      border: 0 !important;
+      border-radius: 11px !important;
+      background-color: var(--pad) !important;
+      color: var(--fg) !important;
+      box-shadow: var(--raise-sm) !important;
+      font-family: 'Inter', sans-serif !important;
+    }
+    #usage-context-modal button:not(#tab-btn-budget):not(#tab-btn-context):hover {
+      background-color: var(--pad-hover) !important;
+    }
+
+    /* Plan Approval Modal (#plan-approval-modal) — 10/10 Pack 04 Ceramic Review Sheet */
+    #plan-approval-modal {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+      gap: 12px !important;
+    }
+    #plan-approval-modal * {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+    #plan-approval-modal #plan-card-scroll-body {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border: 0 !important;
+      border-radius: 16px !important;
+      padding: 16px 18px !important;
+      margin: 4px 0 !important;
+    }
+    /* Strip stacked pitch-black boxes inside plan scroll body */
+    #plan-approval-modal #plan-card-scroll-body > div,
+    #plan-approval-modal #plan-card-scroll-body [class*="bg-black"],
+    #plan-approval-modal #plan-card-scroll-body [class*="bg-zinc-950"] {
+      background-color: transparent !important;
+      box-shadow: none !important;
+      border: 0 !important;
+    }
+    /* Clean subtle ceramic separation for step rows */
+    #plan-approval-modal #plan-card-scroll-body .space-y-1 > div {
+      padding: 7px 10px !important;
+      border-radius: 10px !important;
+      background-color: var(--pad) !important;
+      box-shadow: var(--raise-sm) !important;
+      color: var(--fg) !important;
+    }
+    /* Transparent seamless footer (no pitch-black footer box!) */
+    #plan-approval-modal > div:last-child {
+      background-color: transparent !important;
+      box-shadow: none !important;
+      border-top: 1px solid var(--divider) !important;
+      padding-top: 12px !important;
+    }
+    #plan-approval-modal button:not([class*="bg-white"]):not([class*="bg-zinc-100"]) {
+      background-color: var(--pad) !important;
+      color: var(--fg) !important;
+      box-shadow: var(--raise-sm) !important;
+      border: 0 !important;
+      border-radius: 11px !important;
+    }
+    #plan-approval-modal button:not([class*="bg-white"]):not([class*="bg-zinc-100"]):hover {
+      background-color: var(--pad-hover) !important;
+    }
+
+    /* Start New Conversation Modal (#new-chat-modal) — 10/10 Pack 04 Ceramic Sheet */
+    #new-chat-modal > div {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+    }
+    #new-chat-modal .bg-unjessSidebar {
+      background-color: var(--pad) !important;
+      border-bottom: 1px solid var(--divider) !important;
+    }
+    /* Uniform recessed wells for ALL unselected workspace option cards */
+    #new-chat-modal .new-chat-option-card {
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      border: 1.5px solid transparent !important;
+      border-radius: 16px !important;
+      padding: 14px 16px !important;
+      transition: background-color 150ms ease, box-shadow 150ms ease, border-color 150ms ease !important;
+    }
+    #new-chat-modal .new-chat-option-card:hover {
+      border-color: var(--divider) !important;
+    }
+    /* ONLY the selected card rises into a crisp full-contrast ceramic pad */
+    #new-chat-modal .new-chat-option-card:has(input[type="radio"]:checked) {
+      background-color: var(--pad-hover) !important;
+      box-shadow: var(--raise-sm) !important;
+      border-color: var(--fg-muted) !important;
+    }
+    /* Custom ceramic radio circle: crisp contrast in BOTH Basalt Dark & Porcelain Light */
+    #new-chat-modal .new-chat-radio-circle {
+      width: 16px !important;
+      height: 16px !important;
+      border: 1.5px solid var(--fg-muted) !important;
+      background-color: transparent !important;
+      box-shadow: none !important;
+    }
+    #new-chat-modal .new-chat-option-card:has(input[type="radio"]:checked) .new-chat-radio-circle {
+      background-color: var(--primary-bg) !important;
+      border-color: var(--primary-bg) !important;
+    }
+    #new-chat-modal .new-chat-option-card:has(input[type="radio"]:checked) .new-chat-radio-circle > div {
+      background-color: var(--primary-fg) !important;
+      width: 6px !important;
+      height: 6px !important;
+    }
+    /* Remove neon cyan path text & cyan icons inside New Chat modal */
+    #new-chat-modal [class*="text-sky-"],
+    #new-chat-modal [class*="text-cyan-"],
+    #new-chat-modal [class*="text-emerald-"] {
+      color: var(--fg-secondary) !important;
+    }
+    #new-chat-modal svg {
+      color: var(--fg-secondary) !important;
+    }
+    #new-chat-modal select,
+    #new-chat-modal input[type="text"] {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+      font-size: 12.5px !important;
+    }
+    #new-chat-modal #btn-browse-native-folder {
+      background-color: var(--pad) !important;
+      color: var(--fg) !important;
+      box-shadow: var(--raise-sm) !important;
+      border: 0 !important;
+      border-radius: 11px !important;
+    }
+    #new-chat-modal #btn-browse-native-folder:hover {
+      background-color: var(--pad-hover) !important;
+    }
+    #new-chat-modal button {
+      border: 0 !important;
+      border-radius: 11px !important;
+      font-family: 'Inter', sans-serif !important;
+    }
+    #new-chat-modal button[class*="bg-white"],
+    #new-chat-modal button[class*="bg-zinc-100"] {
+      background-color: var(--primary-bg) !important;
+      color: var(--primary-fg) !important;
+      box-shadow: var(--primary-raise) !important;
+      font-weight: 600 !important;
+    }
+    #new-chat-modal button[class*="bg-white"] *,
+    #new-chat-modal button[class*="bg-zinc-100"] * {
+      color: var(--primary-fg) !important;
+    }
+
+    /* Inspector Code Diffs Cards & Hunks — 10/10 Pack 04 Ceramic (Dark & Light) */
+    #inspector-diffs-list > details {
+      background-color: var(--pad) !important;
+      border: 0 !important;
+      border-radius: 16px !important;
+      box-shadow: var(--raise-sm) !important;
+      overflow: hidden !important;
+      padding: 0 !important;
+    }
+    #inspector-diffs-list > details > summary {
+      background-color: transparent !important;
+      border-bottom: 1px solid var(--divider) !important;
+      padding: 10px 12px !important;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+      color: var(--fg) !important;
+    }
+    #inspector-diffs-list > details > summary:hover {
+      background-color: var(--pad-hover) !important;
+    }
+    #inspector-diffs-list .diff-body-well {
+      margin: 8px !important;
+      border-radius: 12px !important;
+      background-color: var(--well) !important;
+      box-shadow: var(--recess) !important;
+      overflow-x: auto !important;
+      padding: 4px 0 !important;
+    }
+    #inspector-diffs-list .diff-hunk-bar {
+      background-color: var(--pad) !important;
+      color: var(--fg-muted) !important;
+      border-top: 1px solid var(--divider) !important;
+      border-bottom: 1px solid var(--divider) !important;
+      padding: 4px 10px !important;
+      margin: 2px 0 4px !important;
+    }
+    #inspector-diffs-list .diff-line-add {
+      background-color: rgba(34, 197, 94, 0.11) !important;
+      color: #86efac !important;
+      border-left: 2px solid rgba(34, 197, 94, 0.55);
+    }
+    #inspector-diffs-list .diff-line-del {
+      background-color: var(--danger-bg) !important;
+      color: var(--danger-fg) !important;
+      border-left: 2px solid rgba(238, 130, 122, 0.55);
+    }
+    html.light #inspector-diffs-list .diff-line-add {
+      background-color: rgba(28, 97, 65, 0.10) !important;
+      color: #155739 !important;
+      border-left: 2px solid rgba(28, 97, 65, 0.45);
+    }
+    html.light #inspector-diffs-list .diff-line-del {
+      background-color: var(--danger-bg) !important;
+      color: var(--danger-fg) !important;
+      border-left: 2px solid rgba(168, 53, 45, 0.45);
+    }
+    #inspector-diffs-list button {
+      border: 0 !important;
+      border-radius: 8px !important;
+      background-color: var(--pad) !important;
+      color: var(--fg-secondary) !important;
+      box-shadow: var(--raise-sm) !important;
+      font-family: 'Inter', sans-serif !important;
+    }
+    #inspector-diffs-list button:hover {
+      background-color: var(--danger-bg) !important;
+      color: var(--danger-fg) !important;
+    }
+
+    /* Native radio & checkbox color-scheme parity in Light & Dark */
+    html.dark input[type="radio"],
+    html.dark input[type="checkbox"] {
+      color-scheme: dark !important;
+      accent-color: #efede8 !important;
+    }
+    html.light input[type="radio"],
+    html.light input[type="checkbox"] {
+      color-scheme: light !important;
+      accent-color: #201e1c !important;
+      background-color: var(--pad) !important;
+      border-color: rgba(28, 26, 24, 0.28) !important;
+    }
+
+    /* Clean hover on all sidebar items & project rows in BOTH Dark and Light */
+    #left-sidebar [class*="hover:bg-"]:hover,
+    #left-sidebar button:hover {
+      background-color: var(--pad-hover) !important;
+      color: var(--fg) !important;
+    }
+    #left-sidebar > nav button[id^="nav-btn-"]:not(.bg-unjessCard):not(.text-white):hover {
+      background-color: var(--pad) !important;
+      box-shadow: var(--raise-sm) !important;
+      color: var(--fg) !important;
+    }
+
+    /* 3. COMPLETE KILN PORCELAIN LIGHT MODE PARITY (Zero dark leaks!) */
+    html.light .text-white,
+    html.light .text-slate-100,
+    html.light .text-slate-200,
+    html.light .text-zinc-100,
+    html.light .text-zinc-200,
+    html.light [class*="hover:text-white"]:hover {
+      color: var(--fg) !important;
+    }
+    html.light .text-slate-300,
+    html.light .text-slate-400,
+    html.light .text-zinc-300,
+    html.light .text-zinc-400 {
+      color: var(--fg-secondary) !important;
+    }
+    html.light .text-slate-500,
+    html.light .text-zinc-500,
+    html.light .text-slate-600,
+    html.light .text-zinc-600 {
+      color: var(--fg-muted) !important;
+    }
+
+    /* Remap ALL dark neutral backgrounds in Light mode to Porcelain Well / Pad */
+    html.light [class*="bg-black"]:not(.fixed),
+    html.light [class*="bg-zinc-950"]:not(.fixed),
+    html.light [class*="bg-slate-950"]:not(.fixed) {
+      background-color: var(--well) !important;
+      color: var(--fg) !important;
+      box-shadow: var(--recess) !important;
+      border-color: transparent !important;
+    }
+    html.light [class*="bg-zinc-900"]:not(.fixed),
+    html.light [class*="bg-slate-900"]:not(.fixed),
+    html.light [class*="bg-zinc-800"]:not(.fixed),
+    html.light [class*="bg-slate-800"]:not(.fixed),
+    html.light [class*="bg-zinc-700"]:not(.fixed),
+    html.light [class*="bg-slate-700"]:not(.fixed) {
+      background-color: var(--well) !important;
+      color: var(--fg) !important;
+      border-color: var(--divider) !important;
+    }
+    /* Keep sidebar folder groups super clean & light in Porcelain mode */
+    html.light #projects-tree-container > div {
+      background-color: rgba(28, 26, 24, 0.035) !important;
+      border: 1px solid var(--divider) !important;
+      border-radius: 14px !important;
+      box-shadow: none !important;
+    }
+    html.light [class*="hover:bg-zinc-"]:hover,
+    html.light [class*="hover:bg-slate-"]:hover,
+    html.light [class*="hover:bg-white/"]:hover {
+      background-color: var(--pad-hover) !important;
+      color: var(--fg) !important;
+    }
+    html.light [class*="border-white/"],
+    html.light [class*="border-zinc-"],
+    html.light [class*="border-slate-"] {
+      border-color: var(--divider) !important;
+    }
+
+    /* Ceramic Semantic Badges in Kiln Porcelain Light (Soft Tonal Matte Ink) */
+    html.light [class*="bg-emerald-950"],
+    html.light [class*="bg-emerald-500/20"] {
+      background-color: #dfeee5 !important;
+      color: #1c6141 !important;
+      border: 1px solid rgba(28, 97, 65, 0.16) !important;
+      box-shadow: none !important;
+    }
+    html.light [class*="text-emerald-300"],
+    html.light [class*="text-emerald-400"] {
+      color: #1c6141 !important;
+    }
+
+    html.light [class*="bg-sky-950"],
+    html.light [class*="bg-cyan-950"],
+    html.light [class*="bg-cyan-900"],
+    html.light [class*="bg-sky-500/20"],
+    html.light [class*="bg-cyan-500/20"] {
+      background-color: #e1ecf3 !important;
+      color: #1b5578 !important;
+      border: 1px solid rgba(27, 85, 120, 0.16) !important;
+      box-shadow: none !important;
+    }
+    html.light [class*="text-sky-300"],
+    html.light [class*="text-sky-400"],
+    html.light [class*="text-cyan-300"],
+    html.light [class*="text-cyan-400"] {
+      color: #1b5578 !important;
+    }
+
+    html.light [class*="bg-red-950"],
+    html.light [class*="bg-red-900"] {
+      background-color: var(--danger-bg) !important;
+      color: var(--danger-fg) !important;
+      border: 1px solid rgba(168, 53, 45, 0.18) !important;
+      box-shadow: none !important;
+    }
+    html.light [class*="text-red-300"],
+    html.light [class*="text-red-400"] {
+      color: var(--danger-fg) !important;
+    }
+
+    html.light [class*="bg-amber-950"] {
+      background-color: #f4eadc !important;
+      color: #8a5418 !important;
+      border: 1px solid rgba(138, 84, 24, 0.16) !important;
+      box-shadow: none !important;
+    }
+    html.light [class*="text-amber-300"],
+    html.light [class*="text-amber-400"] {
+      color: #8a5418 !important;
+    }
+
+    html.light [class*="bg-purple-950"] {
+      background-color: #ece4f4 !important;
+      color: #5c3a7d !important;
+      border: 1px solid rgba(92, 58, 125, 0.16) !important;
+      box-shadow: none !important;
+    }
+
+    /* Preserve Primary CTA contrast in Light Mode (White/Porcelain ink on Dark Espresso Ceramic) */
+    html.light #btn-save-settings,
+    html.light #btn-new-agent,
+    html.light #btn-new-workflow,
+    html.light #btn-new-schedule,
+    html.light #btn-new-mcp,
+    html.light #btn-new-skill,
+    html.light #btn-apply-update,
+    html.light #btn-spawn-subagent-submit,
+    html.light #send-btn,
+    html.light #btn-send-chat,
+    html.light #btn-subagent-send,
+    html.light #agents-grid-container button[class*="bg-white"],
+    html.light #workflows-list-container button[class*="bg-white"],
+    html.light #schedules-list-container button[class*="bg-white"],
+    html.light #command-approval-modal button[class*="bg-white"] {
+      background-color: var(--primary-bg) !important;
+      color: var(--primary-fg) !important;
+      box-shadow: var(--primary-raise) !important;
+    }
+    html.light #btn-save-settings *,
+    html.light #btn-new-agent *,
+    html.light #btn-new-workflow *,
+    html.light #btn-new-schedule *,
+    html.light #btn-new-mcp *,
+    html.light #btn-new-skill *,
+    html.light #send-btn *,
+    html.light #agents-grid-container button[class*="bg-white"] *,
+    html.light #workflows-list-container button[class*="bg-white"] *,
+    html.light #schedules-list-container button[class*="bg-white"] *,
+    html.light #command-approval-modal button[class*="bg-white"] * {
+      color: var(--primary-fg) !important;
+    }
+
+    html.light .markdown-body,
+    html.light .markdown-body h1,
+    html.light .markdown-body h2,
+    html.light .markdown-body h3,
+    html.light .markdown-body h4,
+    html.light .markdown-body td,
+    html.light .markdown-body th { color: var(--fg) !important; }
+    html.light .markdown-body code {
+      background-color: var(--well) !important;
+      color: var(--fg) !important;
+    }
+    html.light .md-code-card {
+      background-color: var(--well) !important;
+      border-color: var(--divider) !important;
+    }
+    html.light .md-code-card > div:first-child {
+      background-color: var(--pad) !important;
+      color: var(--fg-secondary) !important;
+      border-bottom: 1px solid var(--divider) !important;
+    }
+    html.light #model-pill-btn,
+    html.light #active-model-text {
+      color: var(--fg) !important;
+    }
+    #send-btn,
+    #send-btn svg,
+    #btn-send-chat,
+    #btn-send-chat svg {
+      color: var(--primary-fg) !important;
+    }
   </style>
 </head>
 <body class="bg-unjessBg text-slate-200 font-sans min-h-0 flex flex-col overflow-hidden antialiased select-none" style="height: var(--app-height, 100dvh); max-height: var(--app-height, 100dvh);">
@@ -248,11 +1771,11 @@
 
       <div class="flex items-center space-x-1.5 sm:space-x-2 cursor-pointer" onclick="switchNavTab('chat')">
         <img src="data:image/png;base64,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" class="w-4 h-4 rounded-sm object-contain" alt="Unjess Logo">
-        <span class="!hidden font-semibold text-white tracking-tight text-[13px]">Unjess</span>
+        <span class="font-semibold tracking-tight text-[14px]" style="color:var(--fg);letter-spacing:-0.02em;">Unjess</span>
       </div>
-      <button id="btn-header-version" type="button" class="!hidden items-center space-x-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-700/60 transition cursor-pointer select-none" title="Unjess Version & Updates (Click to check)">
-        <span id="header-version-dot" class="hidden w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
-        <span id="header-version-text">v3.1.10</span>
+      <button id="btn-header-version" type="button" class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-lg text-[10px] font-mono transition cursor-pointer select-none" style="background:var(--well);box-shadow:var(--recess);color:var(--fg-secondary);" title="Unjess Version & Updates (Click to check)">
+        <span id="header-version-dot" class="hidden w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span id="header-version-text">v3.2.0</span>
       </button>
       <span id="backend-status-pill" class="!hidden">
         <span id="backend-status-dot"></span>
@@ -1130,35 +2653,35 @@
           <!-- 7 Sub-Tab Navigation Pills -->
           <div class="flex items-center space-x-1.5 overflow-x-auto mt-4 max-w-5xl mx-auto border-t border-white/5 pt-3">
             <button id="btn-settings-subtab-models" onclick="switchSettingsSubTab('models')" class="px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-unjessCard border border-unjessBorder transition flex items-center space-x-1.5 flex-shrink-0">
-              <i data-lucide="cpu" class="w-3.5 h-3.5 text-unjessCyan"></i>
-              <span>Models & Providers</span>
+              <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+              <span>Models</span>
             </button>
             <button id="btn-settings-subtab-keys" onclick="switchSettingsSubTab('keys')" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition flex items-center space-x-1.5 flex-shrink-0">
-              <i data-lucide="key" class="w-3.5 h-3.5 text-zinc-400"></i>
-              <span>API Keys (12)</span>
+              <i data-lucide="key" class="w-3.5 h-3.5"></i>
+              <span>API Keys</span>
             </button>
             <button id="btn-settings-subtab-skills" onclick="switchSettingsSubTab('skills')" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition flex items-center space-x-1.5 flex-shrink-0">
-              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-unjessCyan"></i>
-              <span>Skills Library</span>
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+              <span>Skills</span>
               <span id="badge-skills-count" class="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60 font-mono">1</span>
             </button>
             <button id="btn-settings-subtab-mcp" onclick="switchSettingsSubTab('mcp')" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition flex items-center space-x-1.5 flex-shrink-0">
-              <i data-lucide="server" class="w-3.5 h-3.5 text-unjessEmerald"></i>
-              <span>MCP Servers</span>
+              <i data-lucide="server" class="w-3.5 h-3.5"></i>
+              <span>MCP</span>
               <span id="badge-mcp-count" class="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60 font-mono">2</span>
             </button>
             <button id="btn-settings-subtab-behavior" onclick="switchSettingsSubTab('behavior')" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition flex items-center space-x-1.5 flex-shrink-0">
-              <i data-lucide="sliders" class="w-3.5 h-3.5 text-indigo-400"></i>
-              <span>Behavior & Context</span>
+              <i data-lucide="sliders" class="w-3.5 h-3.5"></i>
+              <span>Behavior</span>
             </button>
             <button id="btn-settings-subtab-display" onclick="switchSettingsSubTab('display')" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition flex items-center space-x-1.5 flex-shrink-0">
-              <i data-lucide="palette" class="w-3.5 h-3.5 text-pink-400"></i>
-              <span>Display, Budget & RAG</span>
+              <i data-lucide="palette" class="w-3.5 h-3.5"></i>
+              <span>Display</span>
             </button>
             <button type="button" data-settings-tab="updates" id="btn-settings-subtab-updates" onclick="switchSettingsSubTab('updates')" class="settings-subtab-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition flex items-center space-x-1.5 flex-shrink-0">
-              <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-zinc-400"></i>
-              <span>Updates & Changelog</span>
-              <span id="badge-update-indicator" class="hidden w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>Updates</span>
+              <span id="badge-update-indicator" class="hidden w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
             </button>
           </div>
         </div>
@@ -1741,49 +3264,15 @@
                   </label>
                 </div>
 
-                <!-- Theme Accent Selection -->
-                <div class="border-t border-unjessBorder pt-4 space-y-2.5">
-                  <div class="flex items-center justify-between">
-                    <div>
-                      <label class="block text-slate-300 font-medium text-xs">Theme Accent Color</label>
-                      <p class="text-[11px] text-slate-500">Pick a chic preset or custom color for icons, highlights, and active borders.</p>
-                    </div>
-                    <span id="settings-accent-preview-badge" class="px-2.5 py-1 rounded-lg text-[10px] font-mono border font-semibold flex items-center space-x-1.5 bg-slate-900/80" style="border-color: var(--unjess-accent, #7dd3fc); color: var(--unjess-accent, #7dd3fc);">
-                      <span class="w-2 h-2 rounded-full" style="background-color: var(--unjess-accent, #7dd3fc);"></span>
-                      <span id="settings-accent-hex-label">#7dd3fc</span>
-                    </span>
+                <!-- Surface Appearance (Volcanic Basalt Dark / Kiln Porcelain Light) -->
+                <div class="border-t border-unjessBorder pt-4 flex items-center justify-between gap-4">
+                  <div>
+                    <label class="block text-slate-300 font-medium text-xs">Appearance</label>
+                    <p class="text-[11px] text-slate-500">Switch between Volcanic Basalt (Dark) and Kiln Porcelain (Light).</p>
                   </div>
-
-                  <div class="flex flex-wrap items-center gap-2 pt-1">
-                    <button type="button" onclick="setAccentPreset('#7dd3fc')" class="accent-swatch-btn px-2.5 py-1 rounded-lg border text-[11px] font-mono flex items-center space-x-1.5 transition bg-slate-900 border-white/10 hover:border-white/30 text-slate-200" data-color="#7dd3fc">
-                      <span class="w-2.5 h-2.5 rounded-full bg-[#7dd3fc]"></span>
-                      <span>Sky Cyan</span>
-                    </button>
-                    <button type="button" onclick="setAccentPreset('#f4f4f5')" class="accent-swatch-btn px-2.5 py-1 rounded-lg border text-[11px] font-mono flex items-center space-x-1.5 transition bg-slate-900 border-white/10 hover:border-white/30 text-slate-200" data-color="#f4f4f5">
-                      <span class="w-2.5 h-2.5 rounded-full bg-[#f4f4f5]"></span>
-                      <span>Monochrome</span>
-                    </button>
-                    <button type="button" onclick="setAccentPreset('#34d399')" class="accent-swatch-btn px-2.5 py-1 rounded-lg border text-[11px] font-mono flex items-center space-x-1.5 transition bg-slate-900 border-white/10 hover:border-white/30 text-slate-200" data-color="#34d399">
-                      <span class="w-2.5 h-2.5 rounded-full bg-[#34d399]"></span>
-                      <span>Emerald Mint</span>
-                    </button>
-                    <button type="button" onclick="setAccentPreset('#a855f7')" class="accent-swatch-btn px-2.5 py-1 rounded-lg border text-[11px] font-mono flex items-center space-x-1.5 transition bg-slate-900 border-white/10 hover:border-white/30 text-slate-200" data-color="#a855f7">
-                      <span class="w-2.5 h-2.5 rounded-full bg-[#a855f7]"></span>
-                      <span>Violet</span>
-                    </button>
-                    <button type="button" onclick="setAccentPreset('#f59e0b')" class="accent-swatch-btn px-2.5 py-1 rounded-lg border text-[11px] font-mono flex items-center space-x-1.5 transition bg-slate-900 border-white/10 hover:border-white/30 text-slate-200" data-color="#f59e0b">
-                      <span class="w-2.5 h-2.5 rounded-full bg-[#f59e0b]"></span>
-                      <span>Amber</span>
-                    </button>
-                    <button type="button" onclick="setAccentPreset('#f43f5e')" class="accent-swatch-btn px-2.5 py-1 rounded-lg border text-[11px] font-mono flex items-center space-x-1.5 transition bg-slate-900 border-white/10 hover:border-white/30 text-slate-200" data-color="#f43f5e">
-                      <span class="w-2.5 h-2.5 rounded-full bg-[#f43f5e]"></span>
-                      <span>Rose</span>
-                    </button>
-
-                    <div class="flex items-center space-x-1.5 ml-auto">
-                      <input id="settings-accent-color-picker" type="color" value="#7dd3fc" class="w-7 h-7 rounded border border-white/10 bg-slate-900 cursor-pointer p-0.5" onchange="setAccentPreset(this.value)">
-                      <input id="settings-accent-color" type="text" value="#7dd3fc" placeholder="#7dd3fc" class="w-24 bg-slate-900 border border-unjessBorder rounded-lg px-2 py-1 text-white font-mono text-xs focus:outline-none focus:border-slate-500 select-text" oninput="setAccentPreset(this.value)">
-                    </div>
+                  <div class="inline-flex items-center p-1 rounded-xl" style="background:var(--well);box-shadow:var(--recess);gap:4px;">
+                    <button type="button" id="btn-theme-basalt" onclick="setUnjessCeramicTheme('dark')" class="px-3 py-1.5 rounded-lg text-xs font-medium transition">Dark</button>
+                    <button type="button" id="btn-theme-porcelain" onclick="setUnjessCeramicTheme('light')" class="px-3 py-1.5 rounded-lg text-xs font-medium transition">Light</button>
                   </div>
                 </div>
               </div>
@@ -1906,7 +3395,7 @@
                   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-unjessBorder pb-4">
                     <div class="space-y-1">
                       <div class="flex items-center space-x-2.5">
-                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.1.10</span>
+                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.0</span>
                         <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60">
                           Go + Rust Native Engine • unjess.si
                         </span>
@@ -1918,7 +3407,7 @@
                       <!-- Status Pill -->
                       <span id="update-check-status-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center space-x-1.5 bg-zinc-900 border border-zinc-700/60 text-zinc-300">
                         <span id="update-status-badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span id="update-status-badge-text">Up to date (v3.1.10)</span>
+                        <span id="update-status-badge-text">Up to date (v3.2.0)</span>
                       </span>
 
                       <!-- Check for Updates Button -->
@@ -2490,7 +3979,7 @@
 
               <div class="space-y-2" onclick="event.stopPropagation()">
                 <select id="new-chat-ws-select" onfocus="selectNewChatWsMode('specific')" onclick="selectNewChatWsMode('specific')" onchange="selectNewChatWsMode('specific'); if (this.value) { const fi = document.getElementById('new-chat-folder-input'); if (fi) fi.value = this.value; }" class="w-full bg-slate-950 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500">
-                  <option value="">-- Choose Existing Workspace --</option>
+                  <option value="">Choose an existing workspace...</option>
                 </select>
 
                 <div class="flex items-center space-x-2 min-w-0">
@@ -4254,7 +5743,7 @@
         noMatch.className = 'py-6 px-3 text-center text-xs text-zinc-400';
         noMatch.innerHTML = `
           <div class="text-zinc-300 font-medium">No models match "${escapeHtml(query)}"</div>
-          <div class="text-[10px] text-zinc-500 mt-1 font-sans">Try searching by model name (claude, gpt, deepseek) or provider (floyo, ollama)</div>
+          <div class="text-[10px] text-zinc-500 mt-1 font-sans">Try searching by model name (claude, gpt, gemini) or provider (anthropic, ollama)</div>
         `;
         resultsEl.appendChild(noMatch);
         menu._flatRenderedModels = [];
@@ -4333,11 +5822,11 @@
       const starred = getStarredModelsOrdered(modelsList);
       if (starred.length > 0) {
         const starGroup = document.createElement('optgroup');
-        starGroup.label = `★ Starred (${starred.length})`;
+        starGroup.label = `Starred (${starred.length})`;
         starred.forEach(m => {
           const opt = document.createElement('option');
           opt.value = m.id;
-          opt.textContent = `★ ${m.id} [${m.provider || 'Model'}]`;
+          opt.textContent = `${m.id} [${m.provider || 'Model'}]`;
           if (selectedVal && m.id === selectedVal) opt.selected = true;
           starGroup.appendChild(opt);
         });
@@ -4506,7 +5995,7 @@
             <svg class="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <input type="text"
               value="${escapeHtml(state.modelSearchQuery || '')}"
-              placeholder="Search models or providers (claude, gpt, floyo...)"
+              placeholder="Search models or providers (claude, gpt, gemini...)"
               autocomplete="off"
               spellcheck="false"
               class="model-search-input w-full bg-zinc-950/95 text-white placeholder-zinc-500 text-[11px] font-mono pl-8 pr-14 py-1.5 rounded-lg border border-white/10 focus:outline-none focus:border-sky-500/60 transition" />
@@ -4786,7 +6275,7 @@
     }
 
     async function promptCreateWorkspaceGroup() {
-      const name = prompt('New workspace folder name (e.g. Floyo):');
+      const name = await ceramicPrompt('New workspace folder name (e.g. Core, Backend):', '', { title: 'New Workspace Folder', confirmText: 'Create Folder' });
       if (!name || !name.trim()) return;
       const trimmed = name.trim();
       // Optimistic UI update: render folder immediately without waiting for disk save
@@ -4815,7 +6304,7 @@
     }
 
     async function renameWorkspaceGroup(oldName) {
-      const next = prompt(`Rename workspace folder "${oldName}":`, oldName);
+      const next = await ceramicPrompt(`Rename workspace folder "${oldName}":`, oldName, { title: 'Rename Folder', confirmText: 'Rename' });
       if (!next || !next.trim() || next.trim() === oldName) return;
       const trimmed = next.trim();
       // Optimistic UI update
@@ -4845,7 +6334,7 @@
     }
 
     async function deleteWorkspaceGroup(groupName) {
-      if (!confirm(`Remove workspace folder "${groupName}"? Projects inside will NOT be deleted — they will move back to top-level Projects.`)) return;
+      if (!(await ceramicConfirm(`Remove workspace folder "${groupName}"? Projects inside will NOT be deleted — they will move back to top-level Projects.`, { title: 'Remove Workspace Folder', confirmText: 'Remove', danger: true }))) return;
       // Optimistic UI update
       const gLow = groupName.toLowerCase();
       state.workspaceGroups = (state.workspaceGroups || []).filter(g => String(g || '').trim().toLowerCase() !== gLow);
@@ -4873,7 +6362,7 @@
     async function renameWorkspaceDisplay(ws) {
       if (!ws || !ws.path) return;
       const currentName = ws.name || ws.path.split(/[/\\]/).filter(Boolean).pop() || 'project';
-      const next = prompt(`Rename project display name in Unjess (folder on disk will NOT change):`, currentName);
+      const next = await ceramicPrompt(`Rename project display name in Unjess (folder on disk will NOT change):`, currentName, { title: 'Rename Project', confirmText: 'Save Name' });
       if (!next || !next.trim() || next.trim() === currentName) return;
       const trimmed = next.trim();
       // Optimistic UI update
@@ -5040,8 +6529,8 @@
       ]));
       const hint = existing.length > 0
         ? `Existing folders: ${existing.join(', ')}\n\nEnter a folder name to move "${ws.name || 'project'}" into (or leave blank to ungroup):`
-        : `Enter a new workspace folder name for "${ws.name || 'project'}" (e.g. Floyo), or leave blank to ungroup:`;
-      const res = prompt(hint, ws.group || '');
+        : `Enter a new workspace folder name for "${ws.name || 'project'}" (e.g. Core, Backend), or leave blank to ungroup:`;
+      const res = await ceramicPrompt(hint, ws.group || '', { title: 'Move Project to Folder', confirmText: 'Move' });
       if (res === null) return;
       await assignWorkspaceGroup(ws, res.trim());
     }
@@ -5322,6 +6811,7 @@
           });
 
           const wsDisplayName = ws.name || ws.path.split(/[/\\]/).filter(Boolean).pop() || 'project';
+          folderRow.dataset.wsActive = isWsActive ? 'true' : 'false';
           folderRow.innerHTML = `
             <div class="flex items-center space-x-1.5 min-w-0 pr-1 flex-1">
               <button type="button" class="btn-toggle-folder-collapse p-0.5 -ml-0.5 rounded text-zinc-500 hover:text-zinc-200 hover:bg-zinc-700/60 transition flex-shrink-0 cursor-pointer" aria-expanded="${!isFolderCollapsed}" title="${isFolderCollapsed ? 'Expand' : 'Collapse'} ${escapeHtml(wsDisplayName)} chats">
@@ -5409,6 +6899,7 @@
               visibleConvs.forEach(conv => {
                 const isConvActive = conv.id === state.activeConvId;
                 const convRow = document.createElement('div');
+                convRow.dataset.convActive = isConvActive ? 'true' : 'false';
                 convRow.className = isConvActive
                   ? 'group flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-zinc-800/90 text-white font-medium cursor-pointer transition'
                   : 'group flex items-center justify-between px-2.5 py-1.2 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50 cursor-pointer transition';
@@ -6733,7 +8224,7 @@
         const turn = turns[turnIdx];
         if (turn.role === 'user') {
           const userBubble = document.createElement('div');
-          userBubble.className = 'flex justify-end';
+          userBubble.className = 'group flex flex-col items-end';
           userBubble.setAttribute('data-turn-idx', String(turnIdx));
           userBubble.setAttribute('data-turn-role', 'user');
 
@@ -6766,12 +8257,41 @@
             `;
           }
 
+          const userTimeLabel = turn.timestamp ? formatRelativeTime(turn.timestamp) : 'just now';
           userBubble.innerHTML = `
             <div class="max-w-2xl bg-unjessCard border border-unjessBorder rounded-2xl p-4 text-slate-100 text-xs leading-relaxed shadow-lg">
               ${attachmentsHtml}
-              <div class="whitespace-pre-wrap">${escapeHtml(turn.text)}</div>
+              <div class="whitespace-pre-wrap select-text">${escapeHtml(turn.text)}</div>
+            </div>
+            <div class="user-msg-actions flex items-center space-x-1.5 mt-1.5 pr-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150 select-none">
+              <span class="text-[11px] mr-0.5" style="color:var(--fg-muted);">${escapeHtml(userTimeLabel)}</span>
+              <button type="button" class="user-msg-action-btn btn-copy-user-msg" title="Copy message">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+              </button>
+              <button type="button" class="user-msg-action-btn btn-undo-user-msg" title="Undo / revert to this message">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+              </button>
             </div>
           `;
+          const copyBtn = userBubble.querySelector('.btn-copy-user-msg');
+          if (copyBtn) {
+            copyBtn.addEventListener('click', () => {
+              if (typeof copyTextToClipboard === 'function') {
+                copyTextToClipboard(turn.text || '');
+              } else if (navigator.clipboard) {
+                navigator.clipboard.writeText(turn.text || '');
+              }
+              if (typeof showToast === 'function') showToast('Copied message', 'info');
+            });
+          }
+          const undoBtn = userBubble.querySelector('.btn-undo-user-msg');
+          if (undoBtn) {
+            undoBtn.addEventListener('click', () => {
+              const targetIdx = (turns[turnIdx + 1] && turns[turnIdx + 1].role !== 'user') ? (turnIdx + 1) : turnIdx;
+              const targetId = (turns[targetIdx] && turns[targetIdx].id) || turn.id || '';
+              if (typeof undoAgentTurn === 'function') undoAgentTurn(targetId, targetIdx);
+            });
+          }
           frag.appendChild(userBubble);
         } else {
           const agentCard = document.createElement('div');
@@ -6840,15 +8360,17 @@
       const lastTcObj = toolsLen > 0 ? pendingTurn.toolCalls[toolsLen - 1] : null;
       const lastTcStatus = lastTcObj ? `${lastTcObj.status || ''}:${lastTcObj.name || ''}` : '';
       const lastStep = planLen > 0 ? pendingTurn.planningSteps[planLen - 1] : null;
+      // Do NOT include streaming step.text in structSig — otherwise every thinking/tool-stream chunk defeats the fast path and wipes liveCard.innerHTML!
       const lastStepStatus = lastStep
-        ? `${lastStep.status || ''}:${lastStep.type || ''}:${lastStep.tool || ''}:${(lastStep.text || '').slice(0, 30)}`
+        ? `${lastStep.status || ''}:${lastStep.type || ''}:${lastStep.tool || ''}`
         : '';
+      const lastStepText = lastStep ? String(lastStep.text || '') : '';
       const subStatus = subLen > 0 ? pendingTurn.subagents.map(s => `${s.id}:${s.status}`).join(';') : '';
       const textTail = (pendingTurn.text || '').slice(-16);
       const thinkTail = (pendingTurn.thinking || '').slice(-16);
 
       const structSig = `${planLen}:${lastStepStatus}|${toolsLen}:${lastTcStatus}|${diffsLen}|${filesLen}|${subLen}:${subStatus}|hasThink:${thinkLen > 0}`;
-      const currentContentSig = `${structSig}|${textLen}:${textTail}|${thinkLen}:${thinkTail}`;
+      const currentContentSig = `${structSig}|${lastStepText.slice(0, 48)}|${textLen}:${textTail}|${thinkLen}:${thinkTail}`;
 
       const turnElapsedBadge = (typeof pendingTurn.elapsed_s === 'number' && pendingTurn.elapsed_s > 0)
         ? ` • ${pendingTurn.elapsed_s < 60 ? pendingTurn.elapsed_s.toFixed(1) + 's' : Math.floor(pendingTurn.elapsed_s / 60) + 'm ' + Math.round(pendingTurn.elapsed_s % 60) + 's'}`
@@ -6862,6 +8384,17 @@
       if (elapsedBadgeEl) {
         elapsedBadgeEl.textContent = turnElapsedBadge;
       }
+      if (typeof pendingTurn.elapsed_s === 'number') {
+        const durText = pendingTurn.elapsed_s < 60
+          ? (pendingTurn.elapsed_s < 10 ? pendingTurn.elapsed_s.toFixed(1) + 's' : Math.round(pendingTurn.elapsed_s) + 's')
+          : `${Math.floor(pendingTurn.elapsed_s / 60)}m ${Math.round(pendingTurn.elapsed_s % 60)}s`;
+        const liveDurs = liveCard.querySelectorAll('.live-step-dur');
+        liveDurs.forEach(el => { el.textContent = durText; });
+        const liveWorkTitle = liveCard.querySelector('.live-working-title');
+        if (liveWorkTitle) {
+          liveWorkTitle.textContent = `Working (${durText})...`;
+        }
+      }
 
       if (liveCard._lastContentSig === currentContentSig) {
         return;
@@ -6872,12 +8405,12 @@
       const isNearBottom = (container.scrollHeight - container.scrollTop - container.clientHeight) <= threshold;
       const shouldStick = Boolean(_chatStickToBottom || isNearBottom);
 
-      // Fast path: if only thinking or text tokens streamed in (structure unchanged), update in-place without rebuilding DOM!
+      // Fast path: if only thinking, step label, or text tokens streamed in (structure unchanged), update in-place without rebuilding DOM!
       if (liveCard._lastStructSig === structSig) {
-        if (thinkLen > 0) {
+        if (thinkLen > 0 && (liveCard._lastThinkLen !== thinkLen || liveCard._lastThinkTail !== thinkTail)) {
           const thinkPre = liveCard.querySelector('.thinking-stream-pre');
-          const cleanThink = String(pendingTurn.thinking).trim();
           if (thinkPre) {
+            const cleanThink = String(pendingTurn.thinking).trim();
             const key = thinkPre.getAttribute('data-scroll-key') || `think_scroll_${turnIdx}`;
             const saved = _innerScrollStateMap.get(key);
             const shouldStickBottom = !saved || saved.stickToBottom !== false;
@@ -6894,26 +8427,23 @@
               requestAnimationFrame(() => { thinkPre._programmaticScroll = false; });
             }
           }
+          liveCard._lastThinkLen = thinkLen;
+          liveCard._lastThinkTail = thinkTail;
         }
-        if (typeof pendingTurn.elapsed_s === 'number') {
-          const durText = pendingTurn.elapsed_s < 10 ? pendingTurn.elapsed_s.toFixed(1) + 's' : Math.round(pendingTurn.elapsed_s) + 's';
-          const liveDurs = liveCard.querySelectorAll('.live-step-dur');
-          liveDurs.forEach(el => { el.textContent = durText; });
-          const liveWorkTitle = liveCard.querySelector('.live-working-title');
-          if (liveWorkTitle) {
-            liveWorkTitle.textContent = `Working (${durText})...`;
+        // Only re-parse Markdown when pendingTurn.text actually changed, and defer Highlight.js/Mermaid until turn completion!
+        if (liveCard._lastTextLen !== textLen || liveCard._lastTextTail !== textTail) {
+          const mdWrapper = liveCard.querySelector('.turn-markdown-wrapper');
+          if (mdWrapper) {
+            mdWrapper.innerHTML = pendingTurn.text
+              ? `<div class="pl-2 pt-1 text-slate-200 leading-relaxed text-[13px] markdown-body">${renderMarkdownText(pendingTurn.text)}</div>`
+              : '';
           }
-        }
-        const mdWrapper = liveCard.querySelector('.turn-markdown-wrapper');
-        if (mdWrapper) {
-          mdWrapper.innerHTML = pendingTurn.text
-            ? `<div class="pl-2 pt-1 text-slate-200 leading-relaxed text-[13px] markdown-body">${renderMarkdownText(pendingTurn.text)}</div>`
-            : '';
-          hydrateRichContent(mdWrapper);
+          liveCard._lastTextLen = textLen;
+          liveCard._lastTextTail = textTail;
         }
         liveCard._lastContentSig = currentContentSig;
         if (shouldStick) {
-          scrollMessagesToBottom(container);
+          container.scrollTop = container.scrollHeight;
         }
         return;
       }
@@ -6946,21 +8476,26 @@
       bindAgentCardEvents(liveCard);
       liveCard._lastStructSig = structSig;
       liveCard._lastContentSig = currentContentSig;
+      liveCard._lastTextLen = textLen;
+      liveCard._lastTextTail = textTail;
+      liveCard._lastThinkLen = thinkLen;
+      liveCard._lastThinkTail = thinkTail;
 
       updateRunningSubagentsBar();
 
       if (window.lucide && typeof lucide.createIcons === 'function') {
         lucide.createIcons({ root: liveCard });
       }
-      hydrateRichContent(liveCard);
+      // Do NOT run heavy Highlight.js / Mermaid / iframe hydration mid-stream — it runs once cleanly when the turn finishes!
 
       if (shouldStick) {
-        scrollMessagesToBottom(container);
+        container.scrollTop = container.scrollHeight;
+        _chatScrollProgrammatic = false;
       } else {
         restoreMessagesScrollTop(container, prevScrollTop);
       }
 
-      if (typeof renderRightInspector === 'function') {
+      if (state.rightInspectorOpen && typeof renderRightInspector === 'function') {
         renderRightInspector();
       }
     }
@@ -6978,7 +8513,7 @@
         return;
       }
 
-      if (!confirm('Undo this agent turn? This will revert file changes created by the agent from this message onward and rewind the chat history.')) {
+      if (!(await ceramicConfirm('Undo this agent turn? This will revert file changes created by the agent from this message onward and rewind the chat history.', { title: 'Undo Agent Turn', confirmText: 'Undo Turn', danger: true }))) {
         return;
       }
 
@@ -7360,30 +8895,30 @@
         const dirName = d.path.slice(0, d.path.length - fileBasename.length);
 
         let currentHunkIdx = -1;
-        const diffLines = String(d.diff || '').split('\n').map(line => {
+        const diffLines = String(d.diff || '').split('\n').filter(line => !line.startsWith('--- ') && !line.startsWith('+++ ')).map(line => {
           if (line.startsWith('+') && !line.startsWith('+++')) {
-            return `<div class="bg-emerald-950/60 text-emerald-300 px-2 py-0.5 leading-snug font-mono">${escapeHtml(line)}</div>`;
+            return `<div class="diff-line-add px-2.5 py-0.5 leading-snug font-mono whitespace-pre">${escapeHtml(line)}</div>`;
           } else if (line.startsWith('-') && !line.startsWith('---')) {
-            return `<div class="bg-red-950/60 text-red-300 px-2 py-0.5 leading-snug font-mono">${escapeHtml(line)}</div>`;
+            return `<div class="diff-line-del px-2.5 py-0.5 leading-snug font-mono whitespace-pre">${escapeHtml(line)}</div>`;
           } else if (line.startsWith('@@')) {
             currentHunkIdx++;
             const hunkIdx = currentHunkIdx;
             return `
-              <div class="flex items-center justify-between text-sky-400 bg-sky-950/40 px-2 py-0.5 border-y border-sky-500/20 font-mono text-[10px]">
+              <div class="diff-hunk-bar flex items-center justify-between font-mono text-[10px]">
                 <span class="truncate">${escapeHtml(line)}</span>
-                <button type="button" onclick="event.stopPropagation(); revertDiffHunk(${d.turnIdx}, '${safePath}', ${hunkIdx})" class="px-1.5 py-0.5 rounded bg-zinc-900/90 hover:bg-red-950/80 text-zinc-300 hover:text-red-200 border border-white/10 hover:border-red-500/40 text-[9px] font-mono transition flex items-center space-x-1 flex-shrink-0 ml-1">
+                <button type="button" onclick="event.stopPropagation(); revertDiffHunk(${d.turnIdx}, '${safePath}', ${hunkIdx})" class="px-2 py-0.5 text-[10px] font-medium transition flex items-center space-x-1 flex-shrink-0 ml-2">
                   <i data-lucide="rotate-ccw" class="w-2.5 h-2.5"></i>
                   <span>Revert</span>
                 </button>
               </div>
             `;
           }
-          return `<div class="text-zinc-400 px-2 py-0.5 leading-snug font-mono">${escapeHtml(line)}</div>`;
+          return `<div class="px-2.5 py-0.5 leading-snug font-mono whitespace-pre" style="color:var(--fg-muted);">${escapeHtml(line)}</div>`;
         }).join('');
 
         return `
-          <details id="${cardId}" data-details-key="${diffKey}" ${isOpen ? 'open' : ''} class="group/diffcard bg-[#09090b] border border-unjessBorder rounded-xl overflow-hidden text-[11px] font-mono transition">
-            <summary class="px-3 py-2 cursor-pointer hover:bg-unjessCardHover flex items-center justify-between text-slate-200 select-none bg-zinc-950/80 border-b border-white/5">
+          <details id="${cardId}" data-details-key="${diffKey}" ${isOpen ? 'open' : ''} class="group/diffcard rounded-2xl overflow-hidden text-[11px] transition">
+            <summary class="px-3 py-2 cursor-pointer flex items-center justify-between select-none">
               <div class="flex items-center space-x-2 min-w-0">
                 <i data-lucide="file-code" class="w-3.5 h-3.5 text-unjessEmerald flex-shrink-0"></i>
                 <div class="truncate text-left" title="${escapeHtml(d.path)}">
@@ -7397,9 +8932,7 @@
                 <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-zinc-500 transition-transform group-open/diffcard:rotate-180"></i>
               </div>
             </summary>
-            <div data-scroll-key="inspector_scroll_${d.turnIdx}_${d.path}" data-autoscroll-bottom="false" class="py-1 overflow-y-auto overflow-x-auto max-h-72 whitespace-pre text-[10.5px] bg-black/60 divide-y divide-white/[0.02]">
-              ${diffLines}
-            </div>
+            <div data-scroll-key="inspector_scroll_${d.turnIdx}_${d.path}" data-autoscroll-bottom="false" class="diff-body-well overflow-y-auto overflow-x-auto max-h-72 text-[11px]">${diffLines}</div>
           </details>
         `;
       }).join('');
@@ -7876,7 +9409,7 @@
     async function deleteCurrentScheduleFromModal() {
       const id = document.getElementById('schedule-input-id').value.trim();
       if (!id) return;
-      if (!confirm('Are you sure you want to delete this scheduled task?')) return;
+      if (!(await ceramicConfirm('Are you sure you want to delete this scheduled task?', { title: 'Delete Schedule', confirmText: 'Delete', danger: true }))) return;
 
       try {
         const resp = await fetch(`${API_BASE}/api/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -10205,7 +11738,7 @@ function openNewChatModal(initialMode = 'quick') {
       const conv = (state.conversations || []).find(c => c && c.id === convId);
       if (!conv) return;
       const currentTitle = conv.title || 'New Session';
-      const newTitle = prompt('Rename conversation:', currentTitle);
+      const newTitle = await ceramicPrompt('Rename conversation:', currentTitle, { title: 'Rename Conversation', confirmText: 'Save Title' });
       if (!newTitle || !newTitle.trim() || newTitle.trim() === currentTitle) return;
 
       const trimmed = newTitle.trim();
@@ -10230,6 +11763,13 @@ function openNewChatModal(initialMode = 'quick') {
         e.stopPropagation();
         e.preventDefault();
       }
+      const targetConv = (state.conversations || []).find(c => c.id === convId);
+      const convTitle = (targetConv && targetConv.title) ? targetConv.title : 'this conversation';
+      const confirmed = await ceramicConfirm(
+        `Delete "${convTitle}"? This permanently removes the conversation history.`,
+        { title: 'Delete Conversation', confirmText: 'Delete', danger: true }
+      );
+      if (!confirmed) return;
       try {
         const resp = await fetch(`${API_BASE}/api/harness/conversations/${convId}`, { method: 'DELETE' });
         if (resp.ok) {
@@ -10560,11 +12100,11 @@ function openNewChatModal(initialMode = 'quick') {
       }
       const starred = getStarredModelsOrdered(state.models);
       if (starred.length > 0) {
-        html += `<optgroup label="★ Starred (${starred.length})">`;
+        html += `<optgroup label="Starred (${starred.length})">`;
         starred.forEach(m => {
           const isSel = (!emittedSelected && m.id === selectedModelId) ? 'selected' : '';
           if (isSel) emittedSelected = true;
-          html += `<option value="${escapeHtml(m.id)}" ${isSel}>★ ${escapeHtml(m.id)} [${escapeHtml(m.provider || 'Model')}]</option>`;
+          html += `<option value="${escapeHtml(m.id)}" ${isSel}>${escapeHtml(m.id)} [${escapeHtml(m.provider || 'Model')}]</option>`;
         });
         html += `</optgroup>`;
       }
@@ -11354,9 +12894,7 @@ function openNewChatModal(initialMode = 'quick') {
 
         <div id="plan-card-scroll-body" class="flex-1 min-h-0 ${bodyMaxH} overflow-y-auto space-y-3 my-2.5 pr-1.5">
           ${planData.summary ? `
-            <div class="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap bg-black/40 border border-white/5 p-3 rounded-xl select-text">
-              ${escapeHtml(planData.summary)}
-            </div>
+            <div class="text-xs leading-relaxed select-text pb-2" style="color:var(--fg-secondary);border-bottom:1px solid var(--divider);">${escapeHtml(String(planData.summary).trim())}</div>
           ` : ''}
 
           ${stepsHtml}
@@ -11825,10 +13363,12 @@ function openNewChatModal(initialMode = 'quick') {
       _chatStickToBottom = true;
       renderMessages(true);
 
-      // Poll /api/harness/live every 450ms so tool calls, diffs, and streamed text render in real time!
+      // Poll /api/harness/live every 650ms with an in-flight guard so slow turns never pile up overlapping requests
       if (activeLivePollTimer) clearInterval(activeLivePollTimer);
+      let _livePollInFlight = false;
       activeLivePollTimer = setInterval(async () => {
-        if (!isAgentRunning || myRunId !== activeTurnRunId) return;
+        if (!isAgentRunning || myRunId !== activeTurnRunId || _livePollInFlight) return;
+        _livePollInFlight = true;
         try {
           const liveResp = await fetch(`${API_BASE}/api/harness/live`);
           if (liveResp.ok) {
@@ -11892,12 +13432,17 @@ function openNewChatModal(initialMode = 'quick') {
                 if (typeof live.text === 'string') {
                   pendingTurn.text = live.text;
                 }
-                updateLiveTurnDOM(pendingTurn);
+                if (!document.hidden) {
+                  updateLiveTurnDOM(pendingTurn);
+                }
               }
             }
           }
-        } catch (e) {}
-      }, 450);
+        } catch (e) {
+        } finally {
+          _livePollInFlight = false;
+        }
+      }, 650);
 
       const enabledToolsMap = {};
       Object.values(state.tools).forEach(t => { enabledToolsMap[t.id] = t.enabled; });
@@ -12691,11 +14236,10 @@ function openNewChatModal(initialMode = 'quick') {
       el.type = el.type === 'password' ? 'text' : 'password';
       const btn = el.parentElement?.querySelector('button');
       if (btn) {
-        const icon = btn.querySelector('i');
-        if (icon) {
-          icon.setAttribute('data-lucide', el.type === 'password' ? 'eye' : 'eye-off');
-          lucide.createIcons();
-        }
+        const iconName = el.type === 'password' ? 'eye' : 'eye-off';
+        btn.innerHTML = `<i data-lucide="${iconName}" class="w-3.5 h-3.5"></i>`;
+        if (window.renderCeramicIcons) window.renderCeramicIcons(btn);
+        else if (window.lucide) lucide.createIcons();
       }
     }
 
@@ -12786,38 +14330,9 @@ function openNewChatModal(initialMode = 'quick') {
       }).catch(() => {});
     }
 
-    function applyAccentColor(hex) {
-      if (!hex) return;
-      const cleanHex = hex.trim();
-      if (!/^#[0-9a-fA-F]{3,8}$/.test(cleanHex)) return;
-      document.documentElement.style.setProperty('--unjess-accent', cleanHex);
-      try { localStorage.setItem('unjess_accent_color', cleanHex); } catch(e) {}
-
-      const badge = document.getElementById('settings-accent-preview-badge');
-      const hexLabel = document.getElementById('settings-accent-hex-label');
-      const colorPicker = document.getElementById('settings-accent-color-picker');
-      const colorInput = document.getElementById('settings-accent-color');
-      if (hexLabel) hexLabel.textContent = cleanHex;
-      if (badge) {
-        badge.style.borderColor = cleanHex;
-        badge.style.color = cleanHex;
-        const dot = badge.querySelector('span');
-        if (dot) dot.style.backgroundColor = cleanHex;
-      }
-      if (colorPicker && cleanHex.length === 7) colorPicker.value = cleanHex;
-      if (colorInput && colorInput.value !== cleanHex) colorInput.value = cleanHex;
-
-      // Update preset swatch buttons highlight
-      document.querySelectorAll('.accent-swatch-btn').forEach(btn => {
-        const c = btn.getAttribute('data-color');
-        if (c && c.toLowerCase() === cleanHex.toLowerCase()) {
-          btn.classList.add('border-white', 'bg-zinc-800');
-          btn.classList.remove('border-white/10');
-        } else {
-          btn.classList.remove('border-white', 'bg-zinc-800');
-          btn.classList.add('border-white/10');
-        }
-      });
+    function applyAccentColor(_hex) {
+      // Pack 04 Sculpted Matte Ceramic uses monochrome ceramic ink tokens (--fg / --primary-bg).
+      document.documentElement.style.removeProperty('--unjess-accent');
     }
 
     function setAccentPreset(hex) {
@@ -13208,10 +14723,20 @@ function openNewChatModal(initialMode = 'quick') {
       if (!Array.isArray(changelog) || changelog.length === 0) {
         changelog = [
           {
+            version: "3.2.0",
+            date: "2026-12-09",
+            title: "Unjess v3.2.0 - Matte Ceramic UI Redesign (Dark & Light) & Live-Streaming Performance Fix",
+            tag: "LATEST",
+            changes: [
+              "Complete Matte Ceramic Desktop UI redesign with Volcanic Basalt (Dark) and Kiln Porcelain (Light) themes in Settings > Display, custom ceramic dialogs replacing native browser popups, and 100% feature parity",
+              "Fixed severe UI lag during long AI runs: fixed updateLiveTurnDOM fast path, stopped running Highlight.js/Mermaid mid-stream, added live poll in-flight guard & hidden-tab skip, and slimmed /api/harness/live payloads"
+            ]
+          },
+          {
             version: "3.1.10",
             date: "2026-12-09",
             title: "Unjess v3.1.10 - Distinct Question Notification Sound",
-            tag: "LATEST",
+            tag: "UPDATE",
             changes: [
               "Added a distinct 3-note rising chime when Unjess asks you a question (separate from the completion chime), plus Test Done and Test Question buttons in Settings"
             ]
@@ -13697,7 +15222,7 @@ function openNewChatModal(initialMode = 'quick') {
         if (resp && resp.ok) {
           const data = await resp.json();
           state.updates = data;
-          const currentVer = data.current_version || '3.1.10';
+          const currentVer = data.current_version || '3.2.0';
           const latestVer = data.latest_version || currentVer;
           const isAvailable = Boolean(data.update_available);
           state.updateAvailable = isAvailable;
@@ -14117,7 +15642,7 @@ function openNewChatModal(initialMode = 'quick') {
 
     async function deleteSkillByName(name) {
       if (!name) return;
-      if (!confirm(`Are you sure you want to delete skill "${name}"?`)) return;
+      if (!(await ceramicConfirm(`Are you sure you want to delete skill "${name}"?`, { title: 'Delete Skill', confirmText: 'Delete', danger: true }))) return;
 
       try {
         const resp = await fetch(`${API_BASE}/api/harness/skills?name=${encodeURIComponent(name)}`, {
@@ -14542,7 +16067,7 @@ function openNewChatModal(initialMode = 'quick') {
 
     async function deleteMcpServer(name) {
       if (!name) return;
-      if (!confirm(`Are you sure you want to delete MCP server "${name}"?`)) return;
+      if (!(await ceramicConfirm(`Are you sure you want to delete MCP server "${name}"?`, { title: 'Delete MCP Server', confirmText: 'Delete', danger: true }))) return;
 
       try {
         const resp = await fetch(`${API_BASE}/api/harness/mcp/${encodeURIComponent(name)}`, {
@@ -14988,7 +16513,7 @@ function openNewChatModal(initialMode = 'quick') {
       });
       document.getElementById('btn-editor-delete')?.addEventListener('click', async () => {
         if (!currentEditorPath) return;
-        if (!confirm(`Delete ${currentEditorPath} from disk?`)) return;
+        if (!(await ceramicConfirm(`Delete ${currentEditorPath} from disk?`, { title: 'Delete File', confirmText: 'Delete File', danger: true }))) return;
         try {
           const resp = await fetch(`${API_BASE}/api/harness/file`, {
             method: 'DELETE',
@@ -15004,7 +16529,7 @@ function openNewChatModal(initialMode = 'quick') {
         } catch (e) {}
       });
       document.getElementById('btn-files-tab-add')?.addEventListener('click', async () => {
-        const fname = prompt('Enter relative path for new file (e.g. src/new_module.py):');
+        const fname = await ceramicPrompt('Enter relative path for new file (e.g. src/new_module.py):', '', { title: 'Create New File', confirmText: 'Create File' });
         if (fname && fname.trim()) {
           const clean = fname.trim();
           currentEditorPath = clean;
@@ -15281,6 +16806,268 @@ function openNewChatModal(initialMode = 'quick') {
       // Auto-reconnect probe every 5 seconds to ping /api/health and recover from daemon restarts
       setInterval(checkBackendHealth, 5000);
     });
+  </script>
+
+  <!-- Pack 04 · Sculpted Matte Ceramic Icon Engine (Exact Pack Icons + Custom Matching UnjessGo Icons) -->
+  <script>
+    (function () {
+      const CERAMIC_PATHS = {
+        // Exact 14 icons from Pack 04 (ui/matte-ceramic/app.js)
+        'home': '<path d="M4 10.5L12 4l8 6.5V19a1.75 1.75 0 0 1-1.75 1.75H5.75A1.75 1.75 0 0 1 4 19v-8.5z"/>',
+        'folder': '<path d="M3.75 7A1.75 1.75 0 0 1 5.5 5.25h4.2l1.8 2h7A1.75 1.75 0 0 1 20.25 9v8.25A1.75 1.75 0 0 1 18.5 19h-13a1.75 1.75 0 0 1-1.75-1.75V7z"/>',
+        'play': '<circle cx="12" cy="12" r="8.25"/><polygon points="10.25 8.75 15.75 12 10.25 15.25" fill="currentColor" stroke="none"/>',
+        'star': '<path d="M12 3.75l2.35 4.76 5.25.77-3.8 3.7.9 5.23L12 15.74l-4.7 2.47.9-5.23-3.8-3.7 5.25-.77L12 3.75z"/>',
+        'search': '<circle cx="11" cy="11" r="6.5"/><path d="M19.25 19.25l-3.4-3.4"/>',
+        'plus': '<path d="M12 5v14M5 12h14"/>',
+        'trash-2': '<path d="M5 7h14l-.85 11.25A1.75 1.75 0 0 1 16.4 20H7.6a1.75 1.75 0 0 1-1.75-1.75L5 7zM4 7h16M9.5 7V5.25A1.25 1.25 0 0 1 10.75 4h2.5A1.25 1.25 0 0 1 14.5 5.25V7"/>',
+        'share-2': '<path d="M12 14.5V4.5M8.25 8.25L12 4.5l3.75 3.75M5.25 12.5v5A1.75 1.75 0 0 0 7 19.25h10a1.75 1.75 0 0 0 1.75-1.75v-5"/>',
+        'copy': '<rect x="9.25" y="9.25" width="10" height="10" rx="2.25"/><path d="M6.25 14.75H5.5A1.75 1.75 0 0 1 3.75 13V5.5A1.75 1.75 0 0 1 5.5 3.75H13A1.75 1.75 0 0 1 14.75 5.5v.75"/>',
+        'sliders': '<path d="M4.5 7.5h15M4.5 16.5h15"/><circle cx="15.5" cy="7.5" r="2.25"/><circle cx="8.5" cy="16.5" r="2.25"/>',
+        'layers': '<path d="M12 4l8 4.25L12 12.5 4 8.25 12 4zM4.25 12.5L12 16.75l7.75-4.25M4.25 16.25L12 20.5l7.75-4.25"/>',
+        'inbox': '<path d="M4 13.5l2-7.5h12l2 7.5v4.75A1.75 1.75 0 0 1 18.25 20H5.75A1.75 1.75 0 0 1 4 18.25V13.5zM4 13.5h4.5l1.5 2h4l1.5-2H20"/>',
+        'chevron-down': '<path d="M6 9.5l6 6 6-6"/>',
+        'check': '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+
+        // Custom Matte Ceramic Icons crafted in identical stroke-1.7 soft-cornered geometry
+        'chevron-right': '<path d="M9.5 6l6 6-6 6"/>',
+        'chevron-up': '<path d="M6 14.5l6-6 6 6"/>',
+        'chevrons-up': '<path d="M7 16l5-5 5 5M7 11l5-5 5 5"/>',
+        'arrow-left': '<path d="M19 12H5.5M10.5 7l-5 5 5 5"/>',
+        'arrow-right': '<path d="M5 12h13.5M13.5 7l5 5-5 5"/>',
+        'arrow-up': '<path d="M12 19V5.5M7 10.5l5-5 5 5"/>',
+        'arrow-up-right': '<path d="M7 17L17 7M9 7h8v8"/>',
+        'x': '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+        'panel-left': '<rect x="3.75" y="4.5" width="16.5" height="15" rx="2.5"/><path d="M9.25 4.5v15"/>',
+        'panel-right': '<rect x="3.75" y="4.5" width="16.5" height="15" rx="2.5"/><path d="M14.75 4.5v15"/>',
+        'terminal': '<rect x="3.75" y="4.75" width="16.5" height="14.5" rx="2.5"/><path d="M7.5 10l2.75 2.25L7.5 14.5M12.5 14.5h4"/>',
+        'terminal-square': '<rect x="3.75" y="4.75" width="16.5" height="14.5" rx="2.5"/><path d="M7.5 10l2.75 2.25L7.5 14.5M12.5 14.5h4"/>',
+        'brain': '<path d="M9.5 4.5A3.25 3.25 0 0 0 6.25 7.75v.5A2.75 2.75 0 0 0 4.5 11a2.75 2.75 0 0 0 1.75 2.55v1.2A3.25 3.25 0 0 0 9.5 18h2.5V4.5H9.5z"/><path d="M14.5 4.5A3.25 3.25 0 0 1 17.75 7.75v.5A2.75 2.75 0 0 1 19.5 11a2.75 2.75 0 0 1-1.75 2.55v1.2A3.25 3.25 0 0 1 14.5 18H12V4.5h2.5z"/>',
+        'bot': '<rect x="4.5" y="7.5" width="15" height="11.5" rx="3"/><path d="M12 4v3.5M9.25 13h.01M14.75 13h.01M9.5 16h5"/>',
+        'sparkles': '<path d="M12 3.75l1.6 4.65 4.65 1.6-4.65 1.6L12 16.25l-1.6-4.65-4.65-1.6 4.65-1.6L12 3.75z"/><path d="M18.25 16l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z"/>',
+        'swords': '<path d="M5 19l11-11M13 5h6v6M4.5 14.5l5 5M19 19L8 8M11 5H5v6"/>',
+        'shield': '<path d="M12 3.75l7.25 3v5.5c0 4.5-3.1 7.25-7.25 8.5-4.15-1.25-7.25-4-7.25-8.5v-5.5L12 3.75z"/>',
+        'shield-check': '<path d="M12 3.75l7.25 3v5.5c0 4.5-3.1 7.25-7.25 8.5-4.15-1.25-7.25-4-7.25-8.5v-5.5L12 3.75z"/><path d="M9 12.25l2 2 4.25-4.25"/>',
+        'globe': '<circle cx="12" cy="12" r="8.25"/><path d="M3.75 12h16.5M12 3.75c2.4 2.4 2.4 14.1 0 16.5M12 3.75c-2.4 2.4-2.4 14.1 0 16.5"/>',
+        'clock': '<circle cx="12" cy="12" r="8.25"/><path d="M12 7.5V12l3.25 1.85"/>',
+        'cpu': '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9.5 3.75v2.75M14.5 3.75v2.75M9.5 17.5v2.75M14.5 17.5v2.75M3.75 9.5h2.75M3.75 14.5h2.75M17.5 9.5h2.75M17.5 14.5h2.75"/>',
+        'key': '<circle cx="8.25" cy="12" r="3.5"/><path d="M11.75 12h8.5M17.25 12v2.75M20 12v2"/>',
+        'palette': '<path d="M12 3.75a8.25 8.25 0 1 0 0 16.5h1.25a2.25 2.25 0 0 0 0-4.5h-.75a1.75 1.75 0 0 1 0-3.5h2.25a4.5 4.5 0 0 0 4.5-4.5c0-2.25-3.25-4-7.25-4z"/><circle cx="8.5" cy="10" r="1"/><circle cx="12" cy="7.75" r="1"/><circle cx="15.5" cy="10" r="1"/>',
+        'send': '<path d="M20 4L10.5 13.5M20 4l-6 16-3.5-6.5L4 10 20 4z"/>',
+        'square': '<rect x="5.5" y="5.5" width="13" height="13" rx="2.5"/>',
+        'refresh-cw': '<path d="M19.25 12a7.25 7.25 0 1 1-2-5M19.25 4.75v3.75h-3.75"/>',
+        'rotate-ccw': '<path d="M4.75 12a7.25 7.25 0 1 0 2-5M4.75 4.75v3.75h3.75"/>',
+        'rotate-cw': '<path d="M19.25 12a7.25 7.25 0 1 1-2-5M19.25 4.75v3.75h-3.75"/>',
+        'save': '<path d="M5.5 4.25h10.75l3.5 3.5v10.75a1.75 1.75 0 0 1-1.75 1.75H5.5a1.75 1.75 0 0 1-1.75-1.75V6A1.75 1.75 0 0 1 5.5 4.25z"/><path d="M8 4.25v4.5h7v-4.5M8 20.25v-6h8v6"/>',
+        'settings': '<circle cx="12" cy="12" r="3"/><path d="M12 3.75v2M12 18.25v2M4.75 12h2M17.25 12h2M6.8 6.8l1.4 1.4M15.8 15.8l1.4 1.4M17.2 6.8l-1.4 1.4M8.2 15.8l-1.4 1.4"/>',
+        'settings-2': '<path d="M4.5 7.5h15M4.5 16.5h15"/><circle cx="15.5" cy="7.5" r="2.25"/><circle cx="8.5" cy="16.5" r="2.25"/>',
+        'users': '<circle cx="9.25" cy="8.5" r="3"/><path d="M3.75 19.25a5.5 5.5 0 0 1 11 0"/><circle cx="16.25" cy="9.25" r="2.25"/><path d="M16.5 14.25a4.25 4.25 0 0 1 3.75 4.25"/>',
+        'zap': '<path d="M13 3.75L5.5 13h6l-.5 7.25L18.5 11h-6l.5-7.25z"/>',
+        'alert-triangle': '<path d="M12 4.25l8.25 14.5H3.75L12 4.25zM12 10v3.75M12 16.75h.01"/>',
+        'alert-circle': '<circle cx="12" cy="12" r="8.25"/><path d="M12 8.25V12.5M12 15.75h.01"/>',
+        'check-circle-2': '<circle cx="12" cy="12" r="8.25"/><path d="M8.75 12.25l2.25 2.25 4.5-4.5"/>',
+        'message-square': '<path d="M5.5 5h13A1.75 1.75 0 0 1 20.25 6.75v9A1.75 1.75 0 0 1 18.5 17.5H9.5l-4.75 3v-3H5.5A1.75 1.75 0 0 1 3.75 15.75v-9A1.75 1.75 0 0 1 5.5 5z"/>',
+        'message-circle': '<path d="M12 4a8 8 0 0 1 6.9 12.05L20 20l-4-1.1A8 8 0 1 1 12 4z"/>',
+        'message-square-plus': '<path d="M5.5 5h13A1.75 1.75 0 0 1 20.25 6.75v9A1.75 1.75 0 0 1 18.5 17.5H9.5l-4.75 3v-3H5.5A1.75 1.75 0 0 1 3.75 15.75v-9A1.75 1.75 0 0 1 5.5 5zM12 8.5v5.5M9.25 11.25h5.5"/>',
+        'message-square-code': '<path d="M5.5 5h13A1.75 1.75 0 0 1 20.25 6.75v9A1.75 1.75 0 0 1 18.5 17.5H9.5l-4.75 3v-3H5.5A1.75 1.75 0 0 1 3.75 15.75v-9A1.75 1.75 0 0 1 5.5 5zM10 9.5l-2 1.75L10 13M14 9.5l2 1.75L14 13"/>',
+        'file-text': '<path d="M6.5 4h7.5l4 4v11.5A1.75 1.75 0 0 1 16.25 21H6.5a1.75 1.75 0 0 1-1.75-1.75V5.75A1.75 1.75 0 0 1 6.5 4z"/><path d="M14 4v4h4M8.5 12h7M8.5 15.5h5"/>',
+        'file-code': '<path d="M6.5 4h7.5l4 4v11.5A1.75 1.75 0 0 1 16.25 21H6.5a1.75 1.75 0 0 1-1.75-1.75V5.75A1.75 1.75 0 0 1 6.5 4z"/><path d="M10 12.5l-2 2 2 2M14 12.5l2 2-2 2"/>',
+        'file-diff': '<path d="M6.5 4h7.5l4 4v11.5A1.75 1.75 0 0 1 16.25 21H6.5a1.75 1.75 0 0 1-1.75-1.75V5.75A1.75 1.75 0 0 1 6.5 4z"/><path d="M12 10.5v4M10 12.5h4M10 17h4"/>',
+        'file-plus': '<path d="M6.5 4h7.5l4 4v11.5A1.75 1.75 0 0 1 16.25 21H6.5a1.75 1.75 0 0 1-1.75-1.75V5.75A1.75 1.75 0 0 1 6.5 4z"/><path d="M12 11v5M9.5 13.5h5"/>',
+        'folder-open': '<path d="M3.75 7A1.75 1.75 0 0 1 5.5 5.25h4.2l1.8 2h6.5a1.5 1.5 0 0 1 1.5 1.5v1.5H5.75l-2 7.5V7z"/><path d="M5.75 10.25h14.5l-1.75 7.5a1.5 1.5 0 0 1-1.45 1.25H5.5a1.5 1.5 0 0 1-1.45-1.85l1.7-6.9z"/>',
+        'folder-plus': '<path d="M3.75 7A1.75 1.75 0 0 1 5.5 5.25h4.2l1.8 2h7A1.75 1.75 0 0 1 20.25 9v8.25A1.75 1.75 0 0 1 18.5 19h-13a1.75 1.75 0 0 1-1.75-1.75V7z"/><path d="M12 10.5v5M9.5 13h5"/>',
+        'folder-tree': '<path d="M5 4v14h4M5 10h4"/><rect x="11" y="7" width="8.5" height="5.5" rx="1.5"/><rect x="11" y="15" width="8.5" height="5" rx="1.5"/>',
+        'folder-git-2': '<path d="M3.75 7A1.75 1.75 0 0 1 5.5 5.25h4.2l1.8 2h7A1.75 1.75 0 0 1 20.25 9v8.25A1.75 1.75 0 0 1 18.5 19h-13a1.75 1.75 0 0 1-1.75-1.75V7z"/><circle cx="12" cy="13" r="2"/>',
+        'folder-input': '<path d="M3.75 7A1.75 1.75 0 0 1 5.5 5.25h4.2l1.8 2h7A1.75 1.75 0 0 1 20.25 9v8.25A1.75 1.75 0 0 1 18.5 19h-13a1.75 1.75 0 0 1-1.75-1.75V7z"/><path d="M9.5 13h5M12.5 10.75L14.75 13l-2.25 2.25"/>',
+        'folder-search': '<path d="M3.75 7A1.75 1.75 0 0 1 5.5 5.25h4.2l1.8 2h7A1.75 1.75 0 0 1 20.25 9v8.25A1.75 1.75 0 0 1 18.5 19h-13a1.75 1.75 0 0 1-1.75-1.75V7z"/><circle cx="12" cy="13" r="2.25"/>',
+        'git-branch': '<circle cx="7" cy="6.5" r="2.25"/><circle cx="17" cy="8.5" r="2.25"/><circle cx="7" cy="17.5" r="2.25"/><path d="M7 8.75v6.5M17 10.75c0 3.25-3 4.5-10 4.5"/>',
+        'git-fork': '<circle cx="7" cy="6.5" r="2.25"/><circle cx="17" cy="6.5" r="2.25"/><circle cx="12" cy="17.5" r="2.25"/><path d="M7 8.75v1.75a2.5 2.5 0 0 0 2.5 2.5h5a2.5 2.5 0 0 0 2.5-2.5V8.75M12 13v2.25"/>',
+        'git-commit': '<circle cx="12" cy="12" r="3"/><path d="M4 12h5M15 12h5"/>',
+        'server': '<rect x="4" y="4.5" width="16" height="6" rx="2"/><rect x="4" y="13.5" width="16" height="6" rx="2"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/>',
+        'network': '<rect x="9.5" y="4" width="5" height="4.5" rx="1.25"/><rect x="4" y="15.5" width="5" height="4.5" rx="1.25"/><rect x="15" y="15.5" width="5" height="4.5" rx="1.25"/><path d="M12 8.5v3.5M6.5 15.5V12h11v3.5"/>',
+        'smartphone': '<rect x="6.75" y="3.75" width="10.5" height="16.5" rx="2.5"/><path d="M11 17.25h2"/>',
+        'split': '<path d="M12 20v-7.5l-5.5-5.5M12 12.5l5.5-5.5M6.5 11V7h4M17.5 11V7h-4"/>',
+        'paperclip': '<path d="M19.5 10.5l-7.5 7.5a4.25 4.25 0 0 1-6-6l8-8a2.75 2.75 0 0 1 3.9 3.9l-7.75 7.75a1.25 1.25 0 0 1-1.75-1.75l6.75-6.75"/>',
+        'external-link': '<path d="M14.5 4.5h5v5M19.5 4.5L11 13M18.5 13.5v4.75A1.75 1.75 0 0 1 16.75 20H5.75A1.75 1.75 0 0 1 4 18.25V7.25A1.75 1.75 0 0 1 5.75 5.5H10.5"/>',
+        'download': '<path d="M12 4.5v10.5M8 11.5l4 4 4-4M4.75 18.5h14.5"/>',
+        'download-cloud': '<path d="M8 17H6.5a3.75 3.75 0 0 1-.5-7.45A5.25 5.25 0 0 1 16.25 8.5a3.5 3.5 0 0 1 1.25 6.75M12 12v7.5M9.25 16.75L12 19.5l2.75-2.75"/>',
+        'maximize-2': '<path d="M14.5 4.5h5v5M19.5 4.5L13.5 10.5M9.5 19.5h-5v-5M4.5 19.5l6-6"/>',
+        'minimize-2': '<path d="M19.5 9.5h-5v-5M14.5 9.5l5-5M4.5 14.5h5v5M9.5 14.5l-5 5"/>',
+        'loader-2': '<path d="M12 4a8 8 0 1 1-8 8"/>',
+        'edit-2': '<path d="M15.75 5.25l3 3L8.5 18.5 4.5 19.5l1-4L15.75 5.25z"/>',
+        'edit-3': '<path d="M12 19.5h7.5M15.75 5.25l3 3L8.5 18.5 4.5 19.5l1-4L15.75 5.25z"/>',
+        'eye': '<path d="M3.5 12s3.5-5.75 8.5-5.75S20.5 12 20.5 12s-3.5 5.75-8.5 5.75S3.5 12 3.5 12z"/><circle cx="12" cy="12" r="2.25"/>',
+        'eye-off': '<path d="M4 4l16 16M10.5 10.65a2.25 2.25 0 0 0 2.85 2.85M9.5 6.5A8.8 8.8 0 0 1 12 6.25c5 0 8.5 5.75 8.5 5.75a13.4 13.4 0 0 1-2.5 3.1M6.6 8.3A13.6 13.6 0 0 0 3.5 12s3.5 5.75 8.5 5.75c1.2 0 2.3-.25 3.3-.65"/>',
+        'help-circle': '<circle cx="12" cy="12" r="8.25"/><path d="M9.75 9.5a2.25 2.25 0 0 1 4.25 1c0 1.5-2 1.75-2 3M12 16.5h.01"/>',
+        'history': '<path d="M4.75 12a7.25 7.25 0 1 0 2-5M4.75 4.75v3.75h3.75M12 8.25V12l2.75 1.75"/>',
+        'info': '<circle cx="12" cy="12" r="8.25"/><path d="M12 11.25v4.5M12 8.25h.01"/>',
+        'list': '<path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11M4.75 6.5h.01M4.75 12h.01M4.75 17.5h.01"/>',
+        'lock': '<rect x="5.25" y="10.5" width="13.5" height="9.25" rx="2.25"/><path d="M8.25 10.5V7.75a3.75 3.75 0 0 1 7.5 0v2.75"/>',
+        'map': '<path d="M4 6.25l5.25-2 5.5 2 5.25-2v13.5l-5.25 2-5.5-2-5.25 2V6.25zM9.25 4.25v13.5M14.75 6.25v13.5"/>',
+        'menu': '<path d="M4.5 7h15M4.5 12h15M4.5 17h15"/>',
+        'pie-chart': '<path d="M12 4a8 8 0 1 0 8 8h-8V4z"/><path d="M15 4.75A8 8 0 0 1 19.25 9H15V4.75z"/>',
+        'bar-chart-3': '<path d="M4.5 19.5h15M7.5 16v-5M12 16V7M16.5 16v-3"/>',
+        'compass': '<circle cx="12" cy="12" r="8.25"/><polygon points="15 9 13.25 13.25 9 15 10.75 10.75 15 9"/>',
+        'atom': '<circle cx="12" cy="12" r="1.5"/><ellipse cx="12" cy="12" rx="8.5" ry="3.5" transform="rotate(45 12 12)"/><ellipse cx="12" cy="12" rx="8.5" ry="3.5" transform="rotate(-45 12 12)"/>',
+        'at-sign': '<circle cx="12" cy="12" r="3.25"/><path d="M15.25 12v1a2.5 2.5 0 0 0 5 0v-1a8.25 8.25 0 1 0-3.25 6.5"/>',
+        'dollar-sign': '<path d="M12 4v16M15.5 7.5a3 3 0 0 0-3-2h-1.5a2.5 2.5 0 0 0 0 5h2a2.5 2.5 0 0 1 0 5h-2a3 3 0 0 1-3-2"/>',
+        'github': '<path d="M9.5 19c-3.5 1.1-3.5-1.75-5-2.25M14.5 20.25v-3.2a2.8 2.8 0 0 0-.8-2.15c2.6-.3 5.3-1.25 5.3-5.7a4.5 4.5 0 0 0-1.2-3.1 4.1 4.1 0 0 0-.1-3.1s-1-.3-3.2 1.2a11 11 0 0 0-5.8 0C6.5 2.7 5.5 3 5.5 3a4.1 4.1 0 0 0-.1 3.1 4.5 4.5 0 0 0-1.2 3.1c0 4.45 2.7 5.4 5.3 5.7a2.8 2.8 0 0 0-.8 2.15v3.2"/>',
+        'plus-circle': '<circle cx="12" cy="12" r="8.25"/><path d="M12 8.5v7M8.5 12h7"/>',
+        'scan': '<path d="M4.5 8.5V6.25A1.75 1.75 0 0 1 6.25 4.5H8.5M15.5 4.5h2.25A1.75 1.75 0 0 1 19.5 6.25V8.5M19.5 15.5v2.25a1.75 1.75 0 0 1-1.75 1.75H15.5M8.5 19.5H6.25a1.75 1.75 0 0 1-1.75-1.75V15.5"/>',
+        'scissors': '<circle cx="7" cy="7.5" r="2.25"/><circle cx="7" cy="16.5" r="2.25"/><path d="M18.5 6L8.75 15M8.75 9L18.5 18"/>',
+        'code-2': '<path d="M8.5 8L4.5 12l4 4M15.5 8l4 4-4 4M13.25 6.5l-2.5 11"/>',
+        'layout': '<rect x="4" y="4.5" width="16" height="15" rx="2.25"/><path d="M4 9.5h16M9.5 9.5v10"/>'
+      };
+
+      function applyCeramicIcons(root) {
+        const scope = root || document;
+        scope.querySelectorAll('i[data-lucide]').forEach((el) => {
+          const name = el.getAttribute('data-lucide');
+          const inner = CERAMIC_PATHS[name];
+          if (!inner) return;
+          const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          svg.setAttribute('viewBox', '0 0 24 24');
+          svg.setAttribute('aria-hidden', 'true');
+          svg.setAttribute('data-ceramic-icon', name);
+          const cls = (el.getAttribute('class') || '').trim();
+          svg.setAttribute('class', cls ? ('c-ico ' + cls) : 'c-ico w-4 h-4');
+          svg.innerHTML = inner;
+          el.replaceWith(svg);
+        });
+      }
+
+      window.renderCeramicIcons = applyCeramicIcons;
+
+      // Pack 04 · Sculpted Matte Ceramic Dialog Sheets (replaces all native browser confirm/prompt/alert)
+      function openCeramicDialog({ title = 'Confirm', message = '', isPrompt = false, defaultValue = '', confirmText = 'Confirm', cancelText = 'Cancel', danger = false }) {
+        return new Promise((resolve) => {
+          const existing = document.getElementById('unjess-ceramic-dialog-backdrop');
+          if (existing) existing.remove();
+
+          const backdrop = document.createElement('div');
+          backdrop.id = 'unjess-ceramic-dialog-backdrop';
+          backdrop.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,0.52);display:flex;align-items:center;justify-content:center;padding:20px;';
+
+          const sheet = document.createElement('div');
+          sheet.style.cssText = 'width:100%;max-width:420px;background:var(--pad);color:var(--fg);border-radius:22px;padding:22px;box-shadow:var(--raise);font-family:Inter,-apple-system,sans-serif;display:flex;flex-direction:column;gap:14px;';
+
+          const titleEl = document.createElement('div');
+          titleEl.style.cssText = 'font-size:15px;font-weight:600;letter-spacing:-0.015em;color:var(--fg);';
+          titleEl.textContent = title;
+
+          const msgEl = document.createElement('div');
+          msgEl.style.cssText = 'font-size:13px;line-height:1.5;color:var(--fg-secondary);';
+          msgEl.textContent = message;
+
+          sheet.appendChild(titleEl);
+          sheet.appendChild(msgEl);
+
+          let inputEl = null;
+          if (isPrompt) {
+            inputEl = document.createElement('input');
+            inputEl.type = 'text';
+            inputEl.value = defaultValue || '';
+            inputEl.style.cssText = 'width:100%;background:var(--well);color:var(--fg);border:0;border-radius:13px;padding:10px 14px;box-shadow:var(--recess);font-size:13px;outline:none;';
+            sheet.appendChild(inputEl);
+          }
+
+          const actions = document.createElement('div');
+          actions.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;margin-top:4px;';
+
+          const cancelBtn = document.createElement('button');
+          cancelBtn.type = 'button';
+          cancelBtn.textContent = cancelText;
+          cancelBtn.style.cssText = 'border:0;border-radius:11px;padding:8px 15px;background:transparent;color:var(--fg-secondary);font-size:12.5px;font-weight:500;cursor:pointer;';
+          cancelBtn.onmouseenter = () => { cancelBtn.style.background = 'var(--well)'; cancelBtn.style.color = 'var(--fg)'; };
+          cancelBtn.onmouseleave = () => { cancelBtn.style.background = 'transparent'; cancelBtn.style.color = 'var(--fg-secondary)'; };
+
+          const okBtn = document.createElement('button');
+          okBtn.type = 'button';
+          okBtn.textContent = confirmText;
+          okBtn.style.cssText = danger
+            ? 'border:0;border-radius:11px;padding:8px 16px;background:var(--danger-bg);color:var(--danger-fg);box-shadow:var(--raise-sm);font-size:12.5px;font-weight:600;cursor:pointer;'
+            : 'border:0;border-radius:11px;padding:8px 16px;background:var(--primary-bg);color:var(--primary-fg);box-shadow:var(--primary-raise);font-size:12.5px;font-weight:600;cursor:pointer;';
+
+          actions.appendChild(cancelBtn);
+          actions.appendChild(okBtn);
+          sheet.appendChild(actions);
+          backdrop.appendChild(sheet);
+          document.body.appendChild(backdrop);
+
+          const cleanup = (val) => {
+            document.removeEventListener('keydown', onKey);
+            backdrop.remove();
+            resolve(val);
+          };
+
+          const onKey = (e) => {
+            if (e.key === 'Escape') cleanup(isPrompt ? null : false);
+            if (e.key === 'Enter') cleanup(isPrompt ? inputEl.value : true);
+          };
+
+          cancelBtn.onclick = () => cleanup(isPrompt ? null : false);
+          okBtn.onclick = () => cleanup(isPrompt ? inputEl.value : true);
+          backdrop.onclick = (e) => { if (e.target === backdrop) cleanup(isPrompt ? null : false); };
+          document.addEventListener('keydown', onKey);
+
+          if (inputEl) {
+            inputEl.focus();
+            inputEl.select();
+          } else {
+            okBtn.focus();
+          }
+        });
+      }
+
+      window.ceramicConfirm = (message, opts = {}) => openCeramicDialog({ ...opts, message, isPrompt: false });
+      window.ceramicPrompt = (message, defaultValue = '', opts = {}) => openCeramicDialog({ ...opts, message, defaultValue, isPrompt: true });
+      // Route any remaining window.alert() cleanly to ceramic toast so native OS alert popups never appear
+      window.alert = (msg) => {
+        if (typeof showToast === 'function') showToast(String(msg || ''), 'info');
+      };
+
+      // Wrap lucide.createIcons so all dynamic renders automatically get Pack 04 Matte Ceramic SVGs
+      if (window.lucide && typeof window.lucide.createIcons === 'function') {
+        const origCreate = window.lucide.createIcons.bind(window.lucide);
+        window.lucide.createIcons = function (opts) {
+          applyCeramicIcons(document);
+          try { origCreate(opts); } catch (_) {}
+        };
+      }
+
+      // Theme helper: toggle Basalt Dark <-> Porcelain Light
+      window.setUnjessCeramicTheme = function (mode) {
+        const html = document.documentElement;
+        const isLight = mode === 'light';
+        if (isLight) {
+          html.classList.remove('dark');
+          html.classList.add('light');
+        } else {
+          html.classList.remove('light');
+          html.classList.add('dark');
+        }
+        const bDark = document.getElementById('btn-theme-basalt');
+        const bLight = document.getElementById('btn-theme-porcelain');
+        if (bDark && bLight) {
+          bDark.style.background = isLight ? 'transparent' : 'var(--pad)';
+          bDark.style.boxShadow = isLight ? 'none' : 'var(--raise-sm)';
+          bDark.style.color = isLight ? 'var(--fg-secondary)' : 'var(--fg)';
+          bLight.style.background = isLight ? 'var(--pad)' : 'transparent';
+          bLight.style.boxShadow = isLight ? 'var(--raise-sm)' : 'none';
+          bLight.style.color = isLight ? 'var(--fg)' : 'var(--fg-secondary)';
+        }
+        try { localStorage.setItem('unjess_ceramic_theme', mode); } catch (_) {}
+      };
+
+      const savedTheme = (() => { try { return localStorage.getItem('unjess_ceramic_theme'); } catch (_) { return null; } })();
+      window.setUnjessCeramicTheme(savedTheme === 'light' ? 'light' : 'dark');
+
+      document.addEventListener('DOMContentLoaded', () => {
+        applyCeramicIcons(document);
+        // Observe dynamic DOM updates for any newly inserted icons
+        const obs = new MutationObserver(() => applyCeramicIcons(document));
+        obs.observe(document.body, { childList: true, subtree: true });
+      });
+    })();
   </script>
 </body>
 </html>

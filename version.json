@@ -1,33 +1,43 @@
 {
-    "version":  "3.1.10",
+    "version":  "3.2.0",
     "published_at":  "2026-12-09",
     "channel":  "stable",
-    "download_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.1.10/Unjess.exe",
-    "installer_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.1.10/Unjess-Setup.exe",
-    "portable_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.1.10/Unjess-Portable-win64.zip",
-    "webview2_loader_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.1.10/WebView2Loader.dll",
-    "daemon_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.1.10/unjessd.exe",
-    "cli_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.1.10/unjess-cli.exe",
-    "desktop_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.1.10/unjess-linux-desktop-amd64",
+    "download_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.0/Unjess.exe",
+    "installer_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.0/Unjess-Setup.exe",
+    "portable_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.0/Unjess-Portable-win64.zip",
+    "webview2_loader_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.0/WebView2Loader.dll",
+    "daemon_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.0/unjessd.exe",
+    "cli_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.0/unjess-cli.exe",
+    "desktop_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.0/unjess-linux-desktop-amd64",
     "desktop_linux_amd64_sha256":  "f416e6d8cdc45c60a6b5bc396410ee56fb99c4229f209d3eb532ce09fbe4209c",
-    "cli_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.1.10/unjess-linux-amd64",
-    "cli_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.1.10/unjess-linux-arm64",
-    "daemon_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.1.10/unjessd-linux-amd64",
-    "daemon_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.1.10/unjessd-linux-arm64",
-    "sha256":  "1d5724316212f104a329d756565db15ae4841e0bf93f5bf9ffc40b1745523261",
-    "installer_sha256":  "e281a8ef8101771d03caa19b330ba2a3b9f7802bcde796a024e518bb530a20c4",
-    "portable_sha256":  "d359ef0aab3ea962d593553e7d7962f656644431a42c6292b896371875c54270",
-    "daemon_sha256":  "96c9b608ca8706068abe6507a8e3aec8c81b8395535f43890ef1397f4209798e",
-    "cli_sha256":  "f8497a893076713003fd9f03649a6b1a0edcf4b08f6704a9d26c824037206bae",
-    "desktop_sha256":  "1d5724316212f104a329d756565db15ae4841e0bf93f5bf9ffc40b1745523261",
+    "cli_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.0/unjess-linux-amd64",
+    "cli_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.0/unjess-linux-arm64",
+    "daemon_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.0/unjessd-linux-amd64",
+    "daemon_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.0/unjessd-linux-arm64",
+    "sha256":  "426c8c66512ae2c029902515e60db4e4ad1c8667bc1ad980deae8ad111f9d070",
+    "installer_sha256":  "41d4f3c1cb36186583cff8519c724a0c9c2c82b9f67eeb4ed0269af37249327c",
+    "portable_sha256":  "b4403493d30ec882f9adf340fc5c8164526bcc212cdc87117a3b445ca8e694ce",
+    "daemon_sha256":  "12c35ee2d24a782ebd7c2e80ad8895b6b37cecbbe636f87dfd2581fa497428e2",
+    "cli_sha256":  "fea28046ea95e01ffbb6c0d4a5d9a5130d15cf439d5a5aeea032da596ac8f9cb",
+    "desktop_sha256":  "426c8c66512ae2c029902515e60db4e4ad1c8667bc1ad980deae8ad111f9d070",
     "webview2_loader_sha256":  "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5",
-    "notes":  "Unjess v3.1.10 - Distinct Question Notification Sound.",
+    "notes":  "Unjess v3.2.0 - Matte Ceramic UI Redesign (Dark \u0026 Light) \u0026 Live-Streaming Performance Fix.",
     "changelog":  [
+                      {
+                          "version":  "3.2.0",
+                          "date":  "2026-12-09",
+                          "title":  "Unjess v3.2.0 - Matte Ceramic UI Redesign (Dark \u0026 Light) \u0026 Live-Streaming Performance Fix",
+                          "tag":  "LATEST",
+                          "changes":  [
+                                          "Complete Matte Ceramic Desktop UI redesign with Volcanic Basalt (Dark) and Kiln Porcelain (Light) themes in Settings \u003e Display, custom ceramic dialogs replacing native browser popups, and 100% feature parity",
+                                          "Fixed severe UI lag during long AI runs: fixed updateLiveTurnDOM fast path, stopped running Highlight.js/Mermaid mid-stream, added live poll in-flight guard \u0026 hidden-tab skip, and slimmed /api/harness/live payloads"
+                                      ]
+                      },
                       {
                           "version":  "3.1.10",
                           "date":  "2026-12-09",
                           "title":  "Unjess v3.1.10 - Distinct Question Notification Sound",
-                          "tag":  "LATEST",
+                          "tag":  "UPDATE",
                           "changes":  [
                                           "Added a distinct 3-note rising chime when Unjess asks you a question (separate from the completion chime), plus Test Done and Test Question buttons in Settings"
                                       ]
@@ -233,11 +243,11 @@
                                       ]
                       }
                   ],
-    "cli_linux_amd64_sha256":  "04cc9bfd5ee3300bdb4eaf6e56dd01007e8fea71a707128894a56dea1244192f",
-    "cli_linux_arm64_sha256":  "3d7cf8e41f86ddb385cb4e516a9b984efabcf7e060eb3805f60c9518e390e90b",
-    "daemon_linux_amd64_sha256":  "ce5d390d3259f2dfc191e2157d26f14caac9590a536db0b07553feee77bdb958",
-    "daemon_linux_arm64_sha256":  "bc6fc0ef0a2f5e30c24bd291f4d0ab62527c187e2607b76fa3c97429cc890bda",
-    "cli_windows_amd64_sha256":  "f8497a893076713003fd9f03649a6b1a0edcf4b08f6704a9d26c824037206bae",
-    "daemon_windows_amd64_sha256":  "96c9b608ca8706068abe6507a8e3aec8c81b8395535f43890ef1397f4209798e",
-    "setup_windows_amd64_sha256":  "e281a8ef8101771d03caa19b330ba2a3b9f7802bcde796a024e518bb530a20c4"
+    "cli_linux_amd64_sha256":  "fa057cd38221a8ebcb2c5dc02b09c0b5587d5f1c69277ffeb77bd76cad5d0eb3",
+    "cli_linux_arm64_sha256":  "d6a4492c0e1a5add7565a1d3c7fd57d5577887d8a9fe1a9e89ab6f98b7ebd3aa",
+    "daemon_linux_amd64_sha256":  "33e41662f1a2b7f7e2547ea1d4d7d2381ebe7ff53eacd1f8d3ba06a146bef540",
+    "daemon_linux_arm64_sha256":  "aeb3851132210e07f030d704d49bbf36bbe31e48555c53b2649f5b834b443e92",
+    "cli_windows_amd64_sha256":  "fea28046ea95e01ffbb6c0d4a5d9a5130d15cf439d5a5aeea032da596ac8f9cb",
+    "daemon_windows_amd64_sha256":  "12c35ee2d24a782ebd7c2e80ad8895b6b37cecbbe636f87dfd2581fa497428e2",
+    "setup_windows_amd64_sha256":  "41d4f3c1cb36186583cff8519c724a0c9c2c82b9f67eeb4ed0269af37249327c"
 }

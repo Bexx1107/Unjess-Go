@@ -1174,26 +1174,65 @@ func (hm *HarnessManager) GetLiveTurnState() map[string]any {
 		toolCalls = make([]tools.ToolCallRecord, 0)
 	}
 	now := time.Now()
+	slimToolCalls := make([]tools.ToolCallRecord, len(toolCalls))
 	for i := range toolCalls {
-		if toolCalls[i].Status == "running" && toolCalls[i].StartedAt > 0 && toolCalls[i].DurationSec == 0 {
-			d := now.Sub(time.Unix(toolCalls[i].StartedAt, 0)).Seconds()
+		tc := toolCalls[i]
+		if tc.Status == "running" && tc.StartedAt > 0 && tc.DurationSec == 0 {
+			d := now.Sub(time.Unix(tc.StartedAt, 0)).Seconds()
 			if d < 0 {
 				d = 0
 			}
-			toolCalls[i].DurationSec = d
+			tc.DurationSec = d
 		}
+		// Keep live polling payload lightweight (full tool results are preserved in the final turn)
+		if len(tc.Result) > 2000 {
+			tc.Result = tc.Result[:2000] + "\n... [live preview truncated]"
+		}
+		if len(tc.Arguments) > 0 {
+			slimArgs := make(map[string]any, len(tc.Arguments))
+			for k, v := range tc.Arguments {
+				if sv, ok := v.(string); ok && len(sv) > 1000 {
+					slimArgs[k] = sv[:1000] + "... [truncated]"
+				} else {
+					slimArgs[k] = v
+				}
+			}
+			tc.Arguments = slimArgs
+		}
+		slimToolCalls[i] = tc
 	}
+	toolCalls = slimToolCalls
 	if filesTouched == nil {
 		filesTouched = make([]tools.FileTouch, 0)
 	}
 	if diffs == nil {
 		diffs = make([]tools.FileDiff, 0)
+	} else if len(diffs) > 0 {
+		slimDiffs := make([]tools.FileDiff, len(diffs))
+		for i, d := range diffs {
+			if len(d.Diff) > 3000 {
+				d.Diff = d.Diff[:3000] + "\n... [live diff truncated]"
+			}
+			slimDiffs[i] = d
+		}
+		diffs = slimDiffs
 	}
 
 	planningSteps := make([]map[string]any, 0, len(lt.PlanningSteps))
-	for _, st := range lt.PlanningSteps {
+	stepCount := len(lt.PlanningSteps)
+	for idx, st := range lt.PlanningSteps {
 		cp := make(map[string]any, len(st)+1)
 		for k, v := range st {
+			if k == "detail" {
+				// Keep detail only on the newest 2 steps during live polling and cap at 2KB
+				if idx < stepCount-2 {
+					continue
+				}
+				if sv, ok := v.(string); ok && len(sv) > 2000 {
+					cp[k] = "... [earlier detail truncated]\n" + sv[len(sv)-2000:]
+					continue
+				}
+			}
 			cp[k] = v
 		}
 		if cp["status"] == "running" {
@@ -1269,6 +1308,11 @@ func (hm *HarnessManager) GetLiveTurnState() map[string]any {
 		ponytailMode = true
 	}
 
+	liveThinking := lt.Thinking
+	if len(liveThinking) > 12000 {
+		liveThinking = "... [earlier thinking preserved in final turn]\n" + liveThinking[len(liveThinking)-12000:]
+	}
+
 	return map[string]any{
 		"status":                    "ok",
 		"running":                   lt.Running,
@@ -1279,7 +1323,7 @@ func (hm *HarnessManager) GetLiveTurnState() map[string]any {
 		"ponytail_mode":             ponytailMode,
 		"started_at":                lt.StartedAt.Unix(),
 		"elapsed_s":                 elapsedS,
-		"thinking":                  lt.Thinking,
+		"thinking":                  liveThinking,
 		"text":                      lt.Text,
 		"planningSteps":             planningSteps,
 		"planning_steps":            planningSteps,
