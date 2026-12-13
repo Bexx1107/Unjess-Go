@@ -17,16 +17,19 @@ import (
 
 // UsageRecord tracks token consumption and estimated cost for an agent or subagent turn.
 type UsageRecord struct {
-	ID           string  `json:"id"`
-	Timestamp    int64   `json:"timestamp"` // Unix seconds
-	ConvID       string  `json:"conv_id"`
-	Workspace    string  `json:"workspace"`
-	Model        string  `json:"model"`
-	Provider     string  `json:"provider"`
-	InputTokens  int     `json:"input_tokens"`
-	OutputTokens int     `json:"output_tokens"`
-	TotalTokens  int     `json:"total_tokens"`
-	CostUSD      float64 `json:"cost_usd"`
+	ID               string  `json:"id"`
+	Timestamp        int64   `json:"timestamp"` // Unix seconds
+	ConvID           string  `json:"conv_id"`
+	Workspace        string  `json:"workspace"`
+	Model            string  `json:"model"`
+	Provider         string  `json:"provider"`
+	InputTokens      int     `json:"input_tokens"`
+	OutputTokens     int     `json:"output_tokens"`
+	CacheReadTokens  int     `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int     `json:"cache_write_tokens,omitempty"`
+	TotalTokens      int     `json:"total_tokens"`
+	CostUSD          float64 `json:"cost_usd"`
+	CacheSavedUSD    float64 `json:"cache_saved_usd,omitempty"`
 }
 
 var (
@@ -149,6 +152,54 @@ func EstimateModelCostUSD(model, provider string, inputTokens, outputTokens int)
 
 	costUSD = (float64(inputTokens)/1000000.0)*inputRatePer1M + (float64(outputTokens)/1000000.0)*outputRatePer1M
 	return costUSD, inputRatePer1M, outputRatePer1M
+}
+
+// EstimateModelCostWithCacheUSD calculates cache-aware cost and estimated savings from prompt caching.
+// inputTokens is total prompt tokens (including cacheReadTokens and cacheWriteTokens).
+func EstimateModelCostWithCacheUSD(model, provider string, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens int) (costUSD, savedUSD, inputRatePer1M, outputRatePer1M float64) {
+	baseCost, inRate, outRate := EstimateModelCostUSD(model, provider, inputTokens, outputTokens)
+	if inRate <= 0 || (cacheReadTokens <= 0 && cacheWriteTokens <= 0) {
+		return baseCost, 0.0, inRate, outRate
+	}
+
+	lower := strings.ToLower(model)
+	readMult := 0.10
+	writeMult := 1.00
+	switch {
+	case strings.Contains(lower, "claude-opus-5-5") || strings.Contains(lower, "claude-opus-5.5") ||
+		strings.Contains(lower, "claude-sonnet-5-5") || strings.Contains(lower, "claude-sonnet-5.5") ||
+		strings.Contains(lower, "claude-haiku-5-5") || strings.Contains(lower, "claude-haiku-5.5"):
+		readMult = 0.05
+		writeMult = 1.25
+	case strings.Contains(lower, "claude"):
+		readMult = 0.10
+		writeMult = 1.25
+	case strings.Contains(lower, "gemini"):
+		readMult = 0.25
+		writeMult = 1.00
+	}
+
+	if cacheReadTokens < 0 {
+		cacheReadTokens = 0
+	}
+	if cacheWriteTokens < 0 {
+		cacheWriteTokens = 0
+	}
+	uncachedIn := inputTokens - cacheReadTokens - cacheWriteTokens
+	if uncachedIn < 0 {
+		uncachedIn = 0
+	}
+
+	actualInCost := (float64(uncachedIn)/1000000.0)*inRate +
+		(float64(cacheReadTokens)/1000000.0)*(inRate*readMult) +
+		(float64(cacheWriteTokens)/1000000.0)*(inRate*writeMult)
+	outCost := (float64(outputTokens) / 1000000.0) * outRate
+	costUSD = actualInCost + outCost
+	savedUSD = baseCost - costUSD
+	if savedUSD < 0 {
+		savedUSD = 0
+	}
+	return costUSD, savedUSD, inRate, outRate
 }
 
 // GetModelContextLimit determines model context window limit in tokens.
@@ -300,28 +351,49 @@ func (hm *HarnessManager) ensureUsageBackfilledLocked(records []UsageRecord) []U
 }
 
 type usageBucket struct {
-	InputTokens  int     `json:"input_tokens"`
-	OutputTokens int     `json:"output_tokens"`
-	TotalTokens  int     `json:"total_tokens"`
-	CostUSD      float64 `json:"cost_usd"`
-	TurnsCount   int     `json:"turns_count"`
+	InputTokens      int     `json:"input_tokens"`
+	OutputTokens     int     `json:"output_tokens"`
+	CacheReadTokens  int     `json:"cache_read_tokens"`
+	CacheWriteTokens int     `json:"cache_write_tokens"`
+	TotalTokens      int     `json:"total_tokens"`
+	CostUSD          float64 `json:"cost_usd"`
+	CacheSavedUSD    float64 `json:"cache_saved_usd"`
+	TurnsCount       int     `json:"turns_count"`
 }
 
 func (b *usageBucket) add(r UsageRecord) {
 	b.InputTokens += r.InputTokens
 	b.OutputTokens += r.OutputTokens
+	b.CacheReadTokens += r.CacheReadTokens
+	b.CacheWriteTokens += r.CacheWriteTokens
 	b.TotalTokens += r.TotalTokens
 	b.CostUSD += r.CostUSD
+	b.CacheSavedUSD += r.CacheSavedUSD
 	b.TurnsCount++
+}
+
+func (b *usageBucket) cacheHitPct() float64 {
+	if b.InputTokens <= 0 || b.CacheReadTokens <= 0 {
+		return 0
+	}
+	pct := (float64(b.CacheReadTokens) / float64(b.InputTokens)) * 100.0
+	if pct > 100 {
+		pct = 100
+	}
+	return math.Round(pct*10) / 10
 }
 
 func (b *usageBucket) toMap() map[string]any {
 	return map[string]any{
-		"input_tokens":  b.InputTokens,
-		"output_tokens": b.OutputTokens,
-		"total_tokens":  b.TotalTokens,
-		"cost_usd":      math.Round(b.CostUSD*10000) / 10000,
-		"turns_count":   b.TurnsCount,
+		"input_tokens":       b.InputTokens,
+		"output_tokens":      b.OutputTokens,
+		"cache_read_tokens":  b.CacheReadTokens,
+		"cache_write_tokens": b.CacheWriteTokens,
+		"cache_hit_pct":      b.cacheHitPct(),
+		"cache_saved_usd":    math.Round(b.CacheSavedUSD*10000) / 10000,
+		"total_tokens":       b.TotalTokens,
+		"cost_usd":           math.Round(b.CostUSD*10000) / 10000,
+		"turns_count":        b.TurnsCount,
 	}
 }
 
@@ -388,13 +460,17 @@ func (hm *HarnessManager) GetUsageSummary(convID string) map[string]any {
 	var byModel []map[string]any
 	for key, b := range modelBuckets {
 		byModel = append(byModel, map[string]any{
-			"model":         key.Model,
-			"provider":      key.Provider,
-			"input_tokens":  b.InputTokens,
-			"output_tokens": b.OutputTokens,
-			"total_tokens":  b.TotalTokens,
-			"cost_usd":      math.Round(b.CostUSD*10000) / 10000,
-			"turns_count":   b.TurnsCount,
+			"model":              key.Model,
+			"provider":           key.Provider,
+			"input_tokens":       b.InputTokens,
+			"output_tokens":      b.OutputTokens,
+			"cache_read_tokens":  b.CacheReadTokens,
+			"cache_write_tokens": b.CacheWriteTokens,
+			"cache_hit_pct":      b.cacheHitPct(),
+			"cache_saved_usd":    math.Round(b.CacheSavedUSD*10000) / 10000,
+			"total_tokens":       b.TotalTokens,
+			"cost_usd":           math.Round(b.CostUSD*10000) / 10000,
+			"turns_count":        b.TurnsCount,
 		})
 	}
 	sort.Slice(byModel, func(i, j int) bool {

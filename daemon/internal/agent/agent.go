@@ -6053,7 +6053,6 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 			sysBuilder.WriteString("</red_white_duel_playbook>\n\n")
 		}
 		sysBuilder.WriteString(hm.buildHarnessConfigPrompt(model, provider, turnMode) + "\n\n")
-		sysBuilder.WriteString(buildWorkspaceOverviewPrompt(wsPath) + "\n\n")
 		sysBuilder.WriteString("Capabilities: You have full workspace file/shell/git tools, live internet access via web_search and read_url, interactive browser automation & Set-of-Mark visual browsing via browser_use, visual UI inspection via visual_qa_screenshot and view_image, native multimodal Vision inspection of local image files (.jpg, .png, .webp, .gif) via view_image and read_file, parallel subagent delegation via invoke_subagent, rich inline HTML/CSS/SVG/JS UI widgets via `render_ui_widget` (or ```widget fenced blocks), and persistent workspace-scoped memory across sessions (defaults to active workspace; use scope='global' only for user-wide preferences) via memory_save and memory_recall.\n\n")
 		sysBuilder.WriteString("Vision & Image Inspection: You CAN directly view and inspect local image files (.jpg, .jpeg, .png, .webp, .gif, .bmp) on disk at any time by calling the `view_image` tool (pass `path` for one image or `paths` array for up to 6 images) or `read_file`, and you can render and screenshot HTML files or live URLs using `visual_qa_screenshot`. Never claim you cannot see local image files on disk — call `view_image` to inspect them directly.\n\n")
 		sysBuilder.WriteString("Subagent Delegation: You can call the invoke_subagent tool with an array of subagents to delegate tasks in parallel (e.g. researching, building multiple packages/files concurrently, or running tests). Each subagent runs in its own parallel worker and returns its result to you.\n\n")
@@ -6082,6 +6081,8 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		}
 		planProto.WriteString("</planning_and_clarification_protocol>\n\n")
 		sysBuilder.WriteString(planProto.String())
+		// Place dynamic workspace/git overview after the static system prefix so KV prompt caches stay hot across turns.
+		sysBuilder.WriteString(buildWorkspaceOverviewPrompt(wsPath) + "\n\n")
 
 		if shouldInjectSubagentModelCatalog(effectivePrompt) {
 			var availModelsBlock strings.Builder
@@ -6240,6 +6241,7 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	autoCompactTokens, stage1Chars, stage2Chars := computeCompactionBudgets(model, ctxOverride)
 
 	var totalTokensIn, totalTokensOut int
+	var totalCacheReadTokens, totalCacheWriteTokens int
 	var lastPromptTokens int
 	var finalAssistantText string
 	var lastCommentary string
@@ -6490,6 +6492,8 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 
 		totalTokensIn += res.InputTokens
 		totalTokensOut += res.OutputTokens
+		totalCacheReadTokens += res.CacheReadTokens
+		totalCacheWriteTokens += res.CacheWriteTokens
 		if res.InputTokens > 0 {
 			lastPromptTokens = res.InputTokens
 		}
@@ -7510,18 +7514,21 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 			recOutputTokens = 5
 		}
 	}
-	turnCost, _, _ := EstimateModelCostUSD(model, provider, recInputTokens, recOutputTokens)
+	turnCost, turnCacheSaved, _, _ := EstimateModelCostWithCacheUSD(model, provider, recInputTokens, recOutputTokens, totalCacheReadTokens, totalCacheWriteTokens)
 	hm.RecordUsage(UsageRecord{
-		ID:           "use_" + generateID(8),
-		Timestamp:    time.Now().Unix(),
-		ConvID:       convID,
-		Workspace:    wsPath,
-		Model:        model,
-		Provider:     provider,
-		InputTokens:  recInputTokens,
-		OutputTokens: recOutputTokens,
-		TotalTokens:  recInputTokens + recOutputTokens,
-		CostUSD:      turnCost,
+		ID:               "use_" + generateID(8),
+		Timestamp:        time.Now().Unix(),
+		ConvID:           convID,
+		Workspace:        wsPath,
+		Model:            model,
+		Provider:         provider,
+		InputTokens:      recInputTokens,
+		OutputTokens:     recOutputTokens,
+		CacheReadTokens:  totalCacheReadTokens,
+		CacheWriteTokens: totalCacheWriteTokens,
+		TotalTokens:      recInputTokens + recOutputTokens,
+		CostUSD:          turnCost,
+		CacheSavedUSD:    turnCacheSaved,
 	})
 
 	if req.AgentID != "" {

@@ -90,10 +90,21 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.2.6",
+			Date:    "2026-12-13",
+			Title:   "Unjess v3.2.6 - Prompt Caching, Cache-Hit Tracking & Prefix Stability",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Enabled Anthropic prompt caching (cache_control: ephemeral on system prompt, tool definitions, and rolling message history) for up to 90-95% input cost savings on long agent loops",
+				"Parsed real cache hit/write tokens across Anthropic, OpenAI/OpenRouter/Qwen/Kimi, DeepSeek, and Google Gemini, with cache-adjusted cost and savings tracking",
+				"Reordered dynamic workspace/git overview after the static system prompt prefix so KV prompt caches stay hot across turns, and added Cache Hit % & Savings to the Usage & Cost dashboard",
+			},
+		},
+		{
 			Version: "3.2.5",
 			Date:    "2026-12-13",
 			Title:   "Unjess v3.2.5 - December 2026 Model Catalog, 1M Context Limits & Popover Details Fix",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Updated cloud model catalog, context windows, and pricing for December 2026 releases: Gemini 4 Carbon & Neon (1M), Claude 5.5 Opus/Sonnet/Haiku (1M), GPT-6.3 Astra (1M), Qwen 4 Max & 35B-A3B (1M), DeepSeek V4/V4.1 (1M), Kimi K3.1 Pro (1M), GLM-5.3 (1M), Mistral Large 4 (1M), and Grok 4.7 (500k) / 4.3 (1M)",
 				"Fixed the Details button inside the composer Context Window popover so it opens the full Usage & Context modal",

@@ -421,8 +421,14 @@ func streamOpenAICompat(ctx context.Context, opts ChatOptions, cb StreamCallback
 			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 		Usage *struct {
-			PromptTokens     int `json:"prompt_tokens"`
-			CompletionTokens int `json:"completion_tokens"`
+			PromptTokens             int `json:"prompt_tokens"`
+			CompletionTokens         int `json:"completion_tokens"`
+			PromptCacheHitTokens     int `json:"prompt_cache_hit_tokens"`
+			CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+			CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+			PromptTokensDetails      *struct {
+				CachedTokens int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
 		} `json:"usage"`
 		Error *struct {
 			Code    any    `json:"code"`
@@ -458,6 +464,20 @@ func streamOpenAICompat(ctx context.Context, opts ChatOptions, cb StreamCallback
 		if chunk.Usage != nil {
 			result.InputTokens = chunk.Usage.PromptTokens
 			result.OutputTokens = chunk.Usage.CompletionTokens
+			cachedRead := 0
+			if chunk.Usage.PromptTokensDetails != nil && chunk.Usage.PromptTokensDetails.CachedTokens > 0 {
+				cachedRead = chunk.Usage.PromptTokensDetails.CachedTokens
+			} else if chunk.Usage.PromptCacheHitTokens > 0 {
+				cachedRead = chunk.Usage.PromptCacheHitTokens
+			} else if chunk.Usage.CacheReadInputTokens > 0 {
+				cachedRead = chunk.Usage.CacheReadInputTokens
+			}
+			if cachedRead > 0 {
+				result.CacheReadTokens = cachedRead
+			}
+			if chunk.Usage.CacheCreationInputTokens > 0 {
+				result.CacheWriteTokens = chunk.Usage.CacheCreationInputTokens
+			}
 		}
 
 		for _, choice := range chunk.Choices {

@@ -1,33 +1,44 @@
 ﻿{
-    "version":  "3.2.5",
+    "version":  "3.2.6",
     "published_at":  "2026-12-13",
     "channel":  "stable",
-    "download_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.5/Unjess.exe",
-    "installer_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.5/Unjess-Setup.exe",
-    "portable_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.5/Unjess-Portable-win64.zip",
-    "webview2_loader_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.5/WebView2Loader.dll",
-    "daemon_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.5/unjessd.exe",
-    "cli_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.5/unjess-cli.exe",
-    "desktop_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.5/unjess-linux-desktop-amd64",
+    "download_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.6/Unjess.exe",
+    "installer_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.6/Unjess-Setup.exe",
+    "portable_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.6/Unjess-Portable-win64.zip",
+    "webview2_loader_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.6/WebView2Loader.dll",
+    "daemon_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.6/unjessd.exe",
+    "cli_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.6/unjess-cli.exe",
+    "desktop_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.6/unjess-linux-desktop-amd64",
     "desktop_linux_amd64_sha256":  "f416e6d8cdc45c60a6b5bc396410ee56fb99c4229f209d3eb532ce09fbe4209c",
-    "cli_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.5/unjess-linux-amd64",
-    "cli_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.5/unjess-linux-arm64",
-    "daemon_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.5/unjessd-linux-amd64",
-    "daemon_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.5/unjessd-linux-arm64",
-    "sha256":  "9c3dbde8b73f16b5fb55aa489a138f52eba1a5b6c45a0672224b4f50b4e22cdd",
-    "installer_sha256":  "8d70bb22dec8d13d759bfa181af45f3d77aaf159e11ab9a6ebdc8a868c778370",
-    "portable_sha256":  "170b9452bc2d4b3614fb192d2d80ca81b611724e327ddac419cc5422350add10",
-    "daemon_sha256":  "6532447625ca7703774cdc5f8a5eeb9afda829e3ccd93e2c55278cd412d7cec4",
-    "cli_sha256":  "a0b5e72445c99777e0332bbe7ef0009017c09f3d97ba7d0d69b24e437188b494",
-    "desktop_sha256":  "9c3dbde8b73f16b5fb55aa489a138f52eba1a5b6c45a0672224b4f50b4e22cdd",
+    "cli_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.6/unjess-linux-amd64",
+    "cli_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.6/unjess-linux-arm64",
+    "daemon_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.6/unjessd-linux-amd64",
+    "daemon_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.6/unjessd-linux-arm64",
+    "sha256":  "5a1dd63d0771762375bcca80f50b5cd218217efc964e53a8c71f5839dba95466",
+    "installer_sha256":  "82fc5e1909389c79cab37679ccf727c5851c239b0a0a178a5c54c986b3fc1656",
+    "portable_sha256":  "94ee07841c107fa78bc53c657eb7ac8a56aac599ed3a4cf97dad2194f4644e8f",
+    "daemon_sha256":  "3939f62a303a0c69fac39ae5847413476d987578f4931ed4001c5b14e5c4658c",
+    "cli_sha256":  "88bd98cf6aa6a4d7d8924f35ec5cfd3a95c5902af5d35a8d0cd27ac447ce46f0",
+    "desktop_sha256":  "5a1dd63d0771762375bcca80f50b5cd218217efc964e53a8c71f5839dba95466",
     "webview2_loader_sha256":  "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5",
-    "notes":  "Unjess v3.2.5 - December 2026 Model Catalog, 1M Context Limits \u0026 Popover Details Fix.",
+    "notes":  "Unjess v3.2.6 - Prompt Caching, Cache-Hit Tracking \u0026 Prefix Stability.",
     "changelog":  [
+                      {
+                          "version":  "3.2.6",
+                          "date":  "2026-12-13",
+                          "title":  "Unjess v3.2.6 - Prompt Caching, Cache-Hit Tracking \u0026 Prefix Stability",
+                          "tag":  "LATEST",
+                          "changes":  [
+                                          "Enabled Anthropic prompt caching (cache_control: ephemeral on system prompt, tool definitions, and rolling message history) for up to 90-95% input cost savings on long agent loops",
+                                          "Parsed real cache hit/write tokens across Anthropic, OpenAI/OpenRouter/Qwen/Kimi, DeepSeek, and Google Gemini, with cache-adjusted cost and savings tracking",
+                                          "Reordered dynamic workspace/git overview after the static system prompt prefix so KV prompt caches stay hot across turns, and added Cache Hit % \u0026 Savings to the Usage \u0026 Cost dashboard"
+                                      ]
+                      },
                       {
                           "version":  "3.2.5",
                           "date":  "2026-12-13",
                           "title":  "Unjess v3.2.5 - December 2026 Model Catalog, 1M Context Limits \u0026 Popover Details Fix",
-                          "tag":  "LATEST",
+                          "tag":  "UPDATE",
                           "changes":  [
                                           "Updated cloud model catalog, context windows, and pricing for December 2026 releases: Gemini 4 Carbon \u0026 Neon (1M), Claude 5.5 Opus/Sonnet/Haiku (1M), GPT-6.3 Astra (1M), Qwen 4 Max \u0026 35B-A3B (1M), DeepSeek V4/V4.1 (1M), Kimi K3.1 Pro (1M), GLM-5.3 (1M), Mistral Large 4 (1M), and Grok 4.7 (500k) / 4.3 (1M)",
                                           "Fixed the Details button inside the composer Context Window popover so it opens the full Usage \u0026 Context modal",
@@ -188,7 +199,7 @@
                                           "Eliminated cross-turn tool history amnesia: buildConversationHistoryMessages now preserves all file-mutating tool calls and final verification steps instead of dropping calls after step 12",
                                           "Fixed CompactConversation live-turn struct extraction, auto-attached PLAN.md into \u003cworkspace_overview\u003e, and silenced pre-exit scratch cleanup so internal checks never hijack user-facing replies",
                                           "Added Antigravity / OpenCode communication \u0026 work-efficiency protocol (direct answer first, clear \u0027What Works vs. What Is Missing\u0027 structure, batched commands, and no unsolicited desktop GUI hijacking)",
-                                          "Added instant multi-token Model Search, ÃƒÂ¢Ã‹Å“Ã¢â‚¬Â¦ Starred model pinning (persisted to config.yaml), GFM Markdown table/list/link renderer, and separate \u0027Ollama Cloud (Local)\u0027 vs. \u0027Ollama API\u0027 routing"
+                                          "Added instant multi-token Model Search, ÃƒÆ’Ã‚Â¢Ãƒâ€¹Ã…â€œÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ Starred model pinning (persisted to config.yaml), GFM Markdown table/list/link renderer, and separate \u0027Ollama Cloud (Local)\u0027 vs. \u0027Ollama API\u0027 routing"
                                       ]
                       },
                       {
@@ -197,8 +208,8 @@
                           "title":  "Unjess v3.1.0 - Native Sidebar Browser (WebView2), Persistent Sessions \u0026 Transient Retry Hardening",
                           "tag":  "UPDATE",
                           "changes":  [
-                                          "Added embedded Native Sidebar Browser (child WebView2) docked in the Right Inspector (Diffs | Browser | Controls) ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â zero iframe restrictions, real GPU rendering, persistent logins, and no headless CDP bot flags",
-                                          "Added instant multi-token Model Search (with Arrow/Enter keyboard navigation) and Starred Favorites (ÃƒÂ¢Ã‹Å“Ã¢â‚¬Â¦ Starred always pinned to the top across selectors and persisted to config.yaml)",
+                                          "Added embedded Native Sidebar Browser (child WebView2) docked in the Right Inspector (Diffs | Browser | Controls) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â zero iframe restrictions, real GPU rendering, persistent logins, and no headless CDP bot flags",
+                                          "Added instant multi-token Model Search (with Arrow/Enter keyboard navigation) and Starred Favorites (ÃƒÆ’Ã‚Â¢Ãƒâ€¹Ã…â€œÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ Starred always pinned to the top across selectors and persisted to config.yaml)",
                                           "Separated local Ollama Cloud (:cloud) models into \u0027Ollama Cloud (Local)\u0027 routed via local localhost:11434 vs direct \u0027Ollama API\u0027 (ollama.com)",
                                           "Added automatic exponential backoff retries for transient upstream LLM errors (503, 429, 502, 504, 529), orphaned workspace pruning, workspace removal endpoints, and skill folder frontmatter normalization"
                                       ]

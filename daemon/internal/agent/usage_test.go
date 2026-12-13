@@ -74,6 +74,16 @@ func TestEstimateModelCostUSD(t *testing.T) {
 	if inKimi != 1.00 || outKimi != 3.00 {
 		t.Fatalf("expected kimi rates (1.00, 3.00), got in=%v out=%v", inKimi, outKimi)
 	}
+
+	// 12. Cache-aware cost (Claude Opus 5.5: $4 in / $20 out, 0.05x cache read = $0.20/1M)
+	cCost, cSaved, cIn, cOut := EstimateModelCostWithCacheUSD("claude-opus-5-5", "anthropic", 1000000, 0, 900000, 0)
+	if cIn != 4.00 || cOut != 20.00 {
+		t.Fatalf("expected claude-opus-5-5 rates (4.00, 20.00), got in=%v out=%v", cIn, cOut)
+	}
+	// 100k uncached ($0.40) + 900k cached read at 0.05x ($0.18) = $0.58; savings = $4.00 - $0.58 = $3.42
+	if cCost < 0.579 || cCost > 0.581 || cSaved < 3.419 || cSaved > 3.421 {
+		t.Fatalf("expected cached opus 5.5 cost ~0.58 and saved ~3.42, got cost=%.4f saved=%.4f", cCost, cSaved)
+	}
 }
 
 func TestGetModelContextLimit(t *testing.T) {

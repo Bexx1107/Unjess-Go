@@ -141,6 +141,35 @@ func prepareAnthropicMessages(messages []Message) []map[string]any {
 		}}, merged...)
 	}
 
+	// Attach rolling prompt-cache breakpoints on the latest message (and one prior user
+	// turn when history is long) so multi-step tool loops get 90-95% Anthropic cache hits.
+	attachAnthropicCacheBreakpoint := func(msg map[string]any) {
+		switch content := msg["content"].(type) {
+		case []any:
+			if len(content) > 0 {
+				if blk, ok := content[len(content)-1].(map[string]any); ok {
+					blk["cache_control"] = map[string]any{"type": "ephemeral"}
+				}
+			}
+		case string:
+			if content != "" {
+				msg["content"] = []any{
+					map[string]any{
+						"type":          "text",
+						"text":          content,
+						"cache_control": map[string]any{"type": "ephemeral"},
+					},
+				}
+			}
+		}
+	}
+	if len(merged) > 0 {
+		attachAnthropicCacheBreakpoint(merged[len(merged)-1])
+		if len(merged) >= 3 {
+			attachAnthropicCacheBreakpoint(merged[len(merged)-3])
+		}
+	}
+
 	return merged
 }
 
@@ -158,6 +187,11 @@ func prepareAnthropicTools(tools []map[string]any) []any {
 			"description":  desc,
 			"input_schema": params,
 		})
+	}
+	if len(prepared) > 0 {
+		if lastTool, ok := prepared[len(prepared)-1].(map[string]any); ok {
+			lastTool["cache_control"] = map[string]any{"type": "ephemeral"}
+		}
 	}
 	return prepared
 }
@@ -198,7 +232,13 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 			"messages":   prepareAnthropicMessages(opts.Messages),
 		}
 		if sysPrompt != "" {
-			payload["system"] = sysPrompt
+			payload["system"] = []map[string]any{
+				{
+					"type":          "text",
+					"text":          sysPrompt,
+					"cache_control": map[string]any{"type": "ephemeral"},
+				},
+			}
 		}
 		if len(opts.Tools) > 0 {
 			payload["tools"] = prepareAnthropicTools(opts.Tools)
@@ -380,12 +420,17 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 				var startEvt struct {
 					Message struct {
 						Usage struct {
-							InputTokens int `json:"input_tokens"`
+							InputTokens              int `json:"input_tokens"`
+							CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+							CacheReadInputTokens     int `json:"cache_read_input_tokens"`
 						} `json:"usage"`
 					} `json:"message"`
 				}
 				if err := json.Unmarshal([]byte(dataStr), &startEvt); err == nil {
-					result.InputTokens = startEvt.Message.Usage.InputTokens
+					u := startEvt.Message.Usage
+					result.CacheReadTokens = u.CacheReadInputTokens
+					result.CacheWriteTokens = u.CacheCreationInputTokens
+					result.InputTokens = u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens
 				}
 
 			case "content_block_start":

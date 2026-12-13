@@ -372,9 +372,10 @@ func streamGemini(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 			} `json:"content"`
 		} `json:"candidates"`
 		UsageMetadata *struct {
-			PromptTokenCount     int `json:"promptTokenCount"`
-			CandidatesTokenCount int `json:"candidatesTokenCount"`
-			ThoughtsTokenCount   int `json:"thoughtsTokenCount"`
+			PromptTokenCount        int `json:"promptTokenCount"`
+			CandidatesTokenCount    int `json:"candidatesTokenCount"`
+			ThoughtsTokenCount      int `json:"thoughtsTokenCount"`
+			CachedContentTokenCount int `json:"cachedContentTokenCount"`
 		} `json:"usageMetadata"`
 	}
 
@@ -404,6 +405,9 @@ func streamGemini(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 		if chunk.UsageMetadata != nil {
 			result.InputTokens = chunk.UsageMetadata.PromptTokenCount
 			result.OutputTokens = chunk.UsageMetadata.CandidatesTokenCount + chunk.UsageMetadata.ThoughtsTokenCount
+			if chunk.UsageMetadata.CachedContentTokenCount > 0 {
+				result.CacheReadTokens = chunk.UsageMetadata.CachedContentTokenCount
+			}
 		}
 
 		for _, cand := range chunk.Candidates {
