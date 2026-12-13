@@ -1808,6 +1808,63 @@
     html.light #composer-context-popover {
       box-shadow: 0 14px 32px rgba(0, 0, 0, 0.12);
     }
+    /* Composer Execution Policy (Turbo / Review) Pill & Popover */
+    #btn-exec-policy {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px;
+      border-radius: 7px;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: var(--fg-secondary, #a1a1aa);
+      background: transparent;
+      border: 1px solid transparent;
+      transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+      cursor: pointer;
+    }
+    #btn-exec-policy:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--fg, #ffffff);
+      border-color: var(--divider, rgba(255, 255, 255, 0.1));
+    }
+    html.light #btn-exec-policy:hover {
+      background: rgba(0, 0, 0, 0.05);
+      color: var(--fg, #18181b);
+    }
+    #btn-exec-policy.is-review {
+      color: #f59e0b;
+    }
+    html.light #btn-exec-policy.is-review {
+      color: #b45309;
+    }
+    #exec-policy-popover {
+      background: var(--pad, #1b1b1e);
+      border: 1px solid var(--divider, rgba(255, 255, 255, 0.1));
+      color: var(--fg, #f4f4f5);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+    }
+    html.light #exec-policy-popover {
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.12);
+    }
+    .exec-policy-opt {
+      width: 100%;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      text-align: left;
+      transition: background-color 120ms ease;
+      cursor: pointer;
+    }
+    .exec-policy-opt:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
+    html.light .exec-policy-opt:hover {
+      background: rgba(0, 0, 0, 0.05);
+    }
   </style>
 </head>
 <body class="bg-unjessBg text-slate-200 font-sans min-h-0 flex flex-col overflow-hidden antialiased select-none" style="height: var(--app-height, 100dvh); max-height: var(--app-height, 100dvh);">
@@ -1828,7 +1885,7 @@
       </div>
       <button id="btn-header-version" type="button" class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-lg text-[10px] font-mono transition cursor-pointer select-none" style="background:var(--well);box-shadow:var(--recess);color:var(--fg-secondary);" title="Unjess Version & Updates (Click to check)">
         <span id="header-version-dot" class="hidden w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span id="header-version-text">v3.2.8</span>
+        <span id="header-version-text">v3.2.9</span>
       </button>
       <span id="backend-status-pill" class="!hidden">
         <span id="backend-status-dot"></span>
@@ -2195,7 +2252,6 @@
                 <div class="flex items-center space-x-1.5 text-slate-400">
                   <button id="btn-dock-file" type="button" class="hover:text-white p-1 rounded hover:bg-slate-800 transition" title="Attach images or documents (or Ctrl+V / Drag & Drop)"><i data-lucide="paperclip" class="w-4 h-4"></i></button>
                   <button id="btn-dock-attach" class="hover:text-white p-1 rounded hover:bg-slate-800 transition" title="Insert @file reference from workspace"><i data-lucide="file-code" class="w-4 h-4"></i></button>
-                  <button id="btn-dock-search" class="hover:text-white p-1 rounded hover:bg-slate-800 transition" title="Toggle Web Search tool"><i data-lucide="globe" class="w-4 h-4"></i></button>
                   <button id="btn-dock-terminal" class="hover:text-white p-1 rounded hover:bg-slate-800 transition" title="Open Workspace Terminal"><i data-lucide="terminal" class="w-4 h-4"></i></button>
                   <!-- Context Window Ring Icon + Compact Popover -->
                   <div class="relative">
@@ -2237,8 +2293,40 @@
                   </div>
                 </div>
 
-                <!-- Right: Bottom Model Selector & Send Button -->
-                <div class="flex items-center space-x-2">
+                <!-- Right: Execution Policy (Turbo/Review), Model Selector & Send Button -->
+                <div class="flex items-center space-x-1.5 sm:space-x-2">
+                  <!-- Execution Policy Selector (Turbo vs Review) -->
+                  <div class="relative">
+                    <button id="btn-exec-policy" type="button" onclick="toggleExecPolicyPopover(event)" title="Execution Permissions: Turbo (auto-run) vs Review (ask before running commands)">
+                      <svg id="exec-policy-icon-turbo" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                      <svg id="exec-policy-icon-review" class="hidden" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                      <span id="exec-policy-label">Turbo</span>
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="opacity-60" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
+                    <div id="exec-policy-popover" class="hidden absolute bottom-full right-0 mb-2 w-64 rounded-xl p-2 z-50 text-xs select-none">
+                      <div class="px-2.5 py-1.5 text-[10px] font-mono uppercase tracking-wider" style="color:var(--fg-secondary);">Execution Permissions</div>
+                      <button type="button" class="exec-policy-opt" onclick="setExecPolicy('review')">
+                        <div class="flex items-start gap-2.5 min-w-0">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 flex-shrink-0 text-amber-400"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                          <div class="min-w-0">
+                            <div class="font-semibold text-[12px]" style="color:var(--fg);">Review</div>
+                            <div class="text-[10.5px] leading-snug mt-0.5" style="color:var(--fg-secondary);">Ask for approval before executing shell commands.</div>
+                          </div>
+                        </div>
+                        <span id="exec-policy-check-review" class="hidden text-[12px] font-bold mt-0.5" style="color:var(--fg);">&#10003;</span>
+                      </button>
+                      <button type="button" class="exec-policy-opt mt-0.5" onclick="setExecPolicy('turbo')">
+                        <div class="flex items-start gap-2.5 min-w-0">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 flex-shrink-0 opacity-80"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                          <div class="min-w-0">
+                            <div class="font-semibold text-[12px]" style="color:var(--fg);">Turbo</div>
+                            <div class="text-[10.5px] leading-snug mt-0.5" style="color:var(--fg-secondary);">Run all commands automatically without asking.</div>
+                          </div>
+                        </div>
+                        <span id="exec-policy-check-turbo" class="text-[12px] font-bold mt-0.5" style="color:var(--fg);">&#10003;</span>
+                      </button>
+                    </div>
+                  </div>
                   <div class="relative">
                     <button id="model-pill-btn" class="flex items-center space-x-1 sm:space-x-1.5 text-slate-300 hover:text-white text-xs px-2 sm:px-2.5 py-1 rounded-md bg-slate-800/80 border border-unjessBorder font-mono transition" title="Select Model & Reasoning Effort Level">
                       <span id="active-model-text" class="truncate max-w-[100px] sm:max-w-xs">Select Model</span>
@@ -3528,7 +3616,7 @@
                   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-unjessBorder pb-4">
                     <div class="space-y-1">
                       <div class="flex items-center space-x-2.5">
-                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.8</span>
+                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.9</span>
                         <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60">
                           Go + Rust Native Engine • unjess.si
                         </span>
@@ -3540,7 +3628,7 @@
                       <!-- Status Pill -->
                       <span id="update-check-status-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center space-x-1.5 bg-zinc-900 border border-zinc-700/60 text-zinc-300">
                         <span id="update-status-badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span id="update-status-badge-text">Up to date (v3.2.8)</span>
+                        <span id="update-status-badge-text">Up to date (v3.2.9)</span>
                       </span>
 
                       <!-- Check for Updates Button -->
@@ -9007,10 +9095,67 @@
     document.addEventListener('click', (e) => {
       const pop = document.getElementById('composer-context-popover');
       const btn = document.getElementById('btn-composer-context');
-      if (!pop || pop.classList.contains('hidden')) return;
-      if (pop.contains(e.target) || (btn && btn.contains(e.target))) return;
-      pop.classList.add('hidden');
+      if (pop && !pop.classList.contains('hidden') && !pop.contains(e.target) && !(btn && btn.contains(e.target))) {
+        pop.classList.add('hidden');
+      }
+      const epPop = document.getElementById('exec-policy-popover');
+      const epBtn = document.getElementById('btn-exec-policy');
+      if (epPop && !epPop.classList.contains('hidden') && !epPop.contains(e.target) && !(epBtn && epBtn.contains(e.target))) {
+        epPop.classList.add('hidden');
+      }
     });
+
+    function syncExecPolicyUI(isReview) {
+      const review = Boolean(isReview);
+      const btn = document.getElementById('btn-exec-policy');
+      const label = document.getElementById('exec-policy-label');
+      const iconTurbo = document.getElementById('exec-policy-icon-turbo');
+      const iconReview = document.getElementById('exec-policy-icon-review');
+      const chkTurbo = document.getElementById('exec-policy-check-turbo');
+      const chkReview = document.getElementById('exec-policy-check-review');
+      if (btn) btn.classList.toggle('is-review', review);
+      if (label) label.textContent = review ? 'Review' : 'Turbo';
+      if (iconTurbo) iconTurbo.classList.toggle('hidden', review);
+      if (iconReview) iconReview.classList.toggle('hidden', !review);
+      if (chkTurbo) chkTurbo.classList.toggle('hidden', review);
+      if (chkReview) chkReview.classList.toggle('hidden', !review);
+    }
+    window.syncExecPolicyUI = syncExecPolicyUI;
+
+    function toggleExecPolicyPopover(e) {
+      if (e) e.stopPropagation();
+      const pop = document.getElementById('exec-policy-popover');
+      if (!pop) return;
+      pop.classList.toggle('hidden');
+    }
+    window.toggleExecPolicyPopover = toggleExecPolicyPopover;
+
+    async function setExecPolicy(policy) {
+      const isReview = String(policy || '').toLowerCase() === 'review';
+      syncExecPolicyUI(isReview);
+      const pop = document.getElementById('exec-policy-popover');
+      if (pop) pop.classList.add('hidden');
+      const chk = document.getElementById('settings-confirm-commands');
+      if (chk) chk.checked = isReview;
+      if (state.settings) state.settings.confirm_commands = isReview;
+      try { localStorage.setItem('unjess_exec_policy', isReview ? 'review' : 'turbo'); } catch (e) {}
+      try {
+        await fetch(`${API_BASE}/api/studio/settings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirm_commands: isReview })
+        });
+      } catch (e) {}
+      showToast(isReview ? 'Review mode — commands require approval' : 'Turbo mode — commands run automatically', 'info');
+    }
+    window.setExecPolicy = setExecPolicy;
+
+    (function initExecPolicyFromStorage() {
+      try {
+        const saved = localStorage.getItem('unjess_exec_policy');
+        if (saved === 'review') syncExecPolicyUI(true);
+      } catch (e) {}
+    })();
 
     state.inspectorView = state.inspectorView || 'diffs';
 
@@ -14822,6 +14967,7 @@ function openNewChatModal(initialMode = 'quick') {
         } else {
           const confirmCmd = (s.confirm_commands !== undefined) ? Boolean(s.confirm_commands) : false;
           setChecked('settings-confirm-commands', confirmCmd);
+          if (typeof syncExecPolicyUI === 'function') syncExecPolicyUI(confirmCmd);
           state.agentMode = confirmCmd ? 'Supervised' : 'Autonomous';
         }
         applyAgentModeUI(state.agentMode, false);
@@ -15087,10 +15233,19 @@ function openNewChatModal(initialMode = 'quick') {
       if (!Array.isArray(changelog) || changelog.length === 0) {
         changelog = [
           {
+            version: "3.2.9",
+            date: "2026-12-13",
+            title: "Unjess v3.2.9 - Composer Turbo / Review Execution Permission Selector",
+            tag: "LATEST",
+            changes: [
+              "Added a sleek Turbo / Review permission selector right next to the model picker in the composer (Turbo runs commands automatically by default; Review asks for your approval before executing shell commands across Coding and Freehand modes)"
+            ]
+          },
+          {
             version: "3.2.8",
             date: "2026-12-13",
             title: "Unjess v3.2.8 - Compact Heavy Turns Fix, Live Thinking Stream & Cleaner Composer",
-            tag: "LATEST",
+            tag: "UPDATE",
             changes: [
               "Fixed Compact button doing nothing on 2-3 turn chats containing a giant tool-heavy turn (>32 KB) by advancing the compaction cutoff past completed heavy turns",
               "Fixed live Thinking stream not displaying while running (always renders .thinking-stream-pre, auto-opens active thinking block, and updates its live timer)",
@@ -15670,7 +15825,7 @@ function openNewChatModal(initialMode = 'quick') {
         if (resp && resp.ok) {
           const data = await resp.json();
           state.updates = data;
-          const currentVer = data.current_version || '3.2.8';
+          const currentVer = data.current_version || '3.2.9';
           const latestVer = data.latest_version || currentVer;
           const isAvailable = Boolean(data.update_available);
           state.updateAvailable = isAvailable;

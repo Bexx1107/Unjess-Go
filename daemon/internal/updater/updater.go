@@ -90,10 +90,19 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.2.9",
+			Date:    "2026-12-13",
+			Title:   "Unjess v3.2.9 - Composer Turbo / Review Execution Permission Selector",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Added a sleek Turbo / Review permission selector right next to the model picker in the composer (Turbo runs commands automatically by default; Review asks for your approval before executing shell commands across Coding and Freehand modes)",
+			},
+		},
+		{
 			Version: "3.2.8",
 			Date:    "2026-12-13",
 			Title:   "Unjess v3.2.8 - Compact Heavy Turns Fix, Live Thinking Stream & Cleaner Composer",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Fixed Compact button doing nothing on 2-3 turn chats containing a giant tool-heavy turn (>32 KB) by advancing the compaction cutoff past completed heavy turns",
 				"Fixed live Thinking stream not displaying while running (always renders .thinking-stream-pre, auto-opens active thinking block, and updates its live timer)",

@@ -1,33 +1,42 @@
 ﻿{
-    "version":  "3.2.8",
+    "version":  "3.2.9",
     "published_at":  "2026-12-13",
     "channel":  "stable",
-    "download_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.8/Unjess.exe",
-    "installer_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.8/Unjess-Setup.exe",
-    "portable_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.8/Unjess-Portable-win64.zip",
-    "webview2_loader_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.8/WebView2Loader.dll",
-    "daemon_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.8/unjessd.exe",
-    "cli_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.8/unjess-cli.exe",
-    "desktop_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.8/unjess-linux-desktop-amd64",
+    "download_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.9/Unjess.exe",
+    "installer_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.9/Unjess-Setup.exe",
+    "portable_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.9/Unjess-Portable-win64.zip",
+    "webview2_loader_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.9/WebView2Loader.dll",
+    "daemon_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.9/unjessd.exe",
+    "cli_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.9/unjess-cli.exe",
+    "desktop_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.9/unjess-linux-desktop-amd64",
     "desktop_linux_amd64_sha256":  "f416e6d8cdc45c60a6b5bc396410ee56fb99c4229f209d3eb532ce09fbe4209c",
-    "cli_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.8/unjess-linux-amd64",
-    "cli_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.8/unjess-linux-arm64",
-    "daemon_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.8/unjessd-linux-amd64",
-    "daemon_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.8/unjessd-linux-arm64",
-    "sha256":  "24466cd37df362c2dfa693246cb0f84cbc2eac932aa437ce83d116d268e980b8",
-    "installer_sha256":  "11d91428a0175d1f9f668d0a997912ad3499ac377ebd413236da254a83a37772",
-    "portable_sha256":  "756327208bfe9e7b2ffe55d6de9095f15625d92414b663d8f80c25bd6127ee95",
-    "daemon_sha256":  "28786dd11e80db9c330193d5d614e6ebfb1b43973d9a8f16070b658580e5342e",
-    "cli_sha256":  "9189aec1d55b8ba3a1fd53b6879bde692a3b190d175411f57b83f79ae05582e8",
-    "desktop_sha256":  "24466cd37df362c2dfa693246cb0f84cbc2eac932aa437ce83d116d268e980b8",
+    "cli_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.9/unjess-linux-amd64",
+    "cli_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.9/unjess-linux-arm64",
+    "daemon_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.9/unjessd-linux-amd64",
+    "daemon_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.9/unjessd-linux-arm64",
+    "sha256":  "413474dcb43b901ed6a82b5d974b2f49554aa6f121aa153e0d024ce70e504ba3",
+    "installer_sha256":  "5401a4ea71e2edd8067751eed507254e3cd835ec477c277bdc3539107691f79d",
+    "portable_sha256":  "12cb10b5e56eacec06f6a684761c6db8748d354f13370676f5963f311097bdc4",
+    "daemon_sha256":  "7ff3587e2aa1f94e9ed6f5a6c68d0430db0f474afde836b57555152c23e87cf9",
+    "cli_sha256":  "465c03ea5207e18823b023619af23b993395caf002b60805c7c23fb44b268047",
+    "desktop_sha256":  "413474dcb43b901ed6a82b5d974b2f49554aa6f121aa153e0d024ce70e504ba3",
     "webview2_loader_sha256":  "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5",
-    "notes":  "Unjess v3.2.8 - Compact Heavy Turns Fix, Live Thinking Stream \u0026 Cleaner Composer.",
+    "notes":  "Unjess v3.2.9 - Composer Turbo / Review Execution Permission Selector.",
     "changelog":  [
+                      {
+                          "version":  "3.2.9",
+                          "date":  "2026-12-13",
+                          "title":  "Unjess v3.2.9 - Composer Turbo / Review Execution Permission Selector",
+                          "tag":  "LATEST",
+                          "changes":  [
+                                          "Added a sleek Turbo / Review permission selector right next to the model picker in the composer (Turbo runs commands automatically by default; Review asks for your approval before executing shell commands across Coding and Freehand modes)"
+                                      ]
+                      },
                       {
                           "version":  "3.2.8",
                           "date":  "2026-12-13",
                           "title":  "Unjess v3.2.8 - Compact Heavy Turns Fix, Live Thinking Stream \u0026 Cleaner Composer",
-                          "tag":  "LATEST",
+                          "tag":  "UPDATE",
                           "changes":  [
                                           "Fixed Compact button doing nothing on 2-3 turn chats containing a giant tool-heavy turn (\u003e32 KB) by advancing the compaction cutoff past completed heavy turns",
                                           "Fixed live Thinking stream not displaying while running (always renders .thinking-stream-pre, auto-opens active thinking block, and updates its live timer)",
@@ -221,7 +230,7 @@
                                           "Eliminated cross-turn tool history amnesia: buildConversationHistoryMessages now preserves all file-mutating tool calls and final verification steps instead of dropping calls after step 12",
                                           "Fixed CompactConversation live-turn struct extraction, auto-attached PLAN.md into \u003cworkspace_overview\u003e, and silenced pre-exit scratch cleanup so internal checks never hijack user-facing replies",
                                           "Added Antigravity / OpenCode communication \u0026 work-efficiency protocol (direct answer first, clear \u0027What Works vs. What Is Missing\u0027 structure, batched commands, and no unsolicited desktop GUI hijacking)",
-                                          "Added instant multi-token Model Search, ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¹ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦ Starred model pinning (persisted to config.yaml), GFM Markdown table/list/link renderer, and separate \u0027Ollama Cloud (Local)\u0027 vs. \u0027Ollama API\u0027 routing"
+                                          "Added instant multi-token Model Search, ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¹ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦ Starred model pinning (persisted to config.yaml), GFM Markdown table/list/link renderer, and separate \u0027Ollama Cloud (Local)\u0027 vs. \u0027Ollama API\u0027 routing"
                                       ]
                       },
                       {
@@ -230,8 +239,8 @@
                           "title":  "Unjess v3.1.0 - Native Sidebar Browser (WebView2), Persistent Sessions \u0026 Transient Retry Hardening",
                           "tag":  "UPDATE",
                           "changes":  [
-                                          "Added embedded Native Sidebar Browser (child WebView2) docked in the Right Inspector (Diffs | Browser | Controls) ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â zero iframe restrictions, real GPU rendering, persistent logins, and no headless CDP bot flags",
-                                          "Added instant multi-token Model Search (with Arrow/Enter keyboard navigation) and Starred Favorites (ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¹ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦ Starred always pinned to the top across selectors and persisted to config.yaml)",
+                                          "Added embedded Native Sidebar Browser (child WebView2) docked in the Right Inspector (Diffs | Browser | Controls) ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â zero iframe restrictions, real GPU rendering, persistent logins, and no headless CDP bot flags",
+                                          "Added instant multi-token Model Search (with Arrow/Enter keyboard navigation) and Starred Favorites (ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¹ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦ Starred always pinned to the top across selectors and persisted to config.yaml)",
                                           "Separated local Ollama Cloud (:cloud) models into \u0027Ollama Cloud (Local)\u0027 routed via local localhost:11434 vs direct \u0027Ollama API\u0027 (ollama.com)",
                                           "Added automatic exponential backoff retries for transient upstream LLM errors (503, 429, 502, 504, 529), orphaned workspace pruning, workspace removal endpoints, and skill folder frontmatter normalization"
                                       ]

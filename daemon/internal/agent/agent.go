@@ -5959,7 +5959,7 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 
 	isChatMode := strings.EqualFold(turnMode, "Chat")
 	isFreehandMode := strings.EqualFold(turnMode, "Freehand")
-	isSupervised := strings.EqualFold(turnMode, "Supervised") || (!isChatMode && !isFreehandMode && strings.EqualFold(turnMode, "Coding") && hm.settings != nil && hm.settings.ConfirmCommands)
+	isSupervised := strings.EqualFold(turnMode, "Supervised") || (!isChatMode && hm.settings != nil && hm.settings.ConfirmCommands)
 	disabledTools := make(map[string]bool)
 
 	if req.Tools != nil {
