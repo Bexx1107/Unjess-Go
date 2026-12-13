@@ -1808,26 +1808,6 @@
     html.light #composer-context-popover {
       box-shadow: 0 14px 32px rgba(0, 0, 0, 0.12);
     }
-    #context-full-warning-bar {
-      background: rgba(245, 158, 11, 0.10);
-      border-color: rgba(245, 158, 11, 0.35);
-      color: #fcd34d;
-    }
-    #context-full-warning-bar.is-critical {
-      background: rgba(239, 68, 68, 0.12);
-      border-color: rgba(239, 68, 68, 0.42);
-      color: #fca5a5;
-    }
-    html.light #context-full-warning-bar {
-      background: rgba(245, 158, 11, 0.12);
-      border-color: rgba(217, 119, 6, 0.35);
-      color: #92400e;
-    }
-    html.light #context-full-warning-bar.is-critical {
-      background: rgba(239, 68, 68, 0.10);
-      border-color: rgba(220, 38, 38, 0.35);
-      color: #991b1b;
-    }
   </style>
 </head>
 <body class="bg-unjessBg text-slate-200 font-sans min-h-0 flex flex-col overflow-hidden antialiased select-none" style="height: var(--app-height, 100dvh); max-height: var(--app-height, 100dvh);">
@@ -1848,7 +1828,7 @@
       </div>
       <button id="btn-header-version" type="button" class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-lg text-[10px] font-mono transition cursor-pointer select-none" style="background:var(--well);box-shadow:var(--recess);color:var(--fg-secondary);" title="Unjess Version & Updates (Click to check)">
         <span id="header-version-dot" class="hidden w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span id="header-version-text">v3.2.7</span>
+        <span id="header-version-text">v3.2.8</span>
       </button>
       <span id="backend-status-pill" class="!hidden">
         <span id="backend-status-dot"></span>
@@ -2165,28 +2145,6 @@
                   <i data-lucide="scissors" class="w-3 h-3"></i>
                   <span>Ponytail</span>
                 </button>
-              </div>
-            </div>
-
-            <!-- Freehand Mode Frontier-Model Advisory Banner -->
-            <div id="freehand-mode-notice" class="hidden max-w-4xl mx-auto mb-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-mono flex items-center justify-between gap-2 select-none" style="background:var(--well);border-color:var(--divider);color:var(--fg-secondary);">
-              <div class="flex items-center space-x-2 min-w-0">
-                <span class="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0"></span>
-                <span class="truncate"><strong style="color:var(--fg);">Freehand Mode</strong> — ~200-word prompt + shell &amp; self-compact only. Best with <strong style="color:var(--fg);">frontier models only</strong> (Opus 5.5, GPT-6.3 Astra, Gemini 4 Carbon).</span>
-              </div>
-              <button type="button" onclick="setAgentMode('Coding')" class="px-2 py-0.5 rounded-md border text-[10px] flex-shrink-0 transition cursor-pointer" style="border-color:var(--divider);color:var(--fg);">Switch to Coding</button>
-            </div>
-
-            <!-- Context Getting Full Notification Bar (auto-shown at >= 75% of effective budget) -->
-            <div id="context-full-warning-bar" class="hidden max-w-4xl mx-auto mb-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-mono flex items-center justify-between gap-2 select-none">
-              <div class="flex items-center space-x-2 min-w-0">
-                <span id="context-warning-dot" class="w-2 h-2 rounded-full bg-amber-400 flex-shrink-0 animate-pulse"></span>
-                <span id="context-warning-text" class="truncate">Context is getting full — compact to free up space</span>
-              </div>
-              <div class="flex items-center space-x-1.5 flex-shrink-0">
-                <button type="button" onclick="compactActiveConversation()" class="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 font-semibold transition cursor-pointer">Compact</button>
-                <button type="button" onclick="openNewChatModal('quick')" class="px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/15 transition cursor-pointer">New Chat</button>
-                <button type="button" onclick="dismissContextWarningBar()" title="Dismiss" class="p-0.5 opacity-70 hover:opacity-100 transition cursor-pointer">&times;</button>
               </div>
             </div>
 
@@ -3570,7 +3528,7 @@
                   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-unjessBorder pb-4">
                     <div class="space-y-1">
                       <div class="flex items-center space-x-2.5">
-                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.7</span>
+                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.8</span>
                         <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60">
                           Go + Rust Native Engine • unjess.si
                         </span>
@@ -3582,7 +3540,7 @@
                       <!-- Status Pill -->
                       <span id="update-check-status-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center space-x-1.5 bg-zinc-900 border border-zinc-700/60 text-zinc-300">
                         <span id="update-status-badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span id="update-status-badge-text">Up to date (v3.2.7)</span>
+                        <span id="update-status-badge-text">Up to date (v3.2.8)</span>
                       </span>
 
                       <!-- Check for Updates Button -->
@@ -7892,8 +7850,8 @@
 
         const unifiedTimelineHtml = unifiedItems.map((item, itemIdx) => {
           const itemKey = `act_item_${turnIdx}_${item.id || itemIdx}`;
-          const isItemOpen = openDetailsKeys.has(itemKey);
           const itemRunning = item.status === 'running';
+          const isItemOpen = openDetailsKeys.has(itemKey) || (itemRunning && item.type === 'thinking' && !closedDetailsKeys.has(itemKey));
 
           // Solid, unclipped status dot (never clipped by overflow:hidden)
           let statusDotHtml = '';
@@ -7919,10 +7877,11 @@
 
           if (item.type === 'thinking') {
             iconHtml = `<i data-lucide="brain" class="w-3.5 h-3.5 text-purple-400 flex-shrink-0 mr-1.5"></i>`;
-            titleHtml = `<span class="text-slate-300 font-mono text-[11px]">${escapeHtml(item.title)}</span>`;
-            if (item.content) {
+            titleHtml = `<span class="${itemRunning ? 'live-thinking-title ' : ''}text-slate-300 font-mono text-[11px]">${escapeHtml(item.title)}</span>`;
+            const thinkBody = String(item.content || (itemRunning ? (turn.thinking || '') : '')).trim();
+            if (itemRunning || thinkBody) {
               bodyHtml = `
-                <pre data-scroll-key="think_scroll_${turnIdx}" data-autoscroll-bottom="${itemRunning ? 'true' : 'false'}" class="thinking-stream-pre mt-1 ml-6 mr-1 p-2.5 rounded-lg bg-black/70 border border-sky-500/20 text-slate-300 font-mono text-[10.5px] leading-relaxed max-h-56 overflow-y-auto whitespace-pre-wrap select-text">${escapeHtml(String(item.content).trim())}</pre>
+                <pre data-scroll-key="think_scroll_${turnIdx}" data-autoscroll-bottom="${itemRunning ? 'true' : 'false'}" class="thinking-stream-pre mt-1 ml-6 mr-1 p-2.5 rounded-lg bg-black/70 border border-sky-500/20 text-slate-300 font-mono text-[10.5px] leading-relaxed max-h-56 overflow-y-auto whitespace-pre-wrap select-text">${escapeHtml(thinkBody || 'Reasoning...')}</pre>
               `;
             }
           } else if (item.type === 'analysis') {
@@ -8575,6 +8534,14 @@
         if (liveWorkTitle) {
           liveWorkTitle.textContent = `Working (${durText})...`;
         }
+        const liveThinkTitle = liveCard.querySelector('.live-thinking-title');
+        if (liveThinkTitle) {
+          const runThinkStep = (pendingTurn.planningSteps || []).slice().reverse().find(s => s && s.type === 'thinking' && s.status === 'running');
+          const tDur = (runThinkStep && typeof runThinkStep.duration_s === 'number' && runThinkStep.duration_s > 0)
+            ? (runThinkStep.duration_s < 10 ? runThinkStep.duration_s.toFixed(1) + 's' : Math.round(runThinkStep.duration_s) + 's')
+            : durText;
+          liveThinkTitle.textContent = `Thinking... (${tDur})`;
+        }
       }
 
       if (liveCard._lastContentSig === currentContentSig) {
@@ -8588,14 +8555,15 @@
 
       // Fast path: if only thinking, step label, or text tokens streamed in (structure unchanged), update in-place without rebuilding DOM!
       if (liveCard._lastStructSig === structSig) {
-        if (thinkLen > 0 && (liveCard._lastThinkLen !== thinkLen || liveCard._lastThinkTail !== thinkTail)) {
+        const latestThinkStep = (pendingTurn.planningSteps || []).slice().reverse().find(s => s && s.type === 'thinking' && s.status === 'running');
+        const liveThinkText = String(pendingTurn.thinking || (latestThinkStep && latestThinkStep.detail) || '').trim();
+        if (liveThinkText && (liveCard._lastThinkLen !== liveThinkText.length || liveCard._lastThinkTail !== liveThinkText.slice(-16))) {
           const thinkPre = liveCard.querySelector('.thinking-stream-pre');
           if (thinkPre) {
-            const cleanThink = String(pendingTurn.thinking).trim();
             const key = thinkPre.getAttribute('data-scroll-key') || `think_scroll_${turnIdx}`;
             const saved = _innerScrollStateMap.get(key);
             const shouldStickBottom = !saved || saved.stickToBottom !== false;
-            thinkPre.textContent = cleanThink;
+            thinkPre.textContent = liveThinkText;
             if (shouldStickBottom) {
               thinkPre._programmaticScroll = true;
               thinkPre.scrollTop = thinkPre.scrollHeight;
@@ -8608,8 +8576,8 @@
               requestAnimationFrame(() => { thinkPre._programmaticScroll = false; });
             }
           }
-          liveCard._lastThinkLen = thinkLen;
-          liveCard._lastThinkTail = thinkTail;
+          liveCard._lastThinkLen = liveThinkText.length;
+          liveCard._lastThinkTail = liveThinkText.slice(-16);
         }
         // Only re-parse Markdown when pendingTurn.text actually changed, and defer Highlight.js/Mermaid until turn completion!
         if (liveCard._lastTextLen !== textLen || liveCard._lastTextTail !== textTail) {
@@ -9002,37 +8970,8 @@
       if (btn) {
         btn.title = `Context: ${formatCompactTok(stats.tokens)} / ${formatCompactTok(stats.autoBudget)} safe budget (${stats.effectivePct}%) — Click to compact`;
       }
-
-      const warnBar = document.getElementById('context-full-warning-bar');
-      const warnText = document.getElementById('context-warning-text');
-      const warnDot = document.getElementById('context-warning-dot');
-      if (warnBar) {
-        const convId = conv ? conv.id : '';
-        const shouldWarn = Boolean(convId && stats.effectivePct >= 75 && !_dismissedContextWarnByConv.has(convId));
-        warnBar.classList.toggle('hidden', !shouldWarn);
-        if (shouldWarn) {
-          const isCrit = stats.effectivePct >= 88;
-          warnBar.classList.toggle('is-critical', isCrit);
-          if (warnDot) {
-            warnDot.className = `w-2 h-2 rounded-full flex-shrink-0 animate-pulse ${isCrit ? 'bg-red-400' : 'bg-amber-400'}`;
-          }
-          if (warnText) {
-            warnText.textContent = isCrit
-              ? `Context almost full (${stats.effectivePct}% of ${formatCompactTok(stats.autoBudget)} safe budget) — compact or start a new chat`
-              : `Context is getting full (${stats.effectivePct}% of ${formatCompactTok(stats.autoBudget)} safe budget) — compact to keep accuracy high`;
-          }
-        }
-      }
     }
     window.updateComposerContextIndicator = updateComposerContextIndicator;
-
-    function dismissContextWarningBar() {
-      const conv = getActiveConversation();
-      if (conv && conv.id) _dismissedContextWarnByConv.add(conv.id);
-      const warnBar = document.getElementById('context-full-warning-bar');
-      if (warnBar) warnBar.classList.add('hidden');
-    }
-    window.dismissContextWarningBar = dismissContextWarningBar;
 
     function toggleComposerContextPopover(e) {
       if (e) e.stopPropagation();
@@ -12744,11 +12683,6 @@ function openNewChatModal(initialMode = 'quick') {
         btn.className = isMatch ? standardActive : standardInactive;
       });
 
-      const freehandNotice = document.getElementById('freehand-mode-notice');
-      if (freehandNotice) {
-        freehandNotice.classList.toggle('hidden', mode !== 'Freehand');
-      }
-
       // Update descriptions & placeholders
       const inspectorTitle = document.getElementById('inspector-mode-title');
       const badgeText = document.getElementById('badge-mode-text');
@@ -15153,10 +15087,21 @@ function openNewChatModal(initialMode = 'quick') {
       if (!Array.isArray(changelog) || changelog.length === 0) {
         changelog = [
           {
+            version: "3.2.8",
+            date: "2026-12-13",
+            title: "Unjess v3.2.8 - Compact Heavy Turns Fix, Live Thinking Stream & Cleaner Composer",
+            tag: "LATEST",
+            changes: [
+              "Fixed Compact button doing nothing on 2-3 turn chats containing a giant tool-heavy turn (>32 KB) by advancing the compaction cutoff past completed heavy turns",
+              "Fixed live Thinking stream not displaying while running (always renders .thinking-stream-pre, auto-opens active thinking block, and updates its live timer)",
+              "Removed the stacked Freehand and Context-full banners above the composer so the UI stays clean (Freehand tooltip + red context ring are sufficient)"
+            ]
+          },
+          {
             version: "3.2.7",
             date: "2026-12-13",
             title: "Unjess v3.2.7 - Freehand Mode (Frontier), Live Resource Meter & Self-Compaction Tool",
-            tag: "LATEST",
+            tag: "UPDATE",
             changes: [
               "Added Freehand Mode (pill next to Coding/Chat + /freehand) with a frontier-models-only advisory notice, ultra-lean ~200-word runtime prompt, and just 2 tools (run_command + compact_context)",
               "Added a live resource meter ([Meter: ctx | cost | time | step]) appended to tool results across all modes without busting the KV prompt cache",
@@ -15725,7 +15670,7 @@ function openNewChatModal(initialMode = 'quick') {
         if (resp && resp.ok) {
           const data = await resp.json();
           state.updates = data;
-          const currentVer = data.current_version || '3.2.7';
+          const currentVer = data.current_version || '3.2.8';
           const latestVer = data.latest_version || currentVer;
           const isAvailable = Boolean(data.update_available);
           state.updateAvailable = isAvailable;

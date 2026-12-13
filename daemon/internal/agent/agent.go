@@ -1917,7 +1917,7 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 	}
 
 	turns, _ := targetConv["turns"].([]any)
-	if len(turns) <= 2 {
+	if len(turns) == 0 {
 		return targetConv, nil
 	}
 
@@ -1934,7 +1934,32 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 		compactedUpTo = 0
 	}
 
+	// Default: keep the latest 2 turns verbatim so recent dialogue stays crisp.
+	// However, if those recent turns contain a giant tool-heavy turn (> 32 KB) or
+	// the user explicitly clicks Compact when <= 2 turns remain uncompacted, advance
+	// cutoff past completed heavy turns so Compact actually frees context space.
 	cutoff := len(turns) - 2
+	if cutoff < 0 {
+		cutoff = 0
+	}
+	remainingBytes := 0
+	for i := cutoff; i < len(turns); i++ {
+		if b, err := json.Marshal(turns[i]); err == nil {
+			remainingBytes += len(b)
+		}
+	}
+	if remainingBytes > 32*1024 || cutoff <= compactedUpTo {
+		// Compact all completed turns (leave a trailing user prompt uncompacted if it's currently running).
+		maxCutoff := len(turns)
+		if lastTm, ok := turns[len(turns)-1].(map[string]any); ok {
+			if role, _ := lastTm["role"].(string); role == "user" && maxCutoff > 1 {
+				maxCutoff = len(turns) - 1
+			}
+		}
+		if maxCutoff > cutoff {
+			cutoff = maxCutoff
+		}
+	}
 	if cutoff <= compactedUpTo {
 		return targetConv, nil
 	}
