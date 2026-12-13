@@ -491,12 +491,22 @@ func TestAttachmentsAndImagesProcessing(t *testing.T) {
 		},
 	}
 
-	llmImages, previewImages := processImages(images)
+	imgPrompt, llmImages, previewImages := processImages(tempDir, images)
 	if len(llmImages) != 1 || len(previewImages) != 1 {
 		t.Fatalf("expected 1 image, got llm=%d, prev=%d", len(llmImages), len(previewImages))
 	}
 	if llmImages[0].Name != "mockup.png" {
 		t.Errorf("expected mockup.png, got %s", llmImages[0].Name)
+	}
+	savedImg := filepath.Join(tempDir, ".unjess_attachments", "mockup.png")
+	if info, err := os.Stat(savedImg); err != nil || info.Size() == 0 {
+		t.Errorf("expected pasted/attached image to be saved on disk at %s, err=%v", savedImg, err)
+	}
+	if !strings.Contains(imgPrompt, `saved_path=".unjess_attachments/mockup.png"`) {
+		t.Errorf("expected imgPrompt to include saved_path to .unjess_attachments/mockup.png, got: %s", imgPrompt)
+	}
+	if previewImages[0]["saved_path"] != ".unjess_attachments/mockup.png" {
+		t.Errorf("expected previewImages saved_path=.unjess_attachments/mockup.png, got %v", previewImages[0]["saved_path"])
 	}
 	dataURL := previewImages[0]["data_url"].(string)
 	if !strings.HasPrefix(dataURL, "data:image/png;base64,") {
@@ -1968,13 +1978,13 @@ func TestTwoStageCompactionAndEightSectionCheckpoint(t *testing.T) {
 }
 
 func TestModelAwareCompactionBudgetsAndOverflowRecovery(t *testing.T) {
-	// 1. Model-aware budgets: cap autoCompact at 250k on 1M models to prevent context rot
+	// 1. Model-aware budgets: DeepSeek V4.1 Flash compacts earlier (110k) to prevent context-rot hallucinations
 	autoFlash, s1Flash, s2Flash := computeCompactionBudgets("deepseek-v4.1-flash:cloud", 0)
-	if autoFlash != 250000 {
-		t.Errorf("expected deepseek-v4.1-flash autoCompactTokens capped at 250000, got %d", autoFlash)
+	if autoFlash != 110000 {
+		t.Errorf("expected deepseek-v4.1-flash autoCompactTokens = 110000, got %d", autoFlash)
 	}
-	if s1Flash != 400000 || s2Flash != 600000 {
-		t.Errorf("expected 1M model pruning thresholds 400k/600k chars, got %d/%d", s1Flash, s2Flash)
+	if s1Flash != 200000 || s2Flash != 320000 {
+		t.Errorf("expected deepseek-v4.1-flash pruning thresholds 200k/320k chars, got %d/%d", s1Flash, s2Flash)
 	}
 
 	autoGemini, _, _ := computeCompactionBudgets("gemini-3.1-pro", 0)

@@ -3502,14 +3502,22 @@ func processAttachments(wsPath string, attachments []map[string]any) (string, []
 	return extraPrompt.String(), summaries
 }
 
-func processImages(images []map[string]any) ([]llm.ImageAttachment, []map[string]any) {
+func processImages(wsPath string, images []map[string]any) (string, []llm.ImageAttachment, []map[string]any) {
 	if len(images) == 0 {
-		return nil, nil
+		return "", nil, nil
 	}
+	var attDir string
+	if strings.TrimSpace(wsPath) != "" {
+		attDir = filepath.Join(wsPath, ".unjess_attachments")
+		_ = os.MkdirAll(attDir, 0755)
+	}
+
+	var extraPrompt strings.Builder
 	var llmImages []llm.ImageAttachment
 	var previewImages []map[string]any
+	stamp := time.Now().Format("20060102_150405")
 
-	for _, img := range images {
+	for i, img := range images {
 		rawName := fmt.Sprint(img["name"])
 		if rawName == "" || rawName == "<nil>" {
 			rawName = "image.png"
@@ -3529,6 +3537,49 @@ func processImages(images []map[string]any) ([]llm.ImageAttachment, []map[string
 			cleanData = cleanData[idx+1:]
 		}
 
+		savedRelPath := ""
+		savedBytes := 0
+		if attDir != "" && cleanData != "" {
+			if decoded, err := base64.StdEncoding.DecodeString(cleanData); err == nil && len(decoded) > 0 {
+				ext := strings.ToLower(filepath.Ext(cleanName))
+				if ext == "" {
+					switch strings.ToLower(mimeType) {
+					case "image/jpeg", "image/jpg":
+						ext = ".jpg"
+					case "image/webp":
+						ext = ".webp"
+					case "image/gif":
+						ext = ".gif"
+					default:
+						ext = ".png"
+					}
+					cleanName = cleanName + ext
+				}
+				base := strings.TrimSuffix(cleanName, filepath.Ext(cleanName))
+				finalName := cleanName
+				lowBase := strings.ToLower(base)
+				// Avoid overwriting generic clipboard paste names (e.g. image.png) across pastes.
+				isGeneric := lowBase == "image" || lowBase == "pasted-image" || lowBase == "clipboard" || lowBase == "screenshot"
+				if isGeneric {
+					finalName = fmt.Sprintf("%s_%s_%d%s", base, stamp, i+1, ext)
+				}
+				savedPath := filepath.Join(attDir, finalName)
+				if _, statErr := os.Stat(savedPath); statErr == nil {
+					finalName = fmt.Sprintf("%s_%s_%d%s", base, stamp, i+1, ext)
+					savedPath = filepath.Join(attDir, finalName)
+				}
+				if writeErr := os.WriteFile(savedPath, decoded, 0644); writeErr == nil {
+					savedRelPath = ".unjess_attachments/" + finalName
+					savedBytes = len(decoded)
+					cleanName = finalName
+					extraPrompt.WriteString(fmt.Sprintf(
+						"\n\n<attached_image name=\"%s\" saved_path=\"%s\" mime_type=\"%s\" bytes=\"%d\">The user attached/pasted this image. Its exact original bytes are saved on disk at %s — use that path directly if you need to inspect, copy, edit, or reference the file.</attached_image>",
+						finalName, savedRelPath, mimeType, savedBytes, savedRelPath,
+					))
+				}
+			}
+		}
+
 		llmImages = append(llmImages, llm.ImageAttachment{
 			Name:     cleanName,
 			MimeType: mimeType,
@@ -3539,13 +3590,18 @@ func processImages(images []map[string]any) ([]llm.ImageAttachment, []map[string
 		if !strings.HasPrefix(dataURL, "data:") {
 			dataURL = fmt.Sprintf("data:%s;base64,%s", mimeType, cleanData)
 		}
-		previewImages = append(previewImages, map[string]any{
+		prev := map[string]any{
 			"name":      cleanName,
 			"mime_type": mimeType,
 			"data_url":  dataURL,
-		})
+		}
+		if savedRelPath != "" {
+			prev["saved_path"] = savedRelPath
+			prev["size"] = savedBytes
+		}
+		previewImages = append(previewImages, prev)
 	}
-	return llmImages, previewImages
+	return extraPrompt.String(), llmImages, previewImages
 }
 
 // RunSubagentTask executes a focused task turn using the subagent's system prompt and workspace tools.
@@ -5749,6 +5805,8 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	effectivePrompt := resolveMentions(wsPath, req.Prompt)
 	attPrompt, attSummaries := processAttachments(wsPath, req.Attachments)
 	effectivePrompt += attPrompt
+	imgPrompt, llmImages, previewImages := processImages(wsPath, req.Images)
+	effectivePrompt += imgPrompt
 	if activeCaveman && activePonytail {
 		effectivePrompt += "\n\n[ACTIVE MODE OVERRIDE: [CAVEMAN] + [PONYTAIL] ENABLED — Respond in ultra-terse Caveman speak (drop articles/filler, fragments OK, technical terms exact, code blocks normal) AND write Lazy Senior Dev code (strict YAGNI, minimal necessary changes, zero speculative abstractions).]"
 	} else if activeCaveman {
@@ -5756,7 +5814,6 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	} else if activePonytail {
 		effectivePrompt += "\n\n[ACTIVE MODE OVERRIDE: [PONYTAIL] (LAZY SENIOR DEV) MODE ENABLED — Solve with the minimum necessary code. Strict YAGNI, zero speculative abstractions, zero unrequested features, terse explanations.]"
 	}
-	llmImages, previewImages := processImages(req.Images)
 
 	userTurn := map[string]any{
 		"id":          "turn_" + generateID(8),
@@ -6221,7 +6278,7 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 			if lastPromptTokens > estTokens {
 				estTokens = lastPromptTokens
 			}
-			if estTokens >= autoCompactTokens && len(messages) > 6 && autoCompactsThisTurn < 3 {
+			if estTokens >= autoCompactTokens && len(messages) > 4 && autoCompactsThisTurn < 3 {
 				compactBaseOpts := llm.ChatOptions{
 					Model:                 model,
 					Provider:              provider,
@@ -7878,11 +7935,28 @@ func (hm *HarnessManager) findConversationLocked(convID string) map[string]any {
 }
 
 // computeCompactionBudgets calculates model-aware intra-turn pruning thresholds (in chars)
-// and full auto-compaction trigger ceiling (in tokens, capped at 250k to prevent context rot on 1M+ windows).
+// and full auto-compaction trigger ceiling (in tokens, capped to prevent context rot on 1M+ windows).
 func computeCompactionBudgets(model string, contextOverride int) (autoCompactTokens int, stage1Chars int, stage2Chars int) {
 	limit := GetModelContextLimit(model, contextOverride)
 	if limit <= 0 {
 		limit = 32768
+	}
+
+	lower := strings.ToLower(model)
+	// DeepSeek V4.1 Flash advertises a 1M context window, but starts experiencing context rot
+	// and hallucinations well before 250k tokens in long tool-heavy coding sessions.
+	// Compact & prune aggressively earlier so it stays sharp and reliable.
+	if strings.Contains(lower, "deepseek-v4.1-flash") || strings.Contains(lower, "dsflash") {
+		autoCompactTokens = 110000
+		if contextOverride > 0 {
+			if ov := int(float64(limit) * 0.65); ov < autoCompactTokens {
+				autoCompactTokens = ov
+			}
+		}
+		if autoCompactTokens < 16000 {
+			autoCompactTokens = 16000
+		}
+		return autoCompactTokens, 200000, 320000
 	}
 
 	autoCompactTokens = int(float64(limit) * 0.65)
@@ -7902,7 +7976,7 @@ func computeCompactionBudgets(model string, contextOverride int) (autoCompactTok
 		stage1Chars = 400000
 	}
 
-	// Stage-2 fallback pruning: ~45% of window (in chars), clamped [160k, 600k]
+	// Stage-2 fallback pruning: ~45% of window (in chars, ~4 chars/token), clamped [160k, 600k]
 	stage2Chars = int(float64(limit) * 4.0 * 0.45)
 	if stage2Chars < 160000 {
 		stage2Chars = 160000

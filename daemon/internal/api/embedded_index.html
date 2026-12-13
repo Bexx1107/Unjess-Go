@@ -1781,6 +1781,53 @@
       background: #dc2626 !important;
       color: #ffffff !important;
     }
+    /* Composer Context Window Ring & Popover */
+    #btn-composer-context {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 6px;
+      border-radius: 7px;
+      color: var(--fg-secondary, #94a3b8);
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+    #btn-composer-context:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--fg, #ffffff);
+    }
+    html.light #btn-composer-context:hover {
+      background: rgba(0, 0, 0, 0.06);
+      color: var(--fg, #18181b);
+    }
+    #composer-context-popover {
+      background: var(--pad, #1b1b1e);
+      border: 1px solid var(--divider, rgba(255, 255, 255, 0.1));
+      color: var(--fg, #f4f4f5);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+    }
+    html.light #composer-context-popover {
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.12);
+    }
+    #context-full-warning-bar {
+      background: rgba(245, 158, 11, 0.10);
+      border-color: rgba(245, 158, 11, 0.35);
+      color: #fcd34d;
+    }
+    #context-full-warning-bar.is-critical {
+      background: rgba(239, 68, 68, 0.12);
+      border-color: rgba(239, 68, 68, 0.42);
+      color: #fca5a5;
+    }
+    html.light #context-full-warning-bar {
+      background: rgba(245, 158, 11, 0.12);
+      border-color: rgba(217, 119, 6, 0.35);
+      color: #92400e;
+    }
+    html.light #context-full-warning-bar.is-critical {
+      background: rgba(239, 68, 68, 0.10);
+      border-color: rgba(220, 38, 38, 0.35);
+      color: #991b1b;
+    }
   </style>
 </head>
 <body class="bg-unjessBg text-slate-200 font-sans min-h-0 flex flex-col overflow-hidden antialiased select-none" style="height: var(--app-height, 100dvh); max-height: var(--app-height, 100dvh);">
@@ -1801,7 +1848,7 @@
       </div>
       <button id="btn-header-version" type="button" class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-lg text-[10px] font-mono transition cursor-pointer select-none" style="background:var(--well);box-shadow:var(--recess);color:var(--fg-secondary);" title="Unjess Version & Updates (Click to check)">
         <span id="header-version-dot" class="hidden w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span id="header-version-text">v3.2.3</span>
+        <span id="header-version-text">v3.2.4</span>
       </button>
       <span id="backend-status-pill" class="!hidden">
         <span id="backend-status-dot"></span>
@@ -2114,10 +2161,19 @@
                   <i data-lucide="scissors" class="w-3 h-3"></i>
                   <span>Ponytail</span>
                 </button>
-                <button type="button" id="btn-dock-compact" onclick="compactActiveConversation()" title="Compact & summarize old tool outputs in this conversation (/compact)" class="px-2 py-0.5 rounded-md bg-zinc-900/80 hover:bg-zinc-800 text-zinc-400 hover:text-sky-300 border border-white/10 hover:border-sky-500/30 text-[10px] font-mono transition flex items-center space-x-1 flex-shrink-0">
-                  <i data-lucide="minimize-2" class="w-3 h-3 text-sky-400"></i>
-                  <span>Compact</span>
-                </button>
+              </div>
+            </div>
+
+            <!-- Context Getting Full Notification Bar (auto-shown at >= 75% of effective budget) -->
+            <div id="context-full-warning-bar" class="hidden max-w-4xl mx-auto mb-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-mono flex items-center justify-between gap-2 select-none">
+              <div class="flex items-center space-x-2 min-w-0">
+                <span id="context-warning-dot" class="w-2 h-2 rounded-full bg-amber-400 flex-shrink-0 animate-pulse"></span>
+                <span id="context-warning-text" class="truncate">Context is getting full — compact to free up space</span>
+              </div>
+              <div class="flex items-center space-x-1.5 flex-shrink-0">
+                <button type="button" onclick="compactActiveConversation()" class="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 font-semibold transition cursor-pointer">Compact</button>
+                <button type="button" onclick="openNewChatModal('quick')" class="px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/15 transition cursor-pointer">New Chat</button>
+                <button type="button" onclick="dismissContextWarningBar()" title="Dismiss" class="p-0.5 opacity-70 hover:opacity-100 transition cursor-pointer">&times;</button>
               </div>
             </div>
 
@@ -2170,6 +2226,44 @@
                   <button id="btn-dock-attach" class="hover:text-white p-1 rounded hover:bg-slate-800 transition" title="Insert @file reference from workspace"><i data-lucide="file-code" class="w-4 h-4"></i></button>
                   <button id="btn-dock-search" class="hover:text-white p-1 rounded hover:bg-slate-800 transition" title="Toggle Web Search tool"><i data-lucide="globe" class="w-4 h-4"></i></button>
                   <button id="btn-dock-terminal" class="hover:text-white p-1 rounded hover:bg-slate-800 transition" title="Open Workspace Terminal"><i data-lucide="terminal" class="w-4 h-4"></i></button>
+                  <!-- Context Window Ring Icon + Compact Popover -->
+                  <div class="relative">
+                    <button id="btn-composer-context" type="button" onclick="toggleComposerContextPopover(event)" title="Context Window Usage — Click to compact">
+                      <svg width="16" height="16" viewBox="0 0 18 18" class="-rotate-90 flex-shrink-0" aria-hidden="true">
+                        <circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="2"></circle>
+                        <circle id="composer-context-ring" cx="9" cy="9" r="6.5" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-dasharray="40.84" stroke-dashoffset="40.84"></circle>
+                      </svg>
+                      <span id="composer-context-pct-mini" class="text-[10px] font-mono tabular-nums">0%</span>
+                    </button>
+                    <div id="composer-context-popover" class="hidden absolute bottom-full left-0 mb-2 w-72 rounded-xl p-3 z-50 text-xs select-none">
+                      <div class="flex items-center justify-between mb-2">
+                        <span class="font-semibold text-[11px] tracking-tight">Context Window</span>
+                        <div class="flex items-center space-x-2">
+                          <span id="composer-context-pct-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded" style="background:var(--well);color:var(--fg);">0%</span>
+                          <button type="button" onclick="closeComposerContextPopover(); openUsageContextModal('context');" class="text-[10px] font-mono opacity-70 hover:opacity-100 underline cursor-pointer">Details</button>
+                        </div>
+                      </div>
+                      <div class="w-full h-1.5 rounded-full overflow-hidden mb-1.5" style="background:var(--well);">
+                        <div id="composer-context-bar-fill" class="h-full rounded-full transition-all duration-200" style="width:0%;background:#94a3b8;"></div>
+                      </div>
+                      <div class="flex items-center justify-between text-[10px] font-mono mb-3" style="color:var(--fg-secondary);">
+                        <span id="composer-context-tokens-label">0 / 200k tokens</span>
+                        <span id="composer-context-budget-label">Auto @ 130k</span>
+                      </div>
+                      <div class="grid grid-cols-2 gap-1.5 mb-2.5">
+                        <button type="button" onclick="closeComposerContextPopover(); compactActiveConversation();" class="flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition cursor-pointer" style="background:var(--primary-bg);color:var(--primary-fg);">
+                          <span>Compact Now</span>
+                        </button>
+                        <button type="button" onclick="closeComposerContextPopover(); openNewChatModal('quick');" class="flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition cursor-pointer" style="background:var(--well);border-color:var(--divider);color:var(--fg);">
+                          <span>New Chat</span>
+                        </button>
+                      </div>
+                      <label class="flex items-center justify-between pt-2 border-t text-[11px] cursor-pointer" style="border-color:var(--divider);color:var(--fg-secondary);">
+                        <span>Auto-compact when full</span>
+                        <input id="composer-auto-compact-toggle" type="checkbox" checked onchange="toggleComposerAutoCompact(this.checked)" class="rounded accent-emerald-500 cursor-pointer" />
+                      </label>
+                    </div>
+                  </div>
                 </div>
 
                 <!-- Right: Bottom Model Selector & Send Button -->
@@ -3463,7 +3557,7 @@
                   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-unjessBorder pb-4">
                     <div class="space-y-1">
                       <div class="flex items-center space-x-2.5">
-                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.3</span>
+                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.4</span>
                         <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60">
                           Go + Rust Native Engine • unjess.si
                         </span>
@@ -3475,7 +3569,7 @@
                       <!-- Status Pill -->
                       <span id="update-check-status-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center space-x-1.5 bg-zinc-900 border border-zinc-700/60 text-zinc-300">
                         <span id="update-status-badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span id="update-status-badge-text">Up to date (v3.2.3)</span>
+                        <span id="update-status-badge-text">Up to date (v3.2.4)</span>
                       </span>
 
                       <!-- Check for Updates Button -->
@@ -8175,6 +8269,9 @@
 
       const ctxCountEl = document.getElementById('inspector-context-count');
       if (ctxCountEl) ctxCountEl.textContent = `${turns.length} turns`;
+      if (typeof updateComposerContextIndicator === 'function') {
+        updateComposerContextIndicator(conv);
+      }
 
       // Change detection: avoid wiping innerHTML during live polling if nothing changed
       const currentFingerprint = computeTurnsFingerprint(turns);
@@ -8775,6 +8872,9 @@
           if (typeof renderRightInspector === 'function') {
             renderRightInspector();
           }
+          if (typeof updateComposerContextIndicator === 'function') {
+            updateComposerContextIndicator(getActiveConversation());
+          }
 
           showToast('Conversation context compacted', 'success');
         } else {
@@ -8786,6 +8886,161 @@
       }
     }
     window.compactActiveConversation = compactActiveConversation;
+
+    const _dismissedContextWarnByConv = new Set();
+
+    function computeComposerContextStats(conv) {
+      const activeModLower = (state.selectedModel || '').toLowerCase();
+      let modelLimit = 200000;
+      if (activeModLower.includes('deepseek-v4.1-flash') || activeModLower.includes('dsflash') || activeModLower.includes('qwen3.8-flash') || activeModLower.includes('minimax-m2.7') || activeModLower.includes('gemini')) {
+        modelLimit = 1000000;
+      } else if (activeModLower.includes('deepseek-v4') || activeModLower.includes('qwen3') || activeModLower.includes('kimi') || activeModLower.includes('glm-5') || activeModLower.endsWith(':cloud')) {
+        modelLimit = 262144;
+      } else if (activeModLower.includes('qwen')) {
+        modelLimit = 131072;
+      }
+
+      // Effective auto-compact ceiling mirrors backend computeCompactionBudgets()
+      let autoBudget = Math.min(250000, Math.max(16000, Math.round(modelLimit * 0.65)));
+      if (activeModLower.includes('deepseek-v4.1-flash') || activeModLower.includes('dsflash')) {
+        autoBudget = 110000;
+      }
+
+      let tokens = 4780; // base system prompt + tool schemas + memory
+      if (conv) {
+        const turns = Array.isArray(conv.turns) ? conv.turns : [];
+        const startIdx = Math.max(0, Number(conv.compacted_up_to || 0));
+        if (conv.compacted_summary) {
+          tokens += Math.max(1, Math.round(String(conv.compacted_summary).length / 3.8));
+        }
+        for (let i = startIdx; i < turns.length; i++) {
+          const t = turns[i];
+          if (!t) continue;
+          tokens += Math.max(1, Math.round(String(t.text || '').length / 3.8));
+          if (Array.isArray(t.images) && t.images.length) {
+            tokens += t.images.length * 1024;
+          }
+          if (Array.isArray(t.toolCalls)) {
+            for (const tc of t.toolCalls) {
+              tokens += Math.max(1, Math.round(JSON.stringify(tc).length / 3.8));
+            }
+          }
+        }
+      }
+
+      // Display percentage against effective safe budget so 1M flash models warn before context rot
+      const effectivePct = Math.min(100, Math.max(0, Math.round((tokens / autoBudget) * 100)));
+      return { tokens, modelLimit, autoBudget, effectivePct };
+    }
+
+    function formatCompactTok(n) {
+      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
+      if (n >= 1000) return `${Math.round(n / 1000)}k`;
+      return String(n);
+    }
+
+    function updateComposerContextIndicator(conv) {
+      const stats = computeComposerContextStats(conv);
+      const ring = document.getElementById('composer-context-ring');
+      const miniPct = document.getElementById('composer-context-pct-mini');
+      const badgePct = document.getElementById('composer-context-pct-badge');
+      const barFill = document.getElementById('composer-context-bar-fill');
+      const tokLabel = document.getElementById('composer-context-tokens-label');
+      const budgetLabel = document.getElementById('composer-context-budget-label');
+      const btn = document.getElementById('btn-composer-context');
+
+      const circ = 40.84;
+      const offset = circ * (1 - stats.effectivePct / 100);
+      const color = stats.effectivePct >= 85 ? '#ef4444' : (stats.effectivePct >= 70 ? '#f59e0b' : '#94a3b8');
+
+      if (ring) {
+        ring.style.strokeDashoffset = String(offset.toFixed(2));
+        ring.style.stroke = color;
+      }
+      if (miniPct) {
+        miniPct.textContent = `${stats.effectivePct}%`;
+        miniPct.style.color = stats.effectivePct >= 70 ? color : '';
+      }
+      if (badgePct) badgePct.textContent = `${stats.effectivePct}%`;
+      if (barFill) {
+        barFill.style.width = `${stats.effectivePct}%`;
+        barFill.style.background = color;
+      }
+      if (tokLabel) tokLabel.textContent = `${formatCompactTok(stats.tokens)} / ${formatCompactTok(stats.modelLimit)} tokens`;
+      if (budgetLabel) budgetLabel.textContent = `Auto @ ${formatCompactTok(stats.autoBudget)}`;
+      if (btn) {
+        btn.title = `Context: ${formatCompactTok(stats.tokens)} / ${formatCompactTok(stats.autoBudget)} safe budget (${stats.effectivePct}%) — Click to compact`;
+      }
+
+      const warnBar = document.getElementById('context-full-warning-bar');
+      const warnText = document.getElementById('context-warning-text');
+      const warnDot = document.getElementById('context-warning-dot');
+      if (warnBar) {
+        const convId = conv ? conv.id : '';
+        const shouldWarn = Boolean(convId && stats.effectivePct >= 75 && !_dismissedContextWarnByConv.has(convId));
+        warnBar.classList.toggle('hidden', !shouldWarn);
+        if (shouldWarn) {
+          const isCrit = stats.effectivePct >= 88;
+          warnBar.classList.toggle('is-critical', isCrit);
+          if (warnDot) {
+            warnDot.className = `w-2 h-2 rounded-full flex-shrink-0 animate-pulse ${isCrit ? 'bg-red-400' : 'bg-amber-400'}`;
+          }
+          if (warnText) {
+            warnText.textContent = isCrit
+              ? `Context almost full (${stats.effectivePct}% of ${formatCompactTok(stats.autoBudget)} safe budget) — compact or start a new chat`
+              : `Context is getting full (${stats.effectivePct}% of ${formatCompactTok(stats.autoBudget)} safe budget) — compact to keep accuracy high`;
+          }
+        }
+      }
+    }
+    window.updateComposerContextIndicator = updateComposerContextIndicator;
+
+    function dismissContextWarningBar() {
+      const conv = getActiveConversation();
+      if (conv && conv.id) _dismissedContextWarnByConv.add(conv.id);
+      const warnBar = document.getElementById('context-full-warning-bar');
+      if (warnBar) warnBar.classList.add('hidden');
+    }
+    window.dismissContextWarningBar = dismissContextWarningBar;
+
+    function toggleComposerContextPopover(e) {
+      if (e) e.stopPropagation();
+      const pop = document.getElementById('composer-context-popover');
+      if (!pop) return;
+      const willOpen = pop.classList.contains('hidden');
+      pop.classList.toggle('hidden', !willOpen);
+      if (willOpen) {
+        updateComposerContextIndicator(getActiveConversation());
+        const mainChk = document.getElementById('settings-enable-compaction');
+        const popChk = document.getElementById('composer-auto-compact-toggle');
+        if (mainChk && popChk) popChk.checked = mainChk.checked;
+      }
+    }
+    window.toggleComposerContextPopover = toggleComposerContextPopover;
+
+    function closeComposerContextPopover() {
+      const pop = document.getElementById('composer-context-popover');
+      if (pop) pop.classList.add('hidden');
+    }
+    window.closeComposerContextPopover = closeComposerContextPopover;
+
+    async function toggleComposerAutoCompact(enabled) {
+      const mainChk = document.getElementById('settings-enable-compaction');
+      if (mainChk) mainChk.checked = Boolean(enabled);
+      if (typeof saveAllSettings === 'function') {
+        await saveAllSettings();
+      }
+      showToast(enabled ? 'Auto-compact enabled' : 'Auto-compact disabled', 'info');
+    }
+    window.toggleComposerAutoCompact = toggleComposerAutoCompact;
+
+    document.addEventListener('click', (e) => {
+      const pop = document.getElementById('composer-context-popover');
+      const btn = document.getElementById('btn-composer-context');
+      if (!pop || pop.classList.contains('hidden')) return;
+      if (pop.contains(e.target) || (btn && btn.contains(e.target))) return;
+      pop.classList.add('hidden');
+    });
 
     state.inspectorView = state.inspectorView || 'diffs';
 
@@ -14579,6 +14834,7 @@ function openNewChatModal(initialMode = 'quick') {
         setChecked('settings-strict-workspace-sandbox', strictSandbox);
         syncStrictSandboxUI(strictSandbox);
         setChecked('settings-enable-compaction', s.enable_compaction !== undefined ? s.enable_compaction : true);
+        setChecked('composer-auto-compact-toggle', s.enable_compaction !== undefined ? s.enable_compaction : true);
         setChecked('settings-enable-stuck', s.enable_stuck_detection !== undefined ? s.enable_stuck_detection : true);
         const completionSoundEnabled = s.enable_completion_sound !== undefined ? Boolean(s.enable_completion_sound) : true;
         state.enableCompletionSound = completionSoundEnabled;
@@ -14836,10 +15092,21 @@ function openNewChatModal(initialMode = 'quick') {
       if (!Array.isArray(changelog) || changelog.length === 0) {
         changelog = [
           {
+            version: "3.2.4",
+            date: "2026-12-13",
+            title: "Unjess v3.2.4 - Disk-Saved Pasted Images, DeepSeek Flash Compaction & Composer Context Ring",
+            tag: "LATEST",
+            changes: [
+              "Saved all Ctrl+V pasted and attached images to .unjess_attachments/ on disk with exact original bytes and injected their saved_path into the agent prompt",
+              "Lowered DeepSeek V4.1 Flash auto-compaction ceiling to 110k tokens (and earlier 200k/320k char tool pruning) to prevent context-rot hallucinations",
+              "Replaced the standalone Compact button with a circular context-window ring icon & popover inside the composer (with Compact Now, New Chat, and Auto-Compact toggle) plus an inline warning bar when context gets full"
+            ]
+          },
+          {
             version: "3.2.3",
             date: "2026-12-09",
             title: "Unjess v3.2.3 - Frameless Custom Desktop Title Bar",
-            tag: "LATEST",
+            tag: "UPDATE",
             changes: [
               "Replaced the native Windows title bar with a unified frameless header bar featuring integrated minimize, maximize/restore, and close controls",
               "Added native window dragging across empty header space, double-click to maximize/restore, and automatic maximize icon sync with Windows Snap"
@@ -15364,7 +15631,7 @@ function openNewChatModal(initialMode = 'quick') {
         if (resp && resp.ok) {
           const data = await resp.json();
           state.updates = data;
-          const currentVer = data.current_version || '3.2.3';
+          const currentVer = data.current_version || '3.2.4';
           const latestVer = data.latest_version || currentVer;
           const isAvailable = Boolean(data.update_available);
           state.updateAvailable = isAvailable;

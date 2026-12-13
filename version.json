@@ -1,33 +1,44 @@
 ﻿{
-    "version":  "3.2.3",
-    "published_at":  "2026-12-09",
+    "version":  "3.2.4",
+    "published_at":  "2026-12-13",
     "channel":  "stable",
-    "download_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/Unjess.exe",
-    "installer_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/Unjess-Setup.exe",
-    "portable_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/Unjess-Portable-win64.zip",
-    "webview2_loader_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/WebView2Loader.dll",
-    "daemon_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/unjessd.exe",
-    "cli_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/unjess-cli.exe",
-    "desktop_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/unjess-linux-desktop-amd64",
+    "download_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.4/Unjess.exe",
+    "installer_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.4/Unjess-Setup.exe",
+    "portable_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.4/Unjess-Portable-win64.zip",
+    "webview2_loader_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.4/WebView2Loader.dll",
+    "daemon_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.4/unjessd.exe",
+    "cli_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.4/unjess-cli.exe",
+    "desktop_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.4/unjess-linux-desktop-amd64",
     "desktop_linux_amd64_sha256":  "f416e6d8cdc45c60a6b5bc396410ee56fb99c4229f209d3eb532ce09fbe4209c",
-    "cli_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/unjess-linux-amd64",
-    "cli_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/unjess-linux-arm64",
-    "daemon_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/unjessd-linux-amd64",
-    "daemon_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.3/unjessd-linux-arm64",
-    "sha256":  "1ed71e965e1209b167c61cd9a961b11ecee50bd191995d5ec5e8a5e25d8793b6",
-    "installer_sha256":  "a1f0292dcb33a7f21b77b79dc4e86b7cd7379d69205a74b39dd5e9d770850a6d",
-    "portable_sha256":  "1a4647dab92ae52e006d8dc852c6c9e214f7aab14ef2c654f4939c108ed0dc7e",
-    "daemon_sha256":  "0faa486a62a6849401cc68aae600beb119f32a7f00739264564834b4d9ef6848",
-    "cli_sha256":  "f77c76f1953873d53a7a08b922496e9f1c6bb360d96353635446de4547816293",
-    "desktop_sha256":  "1ed71e965e1209b167c61cd9a961b11ecee50bd191995d5ec5e8a5e25d8793b6",
+    "cli_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.4/unjess-linux-amd64",
+    "cli_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.4/unjess-linux-arm64",
+    "daemon_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.4/unjessd-linux-amd64",
+    "daemon_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.2.4/unjessd-linux-arm64",
+    "sha256":  "e5cbf9c67e8167ee364bb78bc000a3667712930fe804bd26d6cbf162e5becb00",
+    "installer_sha256":  "b1091412add29d89bc619518792061c3632e2ce10dd78b84a97d6018a73169e7",
+    "portable_sha256":  "76015a596e5f75d432ca4cd90a1ea432898698710ed80a9b8d59b6e2abca2a8c",
+    "daemon_sha256":  "ce47a20eee2b2d045a948c9f11b36bd6fce5cc62c1dcbfdcffa8c3882ec5d60a",
+    "cli_sha256":  "ff1803b30d861fdd03e9efb3656f0f286c8b7edf6e20ee1bfef8af51cc677c19",
+    "desktop_sha256":  "e5cbf9c67e8167ee364bb78bc000a3667712930fe804bd26d6cbf162e5becb00",
     "webview2_loader_sha256":  "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5",
-    "notes":  "Unjess v3.2.3 - Frameless Custom Desktop Title Bar.",
+    "notes":  "Unjess v3.2.4 - Disk-Saved Pasted Images, DeepSeek Flash Compaction \u0026 Composer Context Ring.",
     "changelog":  [
+                      {
+                          "version":  "3.2.4",
+                          "date":  "2026-12-13",
+                          "title":  "Unjess v3.2.4 - Disk-Saved Pasted Images, DeepSeek Flash Compaction \u0026 Composer Context Ring",
+                          "tag":  "LATEST",
+                          "changes":  [
+                                          "Saved all Ctrl+V pasted and attached images to .unjess_attachments/ on disk with exact original bytes and injected their saved_path into the agent prompt",
+                                          "Lowered DeepSeek V4.1 Flash auto-compaction ceiling to 110k tokens (and earlier 200k/320k char tool pruning) to prevent context-rot hallucinations",
+                                          "Replaced the standalone Compact button with a circular context-window ring icon \u0026 popover inside the composer (with Compact Now, New Chat, and Auto-Compact toggle) plus an inline warning bar when context gets full"
+                                      ]
+                      },
                       {
                           "version":  "3.2.3",
                           "date":  "2026-12-09",
                           "title":  "Unjess v3.2.3 - Frameless Custom Desktop Title Bar",
-                          "tag":  "LATEST",
+                          "tag":  "UPDATE",
                           "changes":  [
                                           "Replaced the native Windows title bar with a unified frameless header bar featuring integrated minimize, maximize/restore, and close controls",
                                           "Added native window dragging across empty header space, double-click to maximize/restore, and automatic maximize icon sync with Windows Snap"
@@ -166,7 +177,7 @@
                                           "Eliminated cross-turn tool history amnesia: buildConversationHistoryMessages now preserves all file-mutating tool calls and final verification steps instead of dropping calls after step 12",
                                           "Fixed CompactConversation live-turn struct extraction, auto-attached PLAN.md into \u003cworkspace_overview\u003e, and silenced pre-exit scratch cleanup so internal checks never hijack user-facing replies",
                                           "Added Antigravity / OpenCode communication \u0026 work-efficiency protocol (direct answer first, clear \u0027What Works vs. What Is Missing\u0027 structure, batched commands, and no unsolicited desktop GUI hijacking)",
-                                          "Added instant multi-token Model Search, â˜… Starred model pinning (persisted to config.yaml), GFM Markdown table/list/link renderer, and separate \u0027Ollama Cloud (Local)\u0027 vs. \u0027Ollama API\u0027 routing"
+                                          "Added instant multi-token Model Search, Ã¢Ëœâ€¦ Starred model pinning (persisted to config.yaml), GFM Markdown table/list/link renderer, and separate \u0027Ollama Cloud (Local)\u0027 vs. \u0027Ollama API\u0027 routing"
                                       ]
                       },
                       {
@@ -175,8 +186,8 @@
                           "title":  "Unjess v3.1.0 - Native Sidebar Browser (WebView2), Persistent Sessions \u0026 Transient Retry Hardening",
                           "tag":  "UPDATE",
                           "changes":  [
-                                          "Added embedded Native Sidebar Browser (child WebView2) docked in the Right Inspector (Diffs | Browser | Controls) â€” zero iframe restrictions, real GPU rendering, persistent logins, and no headless CDP bot flags",
-                                          "Added instant multi-token Model Search (with Arrow/Enter keyboard navigation) and Starred Favorites (â˜… Starred always pinned to the top across selectors and persisted to config.yaml)",
+                                          "Added embedded Native Sidebar Browser (child WebView2) docked in the Right Inspector (Diffs | Browser | Controls) Ã¢â‚¬â€ zero iframe restrictions, real GPU rendering, persistent logins, and no headless CDP bot flags",
+                                          "Added instant multi-token Model Search (with Arrow/Enter keyboard navigation) and Starred Favorites (Ã¢Ëœâ€¦ Starred always pinned to the top across selectors and persisted to config.yaml)",
                                           "Separated local Ollama Cloud (:cloud) models into \u0027Ollama Cloud (Local)\u0027 routed via local localhost:11434 vs direct \u0027Ollama API\u0027 (ollama.com)",
                                           "Added automatic exponential backoff retries for transient upstream LLM errors (503, 429, 502, 504, 529), orphaned workspace pruning, workspace removal endpoints, and skill folder frontmatter normalization"
                                       ]

@@ -90,10 +90,21 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.2.4",
+			Date:    "2026-12-13",
+			Title:   "Unjess v3.2.4 - Disk-Saved Pasted Images, DeepSeek Flash Compaction & Composer Context Ring",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Saved all Ctrl+V pasted and attached images to .unjess_attachments/ on disk with exact original bytes and injected their saved_path into the agent prompt",
+				"Lowered DeepSeek V4.1 Flash auto-compaction ceiling to 110k tokens (and earlier 200k/320k char tool pruning) to prevent context-rot hallucinations",
+				"Replaced the standalone Compact button with a circular context-window ring icon & popover inside the composer (with Compact Now, New Chat, and Auto-Compact toggle) plus an inline warning bar when context gets full",
+			},
+		},
+		{
 			Version: "3.2.3",
 			Date:    "2026-12-09",
 			Title:   "Unjess v3.2.3 - Frameless Custom Desktop Title Bar",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Replaced the native Windows title bar with a unified frameless header bar featuring integrated minimize, maximize/restore, and close controls",
 				"Added native window dragging across empty header space, double-click to maximize/restore, and automatic maximize icon sync with Windows Snap",
