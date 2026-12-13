@@ -1865,6 +1865,38 @@
     html.light .exec-policy-opt:hover {
       background: rgba(0, 0, 0, 0.05);
     }
+    /* Running Background Tasks Pill & Popover */
+    #btn-bg-tasks {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 7px;
+      font-size: 10.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: var(--fg-secondary, #a1a1aa);
+      background: var(--well, rgba(255, 255, 255, 0.04));
+      border: 1px solid var(--divider, rgba(255, 255, 255, 0.08));
+      transition: background-color 120ms ease, color 120ms ease;
+      cursor: pointer;
+    }
+    #btn-bg-tasks:hover {
+      color: var(--fg, #ffffff);
+      background: rgba(255, 255, 255, 0.08);
+    }
+    html.light #btn-bg-tasks:hover {
+      background: rgba(0, 0, 0, 0.06);
+      color: var(--fg, #18181b);
+    }
+    #bg-tasks-popover {
+      background: var(--pad, #1b1b1e);
+      border: 1px solid var(--divider, rgba(255, 255, 255, 0.1));
+      color: var(--fg, #f4f4f5);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+    }
+    html.light #bg-tasks-popover {
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.12);
+    }
   </style>
 </head>
 <body class="bg-unjessBg text-slate-200 font-sans min-h-0 flex flex-col overflow-hidden antialiased select-none" style="height: var(--app-height, 100dvh); max-height: var(--app-height, 100dvh);">
@@ -1885,7 +1917,7 @@
       </div>
       <button id="btn-header-version" type="button" class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-lg text-[10px] font-mono transition cursor-pointer select-none" style="background:var(--well);box-shadow:var(--recess);color:var(--fg-secondary);" title="Unjess Version & Updates (Click to check)">
         <span id="header-version-dot" class="hidden w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span id="header-version-text">v3.2.9</span>
+        <span id="header-version-text">v3.2.10</span>
       </button>
       <span id="backend-status-pill" class="!hidden">
         <span id="backend-status-dot"></span>
@@ -2289,6 +2321,20 @@
                         <span>Auto-compact when full</span>
                         <input id="composer-auto-compact-toggle" type="checkbox" checked onchange="toggleComposerAutoCompact(this.checked)" class="rounded accent-emerald-500 cursor-pointer" />
                       </label>
+                    </div>
+                  </div>
+                  <!-- Running Background Tasks Pill & Popover (auto-hidden when 0 tasks running) -->
+                  <div id="bg-tasks-wrapper" class="relative hidden">
+                    <button id="btn-bg-tasks" type="button" onclick="toggleBgTasksPopover(event)" title="View or stop running background tasks / servers">
+                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse flex-shrink-0"></span>
+                      <span id="bg-tasks-count-label">1 task running</span>
+                    </button>
+                    <div id="bg-tasks-popover" class="hidden absolute bottom-full left-0 mb-2 w-80 max-w-[90vw] rounded-xl p-2.5 z-50 text-xs select-none">
+                      <div class="flex items-center justify-between px-1.5 pb-1.5 mb-1.5 border-b" style="border-color:var(--divider);">
+                        <span class="font-semibold text-[11px] tracking-tight">Background Tasks</span>
+                        <span id="bg-tasks-popover-sub" class="text-[10px] font-mono" style="color:var(--fg-secondary);">running</span>
+                      </div>
+                      <div id="bg-tasks-list" class="space-y-1.5 max-h-56 overflow-y-auto"></div>
                     </div>
                   </div>
                 </div>
@@ -3616,7 +3662,7 @@
                   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-unjessBorder pb-4">
                     <div class="space-y-1">
                       <div class="flex items-center space-x-2.5">
-                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.9</span>
+                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.10</span>
                         <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60">
                           Go + Rust Native Engine • unjess.si
                         </span>
@@ -3628,7 +3674,7 @@
                       <!-- Status Pill -->
                       <span id="update-check-status-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center space-x-1.5 bg-zinc-900 border border-zinc-700/60 text-zinc-300">
                         <span id="update-status-badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span id="update-status-badge-text">Up to date (v3.2.9)</span>
+                        <span id="update-status-badge-text">Up to date (v3.2.10)</span>
                       </span>
 
                       <!-- Check for Updates Button -->
@@ -9102,6 +9148,124 @@
       const epBtn = document.getElementById('btn-exec-policy');
       if (epPop && !epPop.classList.contains('hidden') && !epPop.contains(e.target) && !(epBtn && epBtn.contains(e.target))) {
         epPop.classList.add('hidden');
+      }
+      const bgPop = document.getElementById('bg-tasks-popover');
+      const bgBtn = document.getElementById('btn-bg-tasks');
+      if (bgPop && !bgPop.classList.contains('hidden') && !bgPop.contains(e.target) && !(bgBtn && bgBtn.contains(e.target))) {
+        bgPop.classList.add('hidden');
+      }
+    });
+
+    let _bgTasksCache = [];
+    let _bgTasksPollInFlight = false;
+
+    function formatBgTaskDuration(sec) {
+      const s = Math.max(0, Math.round(Number(sec || 0)));
+      if (s < 60) return `${s}s`;
+      const m = Math.floor(s / 60);
+      if (m < 60) return `${m}m ${s % 60}s`;
+      return `${Math.floor(m / 60)}h ${m % 60}m`;
+    }
+
+    function renderBgTasksUI(tasks) {
+      _bgTasksCache = Array.isArray(tasks) ? tasks : [];
+      const wrap = document.getElementById('bg-tasks-wrapper');
+      const label = document.getElementById('bg-tasks-count-label');
+      const list = document.getElementById('bg-tasks-list');
+      const sub = document.getElementById('bg-tasks-popover-sub');
+      const pop = document.getElementById('bg-tasks-popover');
+      const n = _bgTasksCache.length;
+      if (wrap) wrap.classList.toggle('hidden', n === 0);
+      if (n === 0) {
+        if (pop) pop.classList.add('hidden');
+        return;
+      }
+      if (label) label.textContent = n === 1 ? '1 task running' : `${n} tasks running`;
+      if (sub) sub.textContent = `${n} active`;
+      if (list) {
+        list.innerHTML = _bgTasksCache.map(t => {
+          const cmd = String(t.command || t.task_id || 'Background task').trim();
+          const shortCmd = cmd.length > 56 ? cmd.slice(0, 53) + '...' : cmd;
+          const dur = formatBgTaskDuration(t.duration_s);
+          const tid = escapeHtml(String(t.task_id || ''));
+          return `
+            <div class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg border" style="background:var(--well);border-color:var(--divider);">
+              <div class="min-w-0 flex-1">
+                <div class="font-mono text-[11px] truncate" style="color:var(--fg);" title="${escapeHtml(cmd)}">&gt;_ ${escapeHtml(shortCmd)}</div>
+                <div class="font-mono text-[9.5px] mt-0.5" style="color:var(--fg-secondary);">PID ${escapeHtml(String(t.pid || '?'))} &middot; ${dur}</div>
+              </div>
+              <button type="button" onclick="cancelBackgroundTask('${tid}')" title="Cancel Task" class="w-7 h-7 rounded-lg flex items-center justify-center border transition flex-shrink-0 hover:bg-red-500/20 hover:text-red-400 hover:border-red-500/40 cursor-pointer" style="border-color:var(--divider);color:var(--fg-secondary);">
+                <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.2"/></svg>
+              </button>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    async function pollBackgroundTasks() {
+      if (_bgTasksPollInFlight || document.hidden) return;
+      _bgTasksPollInFlight = true;
+      try {
+        const resp = await fetch(`${API_BASE}/api/harness/tasks`);
+        if (resp.ok) {
+          const data = await resp.json();
+          renderBgTasksUI(data.tasks || []);
+        }
+      } catch (e) {}
+      finally {
+        _bgTasksPollInFlight = false;
+      }
+    }
+    window.pollBackgroundTasks = pollBackgroundTasks;
+
+    function toggleBgTasksPopover(e) {
+      if (e) e.stopPropagation();
+      const pop = document.getElementById('bg-tasks-popover');
+      if (!pop) return;
+      const willOpen = pop.classList.contains('hidden');
+      pop.classList.toggle('hidden', !willOpen);
+      if (willOpen) pollBackgroundTasks();
+    }
+    window.toggleBgTasksPopover = toggleBgTasksPopover;
+
+    async function cancelBackgroundTask(taskId) {
+      if (!taskId) return;
+      try {
+        const resp = await fetch(`${API_BASE}/api/harness/tasks/cancel`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ task_id: taskId })
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+          renderBgTasksUI(data.tasks || []);
+          showToast(data.message || 'Background task stopped', 'success');
+        } else {
+          showToast(data.error || 'Failed to stop task', 'error');
+        }
+      } catch (e) {
+        showToast(`Stop task error: ${e.message}`, 'error');
+      }
+    }
+    window.cancelBackgroundTask = cancelBackgroundTask;
+
+    setInterval(pollBackgroundTasks, 4000);
+    setTimeout(pollBackgroundTasks, 1200);
+
+    // Route clicked http(s) links in chat messages into Unjess's built-in Sidebar Browser
+    document.addEventListener('click', (e) => {
+      const anchor = e.target && e.target.closest ? e.target.closest('#messages-container a[href]') : null;
+      if (!anchor) return;
+      const href = (anchor.getAttribute('href') || '').trim();
+      if (!/^https?:\/\//i.test(href)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof openSidebarBrowser === 'function') {
+        openSidebarBrowser(false);
+      }
+      if (typeof navigateSidebarBrowser === 'function') {
+        setTimeout(() => navigateSidebarBrowser(href, true), 60);
       }
     });
 
@@ -15233,10 +15397,21 @@ function openNewChatModal(initialMode = 'quick') {
       if (!Array.isArray(changelog) || changelog.length === 0) {
         changelog = [
           {
+            version: "3.2.10",
+            date: "2026-12-13",
+            title: "Unjess v3.2.10 - Running Background Tasks Pill, Chat Links in Sidebar Browser & Browser Awareness",
+            tag: "LATEST",
+            changes: [
+              "Added a live Running Background Tasks pill & popover (with 1-click Cancel Task / Stop button) in the composer whenever background servers or processes are active",
+              "Clicking any http:// or https:// link inside chat messages now opens directly in Unjess's built-in Sidebar Browser",
+              "Made browser_use always available in Coding mode with a natural, non-nagging system prompt note so the agent knows it can open/screenshot live previews when helpful without spamming on routine edits"
+            ]
+          },
+          {
             version: "3.2.9",
             date: "2026-12-13",
             title: "Unjess v3.2.9 - Composer Turbo / Review Execution Permission Selector",
-            tag: "LATEST",
+            tag: "UPDATE",
             changes: [
               "Added a sleek Turbo / Review permission selector right next to the model picker in the composer (Turbo runs commands automatically by default; Review asks for your approval before executing shell commands across Coding and Freehand modes)"
             ]
@@ -15825,7 +16000,7 @@ function openNewChatModal(initialMode = 'quick') {
         if (resp && resp.ok) {
           const data = await resp.json();
           state.updates = data;
-          const currentVer = data.current_version || '3.2.9';
+          const currentVer = data.current_version || '3.2.10';
           const latestVer = data.latest_version || currentVer;
           const isAvailable = Boolean(data.update_available);
           state.updateAvailable = isAvailable;

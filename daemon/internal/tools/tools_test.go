@@ -1014,10 +1014,10 @@ func TestDeferredToolPlacementAndTodoWrite(t *testing.T) {
 	executor.EnforceReadBeforeEdit = true
 	ctx := context.Background()
 
-	// 1. ListedToolDefinitions should return lean core set (~12 tools) instead of all 34+ tools
+	// 1. ListedToolDefinitions should return lean core set (~12-16 tools) instead of all 35+ tools
 	listed := ListedToolDefinitions("Autonomous", "Fix the bug in solver.py", false, nil)
-	if len(listed) > 15 || len(listed) < 10 {
-		t.Errorf("expected ListedToolDefinitions to return ~12 core tools, got %d", len(listed))
+	if len(listed) > 16 || len(listed) < 10 {
+		t.Errorf("expected ListedToolDefinitions to return ~12-16 core tools, got %d", len(listed))
 	}
 
 	// 2. tool_search unlocks deferred tools dynamically

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -275,6 +276,41 @@ func (tm *TaskManager) CancelTask(taskID string) (string, error) {
 	task.Error = "cancelled by user/agent"
 
 	return fmt.Sprintf("Successfully cancelled task '%s' (PID %d).", taskID, task.PID), nil
+}
+
+// ListRunningTasks returns snapshots of all currently running background tasks, newest first.
+func (tm *TaskManager) ListRunningTasks() []map[string]any {
+	tm.mu.RLock()
+	tasks := make([]*BackgroundTask, 0, len(tm.tasks))
+	for _, t := range tm.tasks {
+		tasks = append(tasks, t)
+	}
+	tm.mu.RUnlock()
+
+	now := time.Now()
+	out := make([]map[string]any, 0)
+	for _, t := range tasks {
+		t.mu.Lock()
+		if t.Running {
+			out = append(out, map[string]any{
+				"task_id":    t.ID,
+				"command":    t.Command,
+				"work_dir":   t.WorkDir,
+				"pid":        t.PID,
+				"running":    true,
+				"started_at": t.StartTime.Unix(),
+				"duration_s": now.Sub(t.StartTime).Seconds(),
+				"log_path":   t.LogPath,
+			})
+		}
+		t.mu.Unlock()
+	}
+	sort.Slice(out, func(i, j int) bool {
+		si, _ := out[i]["started_at"].(int64)
+		sj, _ := out[j]["started_at"].(int64)
+		return si > sj
+	})
+	return out
 }
 
 // ReadLogTail reads the last n lines of a file efficiently.

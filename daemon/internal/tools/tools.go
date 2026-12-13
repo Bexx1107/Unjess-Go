@@ -2383,6 +2383,7 @@ func ListedToolDefinitions(turnMode string, prompt string, hasImages bool, unloc
 	if modeLower == "plan" || modeLower == "coding" || modeLower == "autonomous" || modeLower == "" {
 		allow["propose_plan"] = true
 		allow["ask_question"] = true
+		allow["browser_use"] = true
 	}
 	if modeLower == "duel" || strings.Contains(lowerPrompt, "security") || strings.Contains(lowerPrompt, "vulnerab") ||
 		strings.Contains(lowerPrompt, "pentest") || strings.Contains(lowerPrompt, "exploit") || strings.Contains(lowerPrompt, "fuzz") ||

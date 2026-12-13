@@ -364,6 +364,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/harness/custom-tools/", s.handleDeleteCustomTool)
 	mux.HandleFunc("POST /api/harness/security/duel", s.handleSecurityDuel)
 	mux.HandleFunc("POST /api/harness/compact", s.handleCompact)
+	mux.HandleFunc("GET /api/harness/tasks", s.handleListBackgroundTasks)
+	mux.HandleFunc("POST /api/harness/tasks/cancel", s.handleCancelBackgroundTask)
 	mux.HandleFunc("GET /api/harness/modifiers", s.handlePromptModifiers)
 	mux.HandleFunc("POST /api/harness/modifiers", s.handlePromptModifiers)
 
@@ -2362,6 +2364,34 @@ func (s *Server) handleCompact(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":       "ok",
 		"conversation": conv,
+	})
+}
+
+func (s *Server) handleListBackgroundTasks(w http.ResponseWriter, r *http.Request) {
+	tasks := tools.GetGlobalTaskManager().ListRunningTasks()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status": "ok",
+		"tasks":  tasks,
+	})
+}
+
+func (s *Server) handleCancelBackgroundTask(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		TaskID string `json:"task_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.TaskID) == "" {
+		writeError(w, http.StatusBadRequest, "task_id is required")
+		return
+	}
+	msg, err := tools.GetGlobalTaskManager().CancelTask(strings.TrimSpace(body.TaskID))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"message": msg,
+		"tasks":   tools.GetGlobalTaskManager().ListRunningTasks(),
 	})
 }
 

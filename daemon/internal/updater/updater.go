@@ -90,10 +90,21 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.2.10",
+			Date:    "2026-12-13",
+			Title:   "Unjess v3.2.10 - Running Background Tasks Pill, Chat Links in Sidebar Browser & Browser Awareness",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Added a live Running Background Tasks pill & popover (with 1-click Cancel Task / Stop button) in the composer whenever background servers or processes are active",
+				"Clicking any http:// or https:// link inside chat messages now opens directly in Unjess's built-in Sidebar Browser",
+				"Made browser_use always available in Coding mode with a natural, non-nagging system prompt note so the agent knows it can open/screenshot live previews when helpful without spamming on routine edits",
+			},
+		},
+		{
 			Version: "3.2.9",
 			Date:    "2026-12-13",
 			Title:   "Unjess v3.2.9 - Composer Turbo / Review Execution Permission Selector",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Added a sleek Turbo / Review permission selector right next to the model picker in the composer (Turbo runs commands automatically by default; Review asks for your approval before executing shell commands across Coding and Freehand modes)",
 			},
