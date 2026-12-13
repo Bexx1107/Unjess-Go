@@ -90,10 +90,21 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.2.7",
+			Date:    "2026-12-13",
+			Title:   "Unjess v3.2.7 - Freehand Mode (Frontier), Live Resource Meter & Self-Compaction Tool",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Added Freehand Mode (pill next to Coding/Chat + /freehand) with a frontier-models-only advisory notice, ultra-lean ~200-word runtime prompt, and just 2 tools (run_command + compact_context)",
+				"Added a live resource meter ([Meter: ctx | cost | time | step]) appended to tool results across all modes without busting the KV prompt cache",
+				"Added model-callable compact_context tool across Coding and Freehand modes so the agent can proactively compact its own context after major research phases",
+			},
+		},
+		{
 			Version: "3.2.6",
 			Date:    "2026-12-13",
 			Title:   "Unjess v3.2.6 - Prompt Caching, Cache-Hit Tracking & Prefix Stability",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Enabled Anthropic prompt caching (cache_control: ephemeral on system prompt, tool definitions, and rolling message history) for up to 90-95% input cost savings on long agent loops",
 				"Parsed real cache hit/write tokens across Anthropic, OpenAI/OpenRouter/Qwen/Kimi, DeepSeek, and Google Gemini, with cache-adjusted cost and savings tracking",

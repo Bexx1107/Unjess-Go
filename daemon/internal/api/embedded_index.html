@@ -1848,7 +1848,7 @@
       </div>
       <button id="btn-header-version" type="button" class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-lg text-[10px] font-mono transition cursor-pointer select-none" style="background:var(--well);box-shadow:var(--recess);color:var(--fg-secondary);" title="Unjess Version & Updates (Click to check)">
         <span id="header-version-dot" class="hidden w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span id="header-version-text">v3.2.6</span>
+        <span id="header-version-text">v3.2.7</span>
       </button>
       <span id="backend-status-pill" class="!hidden">
         <span id="backend-status-dot"></span>
@@ -2148,6 +2148,10 @@
                     <i data-lucide="message-circle" class="w-3 h-3"></i>
                     <span>Chat</span>
                   </button>
+                  <button type="button" data-agent-mode="Freehand" onclick="setAgentMode('Freehand')" title="Freehand Mode (Frontier Models Only): minimal ~200-word prompt + shell & self-compact tools only — leaves decisions to the model" class="agent-mode-pill px-2.5 py-0.5 rounded-md transition font-medium flex items-center space-x-1 text-zinc-400 hover:text-white">
+                    <i data-lucide="zap" class="w-3 h-3"></i>
+                    <span>Freehand</span>
+                  </button>
                 </div>
               </div>
 
@@ -2162,6 +2166,15 @@
                   <span>Ponytail</span>
                 </button>
               </div>
+            </div>
+
+            <!-- Freehand Mode Frontier-Model Advisory Banner -->
+            <div id="freehand-mode-notice" class="hidden max-w-4xl mx-auto mb-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-mono flex items-center justify-between gap-2 select-none" style="background:var(--well);border-color:var(--divider);color:var(--fg-secondary);">
+              <div class="flex items-center space-x-2 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0"></span>
+                <span class="truncate"><strong style="color:var(--fg);">Freehand Mode</strong> — ~200-word prompt + shell &amp; self-compact only. Best with <strong style="color:var(--fg);">frontier models only</strong> (Opus 5.5, GPT-6.3 Astra, Gemini 4 Carbon).</span>
+              </div>
+              <button type="button" onclick="setAgentMode('Coding')" class="px-2 py-0.5 rounded-md border text-[10px] flex-shrink-0 transition cursor-pointer" style="border-color:var(--divider);color:var(--fg);">Switch to Coding</button>
             </div>
 
             <!-- Context Getting Full Notification Bar (auto-shown at >= 75% of effective budget) -->
@@ -3557,7 +3570,7 @@
                   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-unjessBorder pb-4">
                     <div class="space-y-1">
                       <div class="flex items-center space-x-2.5">
-                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.6</span>
+                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.7</span>
                         <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60">
                           Go + Rust Native Engine • unjess.si
                         </span>
@@ -3569,7 +3582,7 @@
                       <!-- Status Pill -->
                       <span id="update-check-status-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center space-x-1.5 bg-zinc-900 border border-zinc-700/60 text-zinc-300">
                         <span id="update-status-badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span id="update-status-badge-text">Up to date (v3.2.6)</span>
+                        <span id="update-status-badge-text">Up to date (v3.2.7)</span>
                       </span>
 
                       <!-- Check for Updates Button -->
@@ -12682,6 +12695,8 @@ function openNewChatModal(initialMode = 'quick') {
     function applyAgentModeUI(mode, syncBackend = true) {
       if (/^chat$/i.test(mode)) {
         state.agentMode = 'Chat';
+      } else if (/^freehand$/i.test(mode)) {
+        state.agentMode = 'Freehand';
       } else {
         state.agentMode = 'Coding';
       }
@@ -12716,7 +12731,7 @@ function openNewChatModal(initialMode = 'quick') {
     }
 
     function syncAgentModeUI() {
-      const mode = (state.agentMode === 'Chat') ? 'Chat' : 'Coding';
+      const mode = (state.agentMode === 'Chat') ? 'Chat' : ((state.agentMode === 'Freehand') ? 'Freehand' : 'Coding');
 
       // Active button classes
       const standardActive = 'agent-mode-pill py-1 px-2.5 rounded-md font-semibold transition flex items-center justify-center space-x-1 bg-zinc-100 text-zinc-950 border border-white/20 shadow';
@@ -12728,6 +12743,11 @@ function openNewChatModal(initialMode = 'quick') {
         const isMatch = (btnMode && btnMode.toLowerCase() === mode.toLowerCase());
         btn.className = isMatch ? standardActive : standardInactive;
       });
+
+      const freehandNotice = document.getElementById('freehand-mode-notice');
+      if (freehandNotice) {
+        freehandNotice.classList.toggle('hidden', mode !== 'Freehand');
+      }
 
       // Update descriptions & placeholders
       const inspectorTitle = document.getElementById('inspector-mode-title');
@@ -12741,6 +12761,11 @@ function openNewChatModal(initialMode = 'quick') {
         if (badgeText) badgeText.textContent = 'Chat';
         if (inspectorDesc) inspectorDesc.textContent = 'Chat mode: Conversational chatbot with basic web search, URL reading, and memory tools.';
         if (chatInput) chatInput.placeholder = 'Chat with Unjess... Ask questions, search the web, or talk naturally';
+      } else if (mode === 'Freehand') {
+        if (inspectorTitle) inspectorTitle.textContent = 'Freehand Mode';
+        if (badgeText) badgeText.textContent = 'Freehand';
+        if (inspectorDesc) inspectorDesc.textContent = 'Freehand mode (Frontier models only): ~200-word prompt, shell + self-compact tools, and live resource meter.';
+        if (chatInput) chatInput.placeholder = 'Freehand Mode (Frontier models only): Give the model a freehand — shell + self-compact + live meter...';
       } else {
         if (inspectorTitle) inspectorTitle.textContent = 'Coding Mode';
         if (badgeText) badgeText.textContent = 'Coding';
@@ -15128,10 +15153,21 @@ function openNewChatModal(initialMode = 'quick') {
       if (!Array.isArray(changelog) || changelog.length === 0) {
         changelog = [
           {
+            version: "3.2.7",
+            date: "2026-12-13",
+            title: "Unjess v3.2.7 - Freehand Mode (Frontier), Live Resource Meter & Self-Compaction Tool",
+            tag: "LATEST",
+            changes: [
+              "Added Freehand Mode (pill next to Coding/Chat + /freehand) with a frontier-models-only advisory notice, ultra-lean ~200-word runtime prompt, and just 2 tools (run_command + compact_context)",
+              "Added a live resource meter ([Meter: ctx | cost | time | step]) appended to tool results across all modes without busting the KV prompt cache",
+              "Added model-callable compact_context tool across Coding and Freehand modes so the agent can proactively compact its own context after major research phases"
+            ]
+          },
+          {
             version: "3.2.6",
             date: "2026-12-13",
             title: "Unjess v3.2.6 - Prompt Caching, Cache-Hit Tracking & Prefix Stability",
-            tag: "LATEST",
+            tag: "UPDATE",
             changes: [
               "Enabled Anthropic prompt caching (cache_control: ephemeral on system prompt, tool definitions, and rolling message history) for up to 90-95% input cost savings on long agent loops",
               "Parsed real cache hit/write tokens across Anthropic, OpenAI/OpenRouter/Qwen/Kimi, DeepSeek, and Google Gemini, with cache-adjusted cost and savings tracking",
@@ -15689,7 +15725,7 @@ function openNewChatModal(initialMode = 'quick') {
         if (resp && resp.ok) {
           const data = await resp.json();
           state.updates = data;
-          const currentVer = data.current_version || '3.2.6';
+          const currentVer = data.current_version || '3.2.7';
           const latestVer = data.latest_version || currentVer;
           const isAvailable = Boolean(data.update_available);
           state.updateAvailable = isAvailable;

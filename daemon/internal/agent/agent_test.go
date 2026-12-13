@@ -2258,5 +2258,37 @@ func TestHardContextBudgetStopsSingleToolExplosion(t *testing.T) {
 	}
 }
 
+func TestFreehandModeToolsAndResourceMeter(t *testing.T) {
+	freehandDefs := buildActiveToolDefinitions("Freehand", "refactor the module", false, nil, nil, nil)
+	if len(freehandDefs) != 2 {
+		t.Fatalf("expected Freehand mode to expose exactly 2 tools (run_command + compact_context), got %d", len(freehandDefs))
+	}
+	seen := map[string]bool{}
+	for _, td := range freehandDefs {
+		name, _ := td["name"].(string)
+		seen[name] = true
+	}
+	if !seen["run_command"] || !seen["compact_context"] {
+		t.Fatalf("expected run_command and compact_context in Freehand mode, got %+v", seen)
+	}
+
+	codingDefs := buildActiveToolDefinitions("Coding", "fix bug", false, nil, nil, nil)
+	hasCompact := false
+	for _, td := range codingDefs {
+		if name, _ := td["name"].(string); name == "compact_context" {
+			hasCompact = true
+			break
+		}
+	}
+	if !hasCompact {
+		t.Fatalf("expected compact_context to also be available in Coding mode")
+	}
+
+	meter := formatLiveResourceMeter(42000, 1000000, 110000, 0.0842, 48, 6, 200)
+	if !strings.Contains(meter, "ctx ~42k/1.0M") || !strings.Contains(meter, "38% of 110k safe budget") || !strings.Contains(meter, "cost $0.0842") || !strings.Contains(meter, "time 48s") || !strings.Contains(meter, "step 6/200") {
+		t.Fatalf("unexpected live resource meter format: %s", meter)
+	}
+}
+
 
 

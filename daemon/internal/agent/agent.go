@@ -5039,6 +5039,11 @@ func formatToolStepTitle(name string, args map[string]any) string {
 			return fmt.Sprintf("Propose plan: %s", truncateStr(pTitle, 40))
 		}
 		return "Propose implementation plan"
+	case "compact_context":
+		if r := strings.TrimSpace(fmt.Sprint(args["reason"])); r != "" && r != "<nil>" {
+			return fmt.Sprintf("Compact context (%s)", truncateStr(r, 36))
+		}
+		return "Compact context"
 	case "invoke_subagent":
 		return "Spawn subagent(s)"
 	case "manage_unjess":
@@ -5727,6 +5732,14 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	}
 
 	isDuelSlash := strings.HasPrefix(strings.ToLower(cleanPrompt), "/duel")
+	isFreehandSlash := strings.HasPrefix(strings.ToLower(cleanPrompt), "/freehand")
+	if isFreehandSlash {
+		trimmed := strings.TrimSpace(cleanPrompt[len("/freehand"):])
+		if trimmed != "" {
+			req.Prompt = trimmed
+			cleanPrompt = trimmed
+		}
+	}
 	if isDuelSlash {
 		subPrompt := strings.TrimSpace(cleanPrompt[len("/duel"):])
 		if subPrompt == "" {
@@ -5870,6 +5883,11 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	isNaturalDuel := isNaturalLanguageDuelRequest(cleanPrompt)
 	if isPlanSlash {
 		turnMode = "Plan"
+	} else if isFreehandSlash {
+		turnMode = "Freehand"
+		hm.mu.Lock()
+		hm.agentMode = turnMode
+		hm.mu.Unlock()
 	} else if isDuelSlash || isNaturalDuel || strings.EqualFold(req.AgentMode, "duel") {
 		turnMode = "Duel"
 		hm.mu.Lock()
@@ -5879,6 +5897,8 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		m := strings.TrimSpace(req.AgentMode)
 		if strings.EqualFold(m, "chat") {
 			turnMode = "Chat"
+		} else if strings.EqualFold(m, "freehand") {
+			turnMode = "Freehand"
 		} else if strings.EqualFold(m, "coding") {
 			turnMode = "Coding"
 		} else if strings.EqualFold(m, "plan") {
@@ -5913,7 +5933,8 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	}
 
 	isChatMode := strings.EqualFold(turnMode, "Chat")
-	isSupervised := strings.EqualFold(turnMode, "Supervised") || (!isChatMode && strings.EqualFold(turnMode, "Coding") && hm.settings != nil && hm.settings.ConfirmCommands)
+	isFreehandMode := strings.EqualFold(turnMode, "Freehand")
+	isSupervised := strings.EqualFold(turnMode, "Supervised") || (!isChatMode && !isFreehandMode && strings.EqualFold(turnMode, "Coding") && hm.settings != nil && hm.settings.ConfirmCommands)
 	disabledTools := make(map[string]bool)
 
 	if req.Tools != nil {
@@ -5978,6 +5999,23 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		} else {
 			systemPrompt = "You are Unjess, a chat bot. Answer users questions and talk to them. You have access to basic tools including live internet search (web_search), reading web pages (read_url), interactive web browsing (browser_use), viewing images (view_image), and saving/recalling memories (memory_save, memory_recall). Use web_search or read_url whenever the user asks about current events, weather, live facts, or URLs."
 		}
+	} else if isFreehandMode {
+		shellHint := "bash / sh"
+		if runtime.GOOS == "windows" {
+			shellHint = "Windows PowerShell (powershell.exe)"
+		}
+		sysBuilder.WriteString(fmt.Sprintf(
+			"You are an autonomous software engineering agent running inside Unjess v%s (Freehand Mode).\n"+
+				"Workspace: %s\n"+
+				"Shell: %s\n\n"+
+				"Tools:\n"+
+				"- `run_command`: Execute any shell command to inspect files, search, edit code, run tests, build, or use git. You have full freedom over how you approach and verify the task.\n"+
+				"- `compact_context`: Summarize and compress older turns/tool outputs in your own context whenever you finish a major phase or want to stay sharp.\n\n"+
+				"A live `[Meter: ctx ... | cost ... | time ... | step ...]` line is appended to tool outputs so you can track your own context budget, spend, and pacing.\n"+
+				"Verify your work before finishing, keep changes clean, and report concisely.",
+			version.Current, wsPath, shellHint,
+		))
+		systemPrompt = sysBuilder.String()
 	} else {
 		sysBuilder.WriteString(fmt.Sprintf("You are Unjess v%s (Native Go Daemon + Rust Desktop Harness), an autonomous expert coding agent with direct access to local development tools.\n", version.Current))
 		sysBuilder.WriteString(fmt.Sprintf("Workspace root: %s\n", wsPath))
@@ -6178,9 +6216,9 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		cmdTimeout = hm.settings.CommandTimeout
 	}
 	executor := tools.NewToolExecutor(wsPath, cmdTimeout)
-	executor.EnforceReadBeforeEdit = true
+	executor.EnforceReadBeforeEdit = !isFreehandMode
 	executor.StrictWorkspaceSandbox = hm.settings != nil && hm.settings.StrictWorkspaceSandbox
-	if !isChatMode {
+	if !isChatMode && !isFreehandMode {
 		if protected := extractProtectedPathsFromPrompt(req.Prompt); len(protected) > 0 {
 			executor.SetProtectedPaths(protected)
 			sysBuilder.WriteString("\n### LOCKED / PROTECTED FILES (Task Specification Constraint):\nThe following files are strictly read-only and MUST NOT be edited, overwritten, or modified:\n")
@@ -6243,6 +6281,7 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	var totalTokensIn, totalTokensOut int
 	var totalCacheReadTokens, totalCacheWriteTokens int
 	var lastPromptTokens int
+	var modelCompactsThisTurn int
 	var finalAssistantText string
 	var lastCommentary string
 	var loopErr error
@@ -6264,7 +6303,7 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		}
 
 		// Refresh active tool surface if deferred tools were unlocked via tool_search
-		if !isChatMode && !isCvetkaModel && len(executor.UnlockedDeferredTools) > 0 {
+		if !isChatMode && !isFreehandMode && !isCvetkaModel && len(executor.UnlockedDeferredTools) > 0 {
 			toolDefs = buildActiveToolDefinitions(turnMode, effectivePrompt, len(llmImages) > 0, executor.UnlockedDeferredTools, mcpTools, disabledTools)
 		}
 
@@ -7305,6 +7344,70 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 					success = false
 				}
 				executor.CompleteToolCall(idx, toolResult, success)
+			} else if tc.Name == "compact_context" {
+				idx := executor.BeginToolCall(tc.Name, tc.Arguments)
+				reason := strings.TrimSpace(fmt.Sprint(tc.Arguments["reason"]))
+				if reason == "<nil>" {
+					reason = ""
+				}
+				if modelCompactsThisTurn >= 4 {
+					toolResult = "Self-compaction limit (4 per turn) reached. Continue directly with your task."
+					success = true
+				} else if len(messages) <= 3 {
+					toolResult = "Context is already small — no compaction needed right now."
+					success = true
+				} else {
+					// Compact everything BEFORE the trailing assistant tool-call message so
+					// assistant(tool_call) -> tool(tool_result) alternation stays 100% valid.
+					trailingAssistant := messages[len(messages)-1]
+					priorMsgs := messages[:len(messages)-1]
+					compactBaseOpts := llm.ChatOptions{
+						Model:                 model,
+						Provider:              provider,
+						SystemPrompt:          systemPrompt,
+						Messages:              priorMsgs,
+						Tools:                 toolDefs,
+						TimeoutSec:            hm.settings.LLMTimeout,
+						ContextWindowOverride: ctxOverride,
+						MaxTokens:             1800,
+						ReasoningEffort:       "low",
+						OllamaBaseURL:         hm.settings.OllamaBaseURL,
+						OllamaAPIBaseURL:      hm.settings.OllamaAPIBaseURL,
+						APIKeys:               hm.getAPIKeysSnapshot(),
+						BaseURLs: map[string]string{
+							"ollama":     hm.settings.OllamaBaseURL,
+							"ollama-api": hm.settings.OllamaAPIBaseURL,
+							"llamacpp":   hm.settings.LlamaCppBaseURL,
+							"lmstudio":   hm.settings.LMStudioBaseURL,
+							"kimi":       hm.settings.KimiBaseURL,
+							"qwen":       hm.settings.QwenBaseURL,
+						},
+					}
+					compacted, summaryUsed, beforeTok, afterTok := compactLiveLoopMessages(turnCtx, compactBaseOpts, priorMsgs, systemPrompt, true)
+					if summaryUsed {
+						messages = append(compacted, trailingAssistant)
+						modelCompactsThisTurn++
+						lastPromptTokens = 0
+						note := fmt.Sprintf("Model self-compacted context (~%dk → ~%dk tokens)", beforeTok/1000, afterTok/1000)
+						if reason != "" {
+							note += " — " + reason
+						}
+						hm.liveMu.Lock()
+						live.PlanningSteps = append(live.PlanningSteps, map[string]any{
+							"id":     "step_self_compact_" + generateID(6),
+							"type":   "compaction",
+							"text":   note,
+							"status": "completed",
+						})
+						hm.liveMu.Unlock()
+						toolResult = fmt.Sprintf("Context compacted (~%dk → ~%dk tokens). Continue with your task.", beforeTok/1000, afterTok/1000)
+						success = true
+					} else {
+						toolResult = "Context is already concise enough; no compaction applied."
+						success = true
+					}
+				}
+				executor.CompleteToolCall(idx, toolResult, success)
 			} else if strings.HasPrefix(tc.Name, "mcp_") && tc.Name != "mcp_status" {
 				idx := executor.BeginToolCall(tc.Name, tc.Arguments)
 				mcpRes, mcpErr := mcpMgr.CallTool(tc.Name, tc.Arguments)
@@ -7370,6 +7473,18 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 				ToolName:   tc.Name,
 				Content:    toolResult,
 			})
+		}
+
+		// Live Resource Meter (appended to the last tool result of the batch — never mutates systemPrompt/KV prefix cache)
+		if len(res.ToolCalls) > 0 && len(messages) > 0 && messages[len(messages)-1].Role == "tool" {
+			curCtxTok := estimateMessagesTokens(systemPrompt, messages)
+			if lastPromptTokens > curCtxTok {
+				curCtxTok = lastPromptTokens
+			}
+			curModelLimit := GetModelContextLimit(model, ctxOverride)
+			curCostUSD, _, _, _ := EstimateModelCostWithCacheUSD(model, provider, totalTokensIn, totalTokensOut, totalCacheReadTokens, totalCacheWriteTokens)
+			elapsedSec := int(time.Since(live.StartedAt).Seconds())
+			messages[len(messages)-1].Content += "\n\n" + formatLiveResourceMeter(curCtxTok, curModelLimit, autoCompactTokens, curCostUSD, elapsedSec, iter+1, maxIter)
 		}
 
 		visionItems := executor.DrainVisionImages()
@@ -7682,8 +7797,75 @@ func isTransitionalNarration(text string) bool {
 
 // buildActiveToolDefinitions constructs the active listed tool surface for a turn,
 // combining core listed tools, contextually unlocked deferred tools, and MCP tools.
+func compactContextToolDefinition() map[string]any {
+	desc := "Summarize and compact older turns/tool outputs in this conversation to free context window space and prevent context rot. Call proactively after completing a large exploration phase or when the live resource meter shows high context usage."
+	params := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"reason": map[string]any{
+				"type":        "string",
+				"description": "Optional brief reason for compacting now (e.g., finished exploration, starting implementation).",
+			},
+		},
+	}
+	return map[string]any{
+		"type":        "function",
+		"name":        "compact_context",
+		"description": desc,
+		"function": map[string]any{
+			"name":        "compact_context",
+			"description": desc,
+			"parameters":  params,
+		},
+		"parameters": params,
+	}
+}
+
+func formatLiveResourceMeter(ctxTokens, modelLimit, safeBudget int, costUSD float64, elapsedSec, step, maxSteps int) string {
+	if safeBudget <= 0 {
+		safeBudget = 110000
+	}
+	if modelLimit <= 0 {
+		modelLimit = 200000
+	}
+	pct := int(float64(ctxTokens) / float64(safeBudget) * 100.0)
+	if pct > 100 {
+		pct = 100
+	}
+	fmtTok := func(n int) string {
+		if n >= 1000000 {
+			return fmt.Sprintf("%.1fM", float64(n)/1000000.0)
+		}
+		if n >= 1000 {
+			return fmt.Sprintf("%dk", n/1000)
+		}
+		return fmt.Sprintf("%d", n)
+	}
+	return fmt.Sprintf("[Meter: ctx ~%s/%s (%d%% of %s safe budget) | cost $%.4f | time %ds | step %d/%d]",
+		fmtTok(ctxTokens), fmtTok(modelLimit), pct, fmtTok(safeBudget), costUSD, elapsedSec, step, maxSteps)
+}
+
 func buildActiveToolDefinitions(turnMode, prompt string, hasImages bool, unlocked map[string]bool, mcpTools []mcp.ToolInfo, disabledTools map[string]bool) []map[string]any {
+	if strings.EqualFold(turnMode, "Freehand") {
+		allDefs := tools.ListedToolDefinitions("Autonomous", prompt, hasImages, nil)
+		freehandDefs := make([]map[string]any, 0, 2)
+		for _, td := range allDefs {
+			name, _ := td["name"].(string)
+			if name == "run_command" && !disabledTools[name] {
+				freehandDefs = append(freehandDefs, td)
+				break
+			}
+		}
+		if !disabledTools["compact_context"] {
+			freehandDefs = append(freehandDefs, compactContextToolDefinition())
+		}
+		return freehandDefs
+	}
+
 	toolDefs := tools.ListedToolDefinitions(turnMode, prompt, hasImages, unlocked)
+	if !strings.EqualFold(turnMode, "Chat") {
+		toolDefs = append(toolDefs, compactContextToolDefinition())
+	}
 	for _, t := range mcpTools {
 		toolDefs = append(toolDefs, map[string]any{
 			"type":        "function",
