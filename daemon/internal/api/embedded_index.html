@@ -1848,7 +1848,7 @@
       </div>
       <button id="btn-header-version" type="button" class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-lg text-[10px] font-mono transition cursor-pointer select-none" style="background:var(--well);box-shadow:var(--recess);color:var(--fg-secondary);" title="Unjess Version & Updates (Click to check)">
         <span id="header-version-dot" class="hidden w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span id="header-version-text">v3.2.4</span>
+        <span id="header-version-text">v3.2.5</span>
       </button>
       <span id="backend-status-pill" class="!hidden">
         <span id="backend-status-dot"></span>
@@ -2240,7 +2240,7 @@
                         <span class="font-semibold text-[11px] tracking-tight">Context Window</span>
                         <div class="flex items-center space-x-2">
                           <span id="composer-context-pct-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded" style="background:var(--well);color:var(--fg);">0%</span>
-                          <button type="button" onclick="closeComposerContextPopover(); openUsageContextModal('context');" class="text-[10px] font-mono opacity-70 hover:opacity-100 underline cursor-pointer">Details</button>
+                          <button type="button" onclick="closeComposerContextPopover(); openUsageAndContextModal('context');" class="text-[10px] font-mono opacity-70 hover:opacity-100 underline cursor-pointer">Details</button>
                         </div>
                       </div>
                       <div class="w-full h-1.5 rounded-full overflow-hidden mb-1.5" style="background:var(--well);">
@@ -3557,7 +3557,7 @@
                   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-unjessBorder pb-4">
                     <div class="space-y-1">
                       <div class="flex items-center space-x-2.5">
-                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.4</span>
+                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.2.5</span>
                         <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60">
                           Go + Rust Native Engine • unjess.si
                         </span>
@@ -3569,7 +3569,7 @@
                       <!-- Status Pill -->
                       <span id="update-check-status-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center space-x-1.5 bg-zinc-900 border border-zinc-700/60 text-zinc-300">
                         <span id="update-status-badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span id="update-status-badge-text">Up to date (v3.2.4)</span>
+                        <span id="update-status-badge-text">Up to date (v3.2.5)</span>
                       </span>
 
                       <!-- Check for Updates Button -->
@@ -5731,6 +5731,9 @@
       if (inspDesc) inspDesc.textContent = mObj.desc || 'Active coding model';
       if (settingsSelect && Array.from(settingsSelect.options).some(o => o.value === modelId)) {
         settingsSelect.value = modelId;
+      }
+      if (typeof updateComposerContextIndicator === 'function') {
+        updateComposerContextIndicator(activeConv);
       }
 
       updateEffortBadgesUI();
@@ -8892,10 +8895,25 @@
     function computeComposerContextStats(conv) {
       const activeModLower = (state.selectedModel || '').toLowerCase();
       let modelLimit = 200000;
-      if (activeModLower.includes('deepseek-v4.1-flash') || activeModLower.includes('dsflash') || activeModLower.includes('qwen3.8-flash') || activeModLower.includes('minimax-m2.7') || activeModLower.includes('gemini')) {
+      if (
+        activeModLower.includes('gemini') ||
+        activeModLower.includes('claude-opus-5-5') || activeModLower.includes('claude-opus-5.5') ||
+        activeModLower.includes('claude-sonnet-5-5') || activeModLower.includes('claude-sonnet-5.5') ||
+        activeModLower.includes('claude-haiku-5-5') || activeModLower.includes('claude-haiku-5.5') ||
+        activeModLower.includes('gpt-6') || activeModLower.includes('astra') ||
+        activeModLower.includes('qwen4') || activeModLower.includes('qwen3.8-flash') ||
+        activeModLower.includes('deepseek-v4') || activeModLower.includes('deepseek-flash') || activeModLower.includes('dsflash') ||
+        activeModLower.includes('glm-5.3') || activeModLower.includes('kimi-k3') ||
+        activeModLower.includes('mistral-large-4') || activeModLower.includes('minimax-m2.7') ||
+        activeModLower.includes('grok-4.3') || activeModLower.includes('grok-4.20')
+      ) {
         modelLimit = 1000000;
-      } else if (activeModLower.includes('deepseek-v4') || activeModLower.includes('qwen3') || activeModLower.includes('kimi') || activeModLower.includes('glm-5') || activeModLower.endsWith(':cloud')) {
+      } else if (activeModLower.includes('grok-4.7') || activeModLower.includes('grok-4.5')) {
+        modelLimit = 500000;
+      } else if (activeModLower.includes('deepseek-r1') || activeModLower.includes('qwen3') || activeModLower.includes('kimi') || activeModLower.includes('glm-5') || activeModLower.includes('grok-4') || activeModLower.endsWith(':cloud')) {
         modelLimit = 262144;
+      } else if (activeModLower.includes('claude') || activeModLower.includes('gpt-5') || activeModLower.includes('o3') || activeModLower.includes('o4')) {
+        modelLimit = 200000;
       } else if (activeModLower.includes('qwen')) {
         modelLimit = 131072;
       }
@@ -11594,10 +11612,27 @@
       const totalContextTokens = sysPromptTokens + toolSchemasTokens + memoryTokens + userTokens + agentTokens + toolTokens;
       const activeModLower = (state.selectedModel || '').toLowerCase();
       let contextLimit = 200000;
-      if (activeModLower.includes('deepseek-v4.1-flash') || activeModLower.includes('dsflash') || activeModLower.includes('qwen3.8-flash') || activeModLower.includes('minimax-m2.7') || activeModLower.includes('gemini')) {
+      if (
+        activeModLower.includes('gemini') ||
+        activeModLower.includes('claude-opus-5-5') || activeModLower.includes('claude-opus-5.5') ||
+        activeModLower.includes('claude-sonnet-5-5') || activeModLower.includes('claude-sonnet-5.5') ||
+        activeModLower.includes('claude-haiku-5-5') || activeModLower.includes('claude-haiku-5.5') ||
+        activeModLower.includes('gpt-6') || activeModLower.includes('astra') ||
+        activeModLower.includes('qwen4') || activeModLower.includes('qwen3.8-flash') ||
+        activeModLower.includes('deepseek-v4') || activeModLower.includes('deepseek-flash') || activeModLower.includes('dsflash') ||
+        activeModLower.includes('glm-5.3') || activeModLower.includes('kimi-k3') ||
+        activeModLower.includes('mistral-large-4') || activeModLower.includes('minimax-m2.7') ||
+        activeModLower.includes('grok-4.3') || activeModLower.includes('grok-4.20')
+      ) {
         contextLimit = 1000000;
-      } else if (activeModLower.includes('deepseek-v4') || activeModLower.includes('qwen3') || activeModLower.includes('kimi') || activeModLower.includes('glm-5') || activeModLower.endsWith(':cloud')) {
+      } else if (activeModLower.includes('grok-4.7') || activeModLower.includes('grok-4.5')) {
+        contextLimit = 500000;
+      } else if (activeModLower.includes('deepseek-r1') || activeModLower.includes('qwen3') || activeModLower.includes('kimi') || activeModLower.includes('glm-5') || activeModLower.includes('grok-4') || activeModLower.endsWith(':cloud')) {
         contextLimit = 262144;
+      } else if (activeModLower.includes('claude') || activeModLower.includes('gpt-5') || activeModLower.includes('o3') || activeModLower.includes('o4')) {
+        contextLimit = 200000;
+      } else if (activeModLower.includes('qwen')) {
+        contextLimit = 131072;
       }
       const pct = (totalContextTokens / contextLimit) * 100;
 
@@ -15092,10 +15127,21 @@ function openNewChatModal(initialMode = 'quick') {
       if (!Array.isArray(changelog) || changelog.length === 0) {
         changelog = [
           {
+            version: "3.2.5",
+            date: "2026-12-13",
+            title: "Unjess v3.2.5 - December 2026 Model Catalog, 1M Context Limits & Popover Details Fix",
+            tag: "LATEST",
+            changes: [
+              "Updated cloud model catalog, context windows, and pricing for December 2026 releases: Gemini 4 Carbon & Neon (1M), Claude 5.5 Opus/Sonnet/Haiku (1M), GPT-6.3 Astra (1M), Qwen 4 Max & 35B-A3B (1M), DeepSeek V4/V4.1 (1M), Kimi K3.1 Pro (1M), GLM-5.3 (1M), Mistral Large 4 (1M), and Grok 4.7 (500k) / 4.3 (1M)",
+              "Fixed the Details button inside the composer Context Window popover so it opens the full Usage & Context modal",
+              "Wired model switching (setModel) to immediately refresh the composer context ring and auto-compact budget"
+            ]
+          },
+          {
             version: "3.2.4",
             date: "2026-12-13",
             title: "Unjess v3.2.4 - Disk-Saved Pasted Images, DeepSeek Flash Compaction & Composer Context Ring",
-            tag: "LATEST",
+            tag: "UPDATE",
             changes: [
               "Saved all Ctrl+V pasted and attached images to .unjess_attachments/ on disk with exact original bytes and injected their saved_path into the agent prompt",
               "Lowered DeepSeek V4.1 Flash auto-compaction ceiling to 110k tokens (and earlier 200k/320k char tool pruning) to prevent context-rot hallucinations",
@@ -15631,7 +15677,7 @@ function openNewChatModal(initialMode = 'quick') {
         if (resp && resp.ok) {
           const data = await resp.json();
           state.updates = data;
-          const currentVer = data.current_version || '3.2.4';
+          const currentVer = data.current_version || '3.2.5';
           const latestVer = data.latest_version || currentVer;
           const isAvailable = Boolean(data.update_available);
           state.updateAvailable = isAvailable;

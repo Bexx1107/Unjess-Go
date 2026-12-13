@@ -89,20 +89,44 @@ func TestGetModelContextLimit(t *testing.T) {
 	if GetModelContextLimit("qwen3.8-flash", 0) != 1000000 {
 		t.Errorf("expected 1000000 for qwen3.8-flash")
 	}
-	if GetModelContextLimit("deepseek-v4", 0) != 262144 {
-		t.Errorf("expected 262144 for deepseek-v4")
+	if GetModelContextLimit("deepseek-v4", 0) != 1000000 {
+		t.Errorf("expected 1000000 for deepseek-v4")
 	}
 	if GetModelContextLimit("deepseek-r1", 0) != 262144 {
 		t.Errorf("expected 262144 for deepseek-r1")
 	}
 	if GetModelContextLimit("claude-sonnet-3-5", 0) != 200000 {
-		t.Errorf("expected 200000 for claude")
+		t.Errorf("expected 200000 for claude-sonnet-3-5")
+	}
+	if GetModelContextLimit("claude-opus-5-5", 0) != 1000000 {
+		t.Errorf("expected 1000000 for claude-opus-5-5")
+	}
+	if GetModelContextLimit("claude-sonnet-5-5", 0) != 1000000 {
+		t.Errorf("expected 1000000 for claude-sonnet-5-5")
+	}
+	if GetModelContextLimit("gemini-4-carbon", 0) != 1000000 {
+		t.Errorf("expected 1000000 for gemini-4-carbon")
+	}
+	if GetModelContextLimit("gemini-4-neon", 0) != 1000000 {
+		t.Errorf("expected 1000000 for gemini-4-neon")
 	}
 	if GetModelContextLimit("gpt-5", 0) != 200000 {
 		t.Errorf("expected 200000 for gpt-5")
 	}
-	if GetModelContextLimit("kimi-k3", 0) != 262144 {
-		t.Errorf("expected 262144 for kimi")
+	if GetModelContextLimit("gpt-6.3-astra", 0) != 1000000 {
+		t.Errorf("expected 1000000 for gpt-6.3-astra")
+	}
+	if GetModelContextLimit("qwen4-max", 0) != 1000000 {
+		t.Errorf("expected 1000000 for qwen4-max")
+	}
+	if GetModelContextLimit("glm-5.3", 0) != 1000000 {
+		t.Errorf("expected 1000000 for glm-5.3")
+	}
+	if GetModelContextLimit("grok-4.7", 0) != 500000 {
+		t.Errorf("expected 500000 for grok-4.7")
+	}
+	if GetModelContextLimit("kimi-k3", 0) != 1000000 {
+		t.Errorf("expected 1000000 for kimi-k3")
 	}
 	if GetModelContextLimit("qwen2.5-coder:cloud", 0) != 262144 {
 		t.Errorf("expected 262144 for cloud")

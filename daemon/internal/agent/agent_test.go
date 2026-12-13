@@ -1992,12 +1992,17 @@ func TestModelAwareCompactionBudgetsAndOverflowRecovery(t *testing.T) {
 		t.Errorf("expected gemini autoCompactTokens capped at 250000, got %d", autoGemini)
 	}
 
-	autoClaude, s1Claude, s2Claude := computeCompactionBudgets("claude-sonnet-5-5", 0)
+	autoClaude55, _, _ := computeCompactionBudgets("claude-sonnet-5-5", 0)
+	if autoClaude55 != 250000 {
+		t.Errorf("expected 1M Claude 5.5 autoCompactTokens capped at 250000, got %d", autoClaude55)
+	}
+
+	autoClaude, s1Claude, s2Claude := computeCompactionBudgets("claude-sonnet-4-6", 0)
 	if autoClaude != 130000 {
-		t.Errorf("expected 200k Claude autoCompactTokens = 130000 (65%%), got %d", autoClaude)
+		t.Errorf("expected 200k Claude 4.6 autoCompactTokens = 130000 (65%%), got %d", autoClaude)
 	}
 	if s1Claude != 240000 || s2Claude != 360000 {
-		t.Errorf("expected 200k Claude pruning thresholds 240k/360k chars, got %d/%d", s1Claude, s2Claude)
+		t.Errorf("expected 200k Claude 4.6 pruning thresholds 240k/360k chars, got %d/%d", s1Claude, s2Claude)
 	}
 
 	autoSmall, s1Small, s2Small := computeCompactionBudgets("llama3.2:latest", 0)

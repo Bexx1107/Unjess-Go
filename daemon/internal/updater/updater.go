@@ -90,10 +90,21 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.2.5",
+			Date:    "2026-12-13",
+			Title:   "Unjess v3.2.5 - December 2026 Model Catalog, 1M Context Limits & Popover Details Fix",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Updated cloud model catalog, context windows, and pricing for December 2026 releases: Gemini 4 Carbon & Neon (1M), Claude 5.5 Opus/Sonnet/Haiku (1M), GPT-6.3 Astra (1M), Qwen 4 Max & 35B-A3B (1M), DeepSeek V4/V4.1 (1M), Kimi K3.1 Pro (1M), GLM-5.3 (1M), Mistral Large 4 (1M), and Grok 4.7 (500k) / 4.3 (1M)",
+				"Fixed the Details button inside the composer Context Window popover so it opens the full Usage & Context modal",
+				"Wired model switching (setModel) to immediately refresh the composer context ring and auto-compact budget",
+			},
+		},
+		{
 			Version: "3.2.4",
 			Date:    "2026-12-13",
 			Title:   "Unjess v3.2.4 - Disk-Saved Pasted Images, DeepSeek Flash Compaction & Composer Context Ring",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Saved all Ctrl+V pasted and attached images to .unjess_attachments/ on disk with exact original bytes and injected their saved_path into the agent prompt",
 				"Lowered DeepSeek V4.1 Flash auto-compaction ceiling to 110k tokens (and earlier 200k/320k char tool pruning) to prevent context-rot hallucinations",

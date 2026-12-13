@@ -174,10 +174,12 @@ var KeyEnvMap = map[string][]string{
 	"ollama-api": {"ollama-api", "ollama", "OLLAMA_API_KEY"},
 }
 
-// CloudProviderModels contains October 2026 fallback models for each cloud provider when live API discovery is unreachable.
+// CloudProviderModels contains December 2026 fallback models for each cloud provider when live API discovery is unreachable.
 var CloudProviderModels = map[string][]map[string]any{
 	"google": {
-		{"id": "gemini-4-argon", "name": "Gemini 4 Argon", "provider": "Google", "desc": "Google DeepMind next-gen flagship reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "gemini-4-carbon", "name": "Gemini 4 Carbon", "provider": "Google", "desc": "Google DeepMind December 2026 flagship reasoning & coding model (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "gemini-4-neon", "name": "Gemini 4 Neon", "provider": "Google", "desc": "Google DeepMind high-speed Gemini 4 model (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "gemini-4-argon", "name": "Gemini 4 Argon", "provider": "Google", "desc": "Google DeepMind Gemini 4 Argon (routes to Gemini 4 Carbon)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "gemini-3.8-flash", "name": "Gemini 3.8 Flash", "provider": "Google", "desc": "Google DeepMind high-speed hybrid reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "gemini-3.7-flash", "name": "Gemini 3.7 Flash", "provider": "Google", "desc": "Google DeepMind multimodal coding & reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "gemini-3.6-flash", "name": "Gemini 3.6 Flash", "provider": "Google", "desc": "Google DeepMind fast agentic coding model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
@@ -200,6 +202,7 @@ var CloudProviderModels = map[string][]map[string]any{
 		{"id": "claude-sonnet-4-6", "name": "Claude Sonnet 4.6", "provider": "Anthropic", "desc": "Anthropic Sonnet 4.6 model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 	},
 	"openai": {
+		{"id": "gpt-6.3-astra", "name": "GPT-6.3 Astra", "provider": "OpenAI", "desc": "OpenAI December 2026 frontier reasoning & coding flagship (~1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "gpt-6-astra", "name": "GPT-6 Astra", "provider": "OpenAI", "desc": "OpenAI frontier reasoning & coding flagship", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "gpt-6-sol", "name": "GPT-6 Sol", "provider": "OpenAI", "desc": "OpenAI high-speed frontier reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "gpt-6-luna", "name": "GPT-6 Luna", "provider": "OpenAI", "desc": "OpenAI lightweight agentic reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
@@ -211,32 +214,41 @@ var CloudProviderModels = map[string][]map[string]any{
 		{"id": "deepseek-r1-distill-llama-70b", "name": "DeepSeek R1 Distill 70B", "provider": "Groq", "desc": "Reasoning model on Groq LPU", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 	},
 	"mistral": {
+		{"id": "mistral-large-4", "name": "Mistral Large 4", "provider": "Mistral", "desc": "Mistral flagship multimodal reasoning (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "mistral-large-latest", "name": "Mistral Large", "provider": "Mistral", "desc": "Mistral flagship reasoning", "has_tools": true, "has_thinking": false, "supports_effort": false, "is_cloud": true},
 		{"id": "codestral-latest", "name": "Codestral", "provider": "Mistral", "desc": "Mistral code generation specialist", "has_tools": true, "has_thinking": false, "supports_effort": false, "is_cloud": true},
 		{"id": "mistral-medium-latest", "name": "Mistral Medium", "provider": "Mistral", "desc": "Balanced multimodal reasoning", "has_tools": true, "has_thinking": false, "supports_effort": false, "is_cloud": true},
 	},
 	"xai": {
+		{"id": "grok-4.7", "name": "Grok 4.7", "provider": "xAI", "desc": "xAI December 2026 flagship reasoning & coding model (500k context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "grok-4.3", "name": "Grok 4.3", "provider": "xAI", "desc": "xAI long-context reasoning model (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "grok-4-latest", "name": "Grok 4", "provider": "xAI", "desc": "xAI frontier reasoning & coding flagship", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "grok-3-latest", "name": "Grok 3", "provider": "xAI", "desc": "xAI flagship reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 	},
 	"openrouter": {
 		{"id": "openrouter/auto", "name": "OpenRouter Auto", "provider": "OpenRouter", "desc": "Auto-routed optimal frontier model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "anthropic/claude-sonnet-5-5", "name": "Claude Sonnet 5.5 (OpenRouter)", "provider": "OpenRouter", "desc": "Via OpenRouter API", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "google/gemini-4-argon", "name": "Gemini 4 Argon (OpenRouter)", "provider": "OpenRouter", "desc": "Via OpenRouter API", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "deepseek/deepseek-v4-pro", "name": "DeepSeek V4 Pro (OpenRouter)", "provider": "OpenRouter", "desc": "Open-weights reasoning", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "anthropic/claude-opus-5-5", "name": "Claude Opus 5.5 (OpenRouter)", "provider": "OpenRouter", "desc": "Via OpenRouter API (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "anthropic/claude-sonnet-5-5", "name": "Claude Sonnet 5.5 (OpenRouter)", "provider": "OpenRouter", "desc": "Via OpenRouter API (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "google/gemini-4-carbon", "name": "Gemini 4 Carbon (OpenRouter)", "provider": "OpenRouter", "desc": "Via OpenRouter API (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "openai/gpt-6.3-astra", "name": "GPT-6.3 Astra (OpenRouter)", "provider": "OpenRouter", "desc": "Via OpenRouter API (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "deepseek/deepseek-v4-pro", "name": "DeepSeek V4 Pro (OpenRouter)", "provider": "OpenRouter", "desc": "Open-weights reasoning (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 	},
 	"cerebras": {
 		{"id": "llama-3.3-70b", "name": "Llama 3.3 70B (Cerebras)", "provider": "Cerebras", "desc": "Cerebras CS-3 wafer-scale inference", "has_tools": true, "has_thinking": false, "supports_effort": false, "is_cloud": true},
 		{"id": "qwen-3-32b", "name": "Qwen 3 32B (Cerebras)", "provider": "Cerebras", "desc": "Wafer-scale ultra-fast coding & reasoning", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 	},
 	"kimi": {
-		{"id": "kimi-k3", "name": "Kimi K3", "provider": "Kimi", "desc": "Moonshot AI October 2026 flagship reasoning & coding model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "kimi-k3.1-pro", "name": "Kimi K3.1 Pro", "provider": "Kimi", "desc": "Moonshot AI December 2026 flagship reasoning & coding model (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "kimi-k3.1-pro-highspeed", "name": "Kimi K3.1 Pro Highspeed", "provider": "Kimi", "desc": "Moonshot AI ultra-fast K3.1 Pro (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "kimi-k3", "name": "Kimi K3", "provider": "Kimi", "desc": "Moonshot AI flagship reasoning & coding model (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "kimi-k2.7-code", "name": "Kimi K2.7 Code", "provider": "Kimi", "desc": "Moonshot AI specialized agentic coding model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "kimi-k2.7-code-highspeed", "name": "Kimi K2.7 Code Highspeed", "provider": "Kimi", "desc": "Moonshot AI ultra-fast coding model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "kimi-k2.6", "name": "Kimi K2.6", "provider": "Kimi", "desc": "Moonshot AI multimodal reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 	},
 	"qwen": {
-		{"id": "qwen3.8-max", "name": "Qwen 3.8 Max", "provider": "Qwen", "desc": "Alibaba QwenCloud October 2026 flagship reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "qwen4-max", "name": "Qwen 4 Max", "provider": "Qwen", "desc": "Alibaba QwenCloud December 2026 flagship reasoning model (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "qwen4-35b-a3b", "name": "Qwen 4 35B-A3B", "provider": "Qwen", "desc": "Alibaba QwenCloud MoE open-weights model (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
+		{"id": "qwen3.8-max", "name": "Qwen 3.8 Max", "provider": "Qwen", "desc": "Alibaba QwenCloud flagship reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "qwen3.8-2.4t-a95b", "name": "Qwen 3.8 2.4T-A95B", "provider": "Qwen", "desc": "Alibaba QwenCloud ultra-scale 2.4T MoE flagship", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "qwen3.8-flash", "name": "Qwen 3.8 Flash", "provider": "Qwen", "desc": "Alibaba QwenCloud high-speed hybrid reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
 		{"id": "deepseek-v4.1-flash", "name": "DeepSeek V4.1 Flash", "provider": "Qwen", "desc": "DeepSeek V4.1 Flash on QwenCloud DashScope", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},

@@ -100,6 +100,15 @@ func EstimateModelCostUSD(model, provider string, inputTokens, outputTokens int)
 	}
 
 	switch {
+	case strings.Contains(lowerModel, "claude-opus-5-5") || strings.Contains(lowerModel, "claude-opus-5.5"):
+		inputRatePer1M = 4.00
+		outputRatePer1M = 20.00
+	case strings.Contains(lowerModel, "claude-sonnet-5-5") || strings.Contains(lowerModel, "claude-sonnet-5.5"):
+		inputRatePer1M = 2.00
+		outputRatePer1M = 10.00
+	case strings.Contains(lowerModel, "claude-haiku-5-5") || strings.Contains(lowerModel, "claude-haiku-5.5"):
+		inputRatePer1M = 0.10
+		outputRatePer1M = 0.50
 	case strings.Contains(lowerModel, "claude-opus"):
 		inputRatePer1M = 15.00
 		outputRatePer1M = 75.00
@@ -109,7 +118,10 @@ func EstimateModelCostUSD(model, provider string, inputTokens, outputTokens int)
 	case strings.Contains(lowerModel, "claude-haiku"):
 		inputRatePer1M = 0.80
 		outputRatePer1M = 4.00
-	case strings.Contains(lowerModel, "gemini-4-argon") || strings.Contains(lowerModel, "gemini-2.5-pro") || (strings.Contains(lowerModel, "gemini") && strings.Contains(lowerModel, "pro")):
+	case strings.Contains(lowerModel, "gpt-6.3") || strings.Contains(lowerModel, "gpt-6-astra") || strings.Contains(lowerModel, "astra"):
+		inputRatePer1M = 16.00
+		outputRatePer1M = 50.00
+	case strings.Contains(lowerModel, "gemini-4-carbon") || strings.Contains(lowerModel, "gemini-4-neon") || strings.Contains(lowerModel, "gemini-4-argon") || strings.Contains(lowerModel, "gemini-2.5-pro") || (strings.Contains(lowerModel, "gemini") && strings.Contains(lowerModel, "pro")):
 		inputRatePer1M = 1.25
 		outputRatePer1M = 10.00
 	case strings.Contains(lowerModel, "gemini-3.8-flash") || (strings.Contains(lowerModel, "gemini") && strings.Contains(lowerModel, "flash")):
@@ -146,13 +158,22 @@ func GetModelContextLimit(model string, override int) int {
 	}
 	lower := strings.ToLower(model)
 	switch {
-	case strings.Contains(lower, "deepseek-v4.1-flash") || strings.Contains(lower, "dsflash") || strings.Contains(lower, "qwen3.8-flash") || strings.Contains(lower, "minimax-m2.7") || strings.Contains(lower, "gemini"):
+	case strings.Contains(lower, "gemini") ||
+		strings.Contains(lower, "claude-opus-5-5") || strings.Contains(lower, "claude-opus-5.5") ||
+		strings.Contains(lower, "claude-sonnet-5-5") || strings.Contains(lower, "claude-sonnet-5.5") ||
+		strings.Contains(lower, "claude-haiku-5-5") || strings.Contains(lower, "claude-haiku-5.5") ||
+		strings.Contains(lower, "gpt-6") || strings.Contains(lower, "astra") ||
+		strings.Contains(lower, "qwen4") || strings.Contains(lower, "qwen3.8-flash") ||
+		strings.Contains(lower, "deepseek-v4") || strings.Contains(lower, "deepseek-flash") || strings.Contains(lower, "dsflash") ||
+		strings.Contains(lower, "glm-5.3") || strings.Contains(lower, "kimi-k3") ||
+		strings.Contains(lower, "mistral-large-4") || strings.Contains(lower, "minimax-m2.7") ||
+		strings.Contains(lower, "grok-4.3") || strings.Contains(lower, "grok-4.20"):
 		return 1000000
-	case strings.Contains(lower, "deepseek-v4") || strings.Contains(lower, "deepseek-r1") || strings.Contains(lower, "qwen3") || strings.Contains(lower, "kimi") || strings.Contains(lower, "glm-5") || strings.HasSuffix(lower, ":cloud"):
+	case strings.Contains(lower, "grok-4.7") || strings.Contains(lower, "grok-4.5"):
+		return 500000
+	case strings.Contains(lower, "deepseek-r1") || strings.Contains(lower, "qwen3") || strings.Contains(lower, "kimi") || strings.Contains(lower, "glm-5") || strings.Contains(lower, "grok-4") || strings.HasSuffix(lower, ":cloud"):
 		return 262144
-	case strings.Contains(lower, "claude"):
-		return 200000
-	case strings.HasPrefix(lower, "gpt-5") || strings.HasPrefix(lower, "o3") || strings.Contains(lower, "gpt-5") || strings.Contains(lower, "o3"):
+	case strings.Contains(lower, "claude") || strings.Contains(lower, "gpt-5") || strings.Contains(lower, "o3") || strings.Contains(lower, "o4"):
 		return 200000
 	case strings.Contains(lower, "qwen"):
 		return 131072
