@@ -30,7 +30,7 @@ tailwind.config = {
       },
       fontFamily: {
         sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'monospace'],
+        mono: ['"JetBrains Mono"', '"Cascadia Code"', 'Consolas', 'monospace'],
       }
     }
   }

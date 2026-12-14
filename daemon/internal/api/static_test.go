@@ -35,10 +35,15 @@ func TestDesktopUIAndAllAssets(t *testing.T) {
 		}
 	}
 
+	extRefRe := regexp.MustCompile(`(?i)<(?:script[^>]+src|link[^>]+href)="https?://[^"]+"`)
+	if ext := extRefRe.FindAllString(indexHTML, -1); len(ext) > 0 {
+		t.Fatalf("expected 0 external CDN script/link tags in index.html for 100%% offline support, found: %v", ext)
+	}
+
 	assetRe := regexp.MustCompile(`(?:href|src)="(/assets/[^"]+)"`)
 	matches := assetRe.FindAllStringSubmatch(indexHTML, -1)
-	if len(matches) < 20 {
-		t.Fatalf("expected >= 20 local /assets/ links in index.html, got %d", len(matches))
+	if len(matches) < 35 {
+		t.Fatalf("expected >= 35 local /assets/ links in index.html, got %d", len(matches))
 	}
 
 	seen := map[string]bool{}
