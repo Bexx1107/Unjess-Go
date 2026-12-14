@@ -90,10 +90,21 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.3.2",
+			Date:    "2026-12-14",
+			Title:   "Unjess v3.3.2 - Complete Go Core Modularization & Linux CI Headless Fix",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Decomposed the remaining large Go production files across internal/frontier/ (5 modules), internal/config/ (3 modules), internal/tools/definitions*.go (5 modules), internal/agent/manager & subagents, and internal/agent/turn*.go",
+				"Extracted RunAgentTurn iteration phases and tool execution handlers into turn_step.go and turn_tools.go with new unit tests in turn_test.go",
+				"Added --no-sandbox and --disable-dev-shm-usage for headless Chromium on Linux CI and refreshed README architecture docs and v3.3.1 desktop UI screenshot",
+			},
+		},
+		{
 			Version: "3.3.1",
 			Date:    "2026-12-14",
 			Title:   "Unjess v3.3.1 - 100% Offline Vendored UI, Decomposed Agent Loop & GitHub CI",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Vendored Tailwind CSS, Lucide, Marked, DOMPurify, Highlight.js, and Mermaid locally under /assets/vendor/ with zero external CDN requests on startup",
 				"Decomposed RunAgentTurn setup and pre-exit verification guards into turn_setup.go and turn_guards.go with dedicated unit test coverage",

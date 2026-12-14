@@ -65,10 +65,21 @@ function renderChangelog(changelog) {
   if (!Array.isArray(changelog) || changelog.length === 0) {
     changelog = [
       {
+        version: "3.3.2",
+        date: "2026-12-14",
+        title: "Unjess v3.3.2 - Complete Go Core Modularization & Linux CI Headless Fix",
+        tag: "LATEST",
+        changes: [
+          "Decomposed the remaining large Go production files across internal/frontier/ (5 modules), internal/config/ (3 modules), internal/tools/definitions*.go (5 modules), internal/agent/manager & subagents, and internal/agent/turn*.go",
+          "Extracted RunAgentTurn iteration phases and tool execution handlers into turn_step.go and turn_tools.go with new unit tests in turn_test.go",
+          "Added --no-sandbox and --disable-dev-shm-usage for headless Chromium on Linux CI and refreshed README architecture docs and v3.3.1 desktop UI screenshot"
+        ]
+      },
+      {
         version: "3.3.1",
         date: "2026-12-14",
         title: "Unjess v3.3.1 - 100% Offline Vendored UI, Decomposed Agent Loop & GitHub CI",
-        tag: "LATEST",
+        tag: "UPDATE",
         changes: [
           "Vendored Tailwind CSS, Lucide, Marked, DOMPurify, Highlight.js, and Mermaid locally under /assets/vendor/ with zero external CDN requests on startup",
           "Decomposed RunAgentTurn setup and pre-exit verification guards into turn_setup.go and turn_guards.go with dedicated unit test coverage",
@@ -690,7 +701,7 @@ async function checkForUpdates(silent = false) {
     if (resp && resp.ok) {
       const data = await resp.json();
       state.updates = data;
-      const currentVer = data.current_version || '3.3.1';
+      const currentVer = data.current_version || '3.3.2';
       const latestVer = data.latest_version || currentVer;
       const isAvailable = Boolean(data.update_available);
       state.updateAvailable = isAvailable;
