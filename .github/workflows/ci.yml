@@ -1,0 +1,89 @@
+name: Unjess CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  go-test:
+    name: Go Daemon Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+
+      - name: Run Go internal test suite
+        working-directory: daemon
+        run: go test -count=1 ./internal/...
+
+      - name: Build daemon and CLI binaries
+        working-directory: daemon
+        run: go build ./cmd/unjessd ./cmd/unjess-cli
+
+  web-ui-check:
+    name: Desktop Web UI Offline & JS Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate offline assets and JS modules
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess, tempfile
+
+          web_root = os.path.join("daemon", "internal", "api", "web")
+          with open(os.path.join(web_root, "index.html"), "r", encoding="utf-8") as f:
+              html = f.read()
+
+          ext_refs = re.findall(r'(?i)<(?:script[^>]+src|link[^>]+href)="(https?://[^"]+)"', html)
+          assert not ext_refs, f"External CDN tags found in index.html: {ext_refs}"
+
+          assets = re.findall(r'(?:href|src)="(/assets/[^"]+)"', html)
+          assert len(assets) >= 35, f"Expected >= 35 local asset links, found {len(assets)}"
+          for a in assets:
+              p = os.path.join(web_root, a.lstrip("/"))
+              assert os.path.isfile(p) and os.path.getsize(p) > 0, f"Missing or empty asset: {p}"
+
+          app_scripts = [a for a in assets if a.startswith("/assets/js/") and a.endswith(".js")]
+          for s in app_scripts:
+              p = os.path.join(web_root, s.lstrip("/"))
+              r = subprocess.run(["node", "--check", p], capture_output=True, text=True)
+              assert r.returncode == 0, f"node --check failed on {p}:\n{r.stderr}"
+
+          with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tmp:
+              for s in app_scripts:
+                  p = os.path.join(web_root, s.lstrip("/"))
+                  with open(p, "r", encoding="utf-8") as jf:
+                      tmp.write(jf.read() + "\n")
+              tp = tmp.name
+
+          try:
+              r = subprocess.run(["node", "--check", tp], capture_output=True, text=True)
+              assert r.returncode == 0, f"Concatenated node --check failed:\n{r.stderr}"
+          finally:
+              os.remove(tp)
+
+          print(f"Verified {len(assets)} offline assets and {len(app_scripts)} JS modules cleanly.")
+          PY
+
+  rust-desktop-check:
+    name: Rust Desktop Shell Check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Run cargo check on unjess-desktop
+        working-directory: crates/unjess-desktop
+        run: cargo check
