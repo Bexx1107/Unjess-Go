@@ -29,7 +29,7 @@ flowchart TD
 
     subgraph Server["Local Daemon (unjessd)"]
         API["REST + SSE Streaming API<br/>(127.0.0.1:8765)"]
-        WebUI["Embedded Web UI<br/>(embedded_index.html)"]
+        WebUI["Embedded Web UI<br/>(internal/api/web/)"]
         API --- WebUI
     end
 
@@ -90,7 +90,7 @@ unjess/
 │   │   └── uninstaller/            # Windows Uninstaller (Unjess-Uninstall.exe)
 │   └── internal/
 │       ├── agent/                  # Autonomous ReAct Loop & Context Compactor
-│       ├── api/                    # REST + SSE Streaming API & Embedded Web UI (embedded_index.html)
+│       ├── api/                    # REST + SSE Streaming API & Embedded Web UI (web/)
 │       ├── cli/                    # Terminal REPL & Diff Viewer
 │       ├── codeintel/              # Code Intelligence (go/ast for Go; regex outlines for Python/TS/JS)
 │       ├── config/                 # Settings & Multi-Provider Registry
