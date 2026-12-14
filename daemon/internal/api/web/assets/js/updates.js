@@ -65,10 +65,21 @@ function renderChangelog(changelog) {
   if (!Array.isArray(changelog) || changelog.length === 0) {
     changelog = [
       {
+        version: "3.3.3",
+        date: "2026-12-14",
+        title: "Unjess v3.3.3 - Zero Hardcoded Skills & MCP Server Presets",
+        tag: "LATEST",
+        changes: [
+          "Removed hardcoded builtin/preinstalled skills (reverse-engineer-anything, browser-use) and seeding logic so only user-installed skills in ~/.unjess/skills/ and .agents/skills/ are discovered",
+          "Removed hardcoded MCP server presets (rea, filesystem, github, fetch) from Go daemon, CLI, and Desktop UI while preserving full custom server configuration in ~/.unjess/mcp.json",
+          "Cleaned up preset UI cards, badges, and fallback prompts across index.html, skills-mcp.js, approvals.js, and tools/cli descriptions"
+        ]
+      },
+      {
         version: "3.3.2",
         date: "2026-12-14",
         title: "Unjess v3.3.2 - Complete Go Core Modularization & Linux CI Headless Fix",
-        tag: "LATEST",
+        tag: "UPDATE",
         changes: [
           "Decomposed the remaining large Go production files across internal/frontier/ (5 modules), internal/config/ (3 modules), internal/tools/definitions*.go (5 modules), internal/agent/manager & subagents, and internal/agent/turn*.go",
           "Extracted RunAgentTurn iteration phases and tool execution handlers into turn_step.go and turn_tools.go with new unit tests in turn_test.go",
@@ -701,7 +712,7 @@ async function checkForUpdates(silent = false) {
     if (resp && resp.ok) {
       const data = await resp.json();
       state.updates = data;
-      const currentVer = data.current_version || '3.3.2';
+      const currentVer = data.current_version || '3.3.3';
       const latestVer = data.latest_version || currentVer;
       const isAvailable = Boolean(data.update_available);
       state.updateAvailable = isAvailable;
