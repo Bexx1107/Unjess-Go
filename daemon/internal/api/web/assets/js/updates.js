@@ -65,10 +65,21 @@ function renderChangelog(changelog) {
   if (!Array.isArray(changelog) || changelog.length === 0) {
     changelog = [
       {
+        version: "3.3.1",
+        date: "2026-12-14",
+        title: "Unjess v3.3.1 - 100% Offline Vendored UI, Decomposed Agent Loop & GitHub CI",
+        tag: "LATEST",
+        changes: [
+          "Vendored Tailwind CSS, Lucide, Marked, DOMPurify, Highlight.js, and Mermaid locally under /assets/vendor/ with zero external CDN requests on startup",
+          "Decomposed RunAgentTurn setup and pre-exit verification guards into turn_setup.go and turn_guards.go with dedicated unit test coverage",
+          "Added GitHub Actions CI (.github/workflows/ci.yml) verifying Go tests, offline Web UI / JS checks, and Rust desktop compilation on every push and PR"
+        ]
+      },
+      {
         version: "3.3.0",
         date: "2026-12-14",
         title: "Unjess v3.3.0 - Modular Architecture Refactoring",
-        tag: "LATEST",
+        tag: "UPDATE",
         changes: [
           "Split the monolithic 17,900-line embedded_index.html into modular HTML, CSS (9 stylesheets), and classic JS (24 modules) served via go:embed all:web",
           "Modularized the Rust desktop shell (crates/unjess-desktop) into focused modules (types, daemon, cdp, bridge, main)",
@@ -679,7 +690,7 @@ async function checkForUpdates(silent = false) {
     if (resp && resp.ok) {
       const data = await resp.json();
       state.updates = data;
-      const currentVer = data.current_version || '3.3.0';
+      const currentVer = data.current_version || '3.3.1';
       const latestVer = data.latest_version || currentVer;
       const isAvailable = Boolean(data.update_available);
       state.updateAvailable = isAvailable;
