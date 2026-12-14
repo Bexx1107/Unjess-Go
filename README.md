@@ -14,6 +14,7 @@
 - **Protocol & Provider Freedom:** Connect local offline models or remote models via **Ollama / Ollama Cloud**, or use your own API keys directly with **Anthropic Messages API**, **OpenAI-compatible endpoints** (OpenAI, Groq, Mistral, xAI, OpenRouter), and **Google Gemini API**.
 - **No Subscription Lock-In:** No proprietary proxy server, no paid platform subscriptions. Uses direct API keys or local hardware.
 - **Terminal-First with Optional GUI:** Run directly inside your terminal REPL (`unjess`) in-process or launch the lightweight desktop window.
+- **100% Offline Embedded Web UI:** Modular vanilla JS/CSS with locally vendored frontend libraries compiled directly into `unjessd` via `//go:embed` (zero external CDN dependencies).
 - **Fuzzy Tool-Call Recovery:** Heuristic recovery for minor LLM JSON formatting errors and parameter aliasing to prevent agent loop crashes.
 
 ---
@@ -29,7 +30,7 @@ flowchart TD
 
     subgraph Server["Local Daemon (unjessd)"]
         API["REST + SSE Streaming API<br/>(127.0.0.1:8765)"]
-        WebUI["Embedded Web UI<br/>(internal/api/web/)"]
+        WebUI["Embedded Offline Web UI<br/>(internal/api/web/)"]
         API --- WebUI
     end
 
@@ -44,6 +45,7 @@ flowchart TD
         Bash["Terminal Command Execution"]
         CodeIntel["CodeIntel (go/ast + Regex outlines)"]
         Git["Git Status & Diffs"]
+        Browser["Browser-Use (CDP)"]
     end
 
     subgraph Providers["Model Routing & Protocols (llm)"]
@@ -67,7 +69,7 @@ flowchart TD
     Agent <--> Repair
     Agent <--> Compactor
     Agent --> Tools
-    Tools --> FS & Bash & CodeIntel & Git
+    Tools --> FS & Bash & CodeIntel & Git & Browser
     Agent <--> Providers
 ```
 
@@ -82,6 +84,7 @@ The background daemon (`unjessd`) binds to `127.0.0.1:8765`. Because the daemon 
 
 ```
 unjess/
+├── .github/workflows/ci.yml        # Automated CI (Go tests, offline Web UI check, Rust check)
 ├── daemon/                         # Go Backend Server & CLI (Go 1.26+)
 │   ├── cmd/
 │   │   ├── unjessd/                # Local HTTP + SSE Daemon Server (127.0.0.1:8765)
@@ -90,18 +93,24 @@ unjess/
 │   │   └── uninstaller/            # Windows Uninstaller (Unjess-Uninstall.exe)
 │   └── internal/
 │       ├── agent/                  # Autonomous ReAct Loop & Context Compactor
-│       ├── api/                    # REST + SSE Streaming API & Embedded Web UI (web/)
+│       ├── api/                    # REST + SSE Streaming API & Offline Embedded Web UI (web/)
 │       ├── cli/                    # Terminal REPL & Diff Viewer
 │       ├── codeintel/              # Code Intelligence (go/ast for Go; regex outlines for Python/TS/JS)
 │       ├── config/                 # Settings & Multi-Provider Registry
+│       ├── frontier/               # Headless & live Browser-Use CDP automation
 │       ├── llm/                    # Streaming LLM Adapters (Ollama, Anthropic, OpenAI, Gemini)
 │       ├── mcp/                    # Model Context Protocol (MCP) Client
 │       ├── memory/                 # Persistent Workspace Memory Store
+│       ├── scheduler/              # Recurring scheduled tasks & automations
+│       ├── security/               # Origin/PIN guards, security tooling & binary inspection
 │       ├── skills/                 # Custom Skill Runner (SKILL.md)
 │       ├── tools/                  # Workspace Tools (read, edit, bash, search)
-│       └── updater/                # In-App SHA-256 Release Updater
+│       ├── updater/                # In-App SHA-256 Release Updater
+│       ├── version/                # Single-source build version metadata
+│       ├── workspace/              # Workspace registry & path containment
+│       └── worktree/               # Git worktree isolation for parallel subagents
 ├── crates/
-│   └── unjess-desktop/             # Rust Wry/Tao (WebView2) Desktop Wrapper (Unjess.exe)
+│   └── unjess-desktop/             # Modular Rust Wry/Tao WebView2 Desktop Shell (Unjess.exe)
 ├── build-all.ps1                   # Unified Cross-Compilation Build Script
 └── version.json                    # Release Metadata & Changelog
 ```
@@ -110,9 +119,9 @@ unjess/
 
 ## Architecture Decisions & Tradeoffs
 
-1. **Ship fast with AI pair-programming vs Upfront Modularization:**
-   *Decision:* Prioritized getting a working end-to-end agent loop capable of reading, editing files, and running commands quickly rather than spending weeks over-engineering abstractions.
-   *Honest Trade-off:* The codebase contains large monolithic files (`agent.go`, `tools.go`) that work reliably but require refactoring into smaller domain packages.
+1. **Modular Domain Packages + Zero-Build Offline Web UI vs Heavy Frameworks:**
+   *Decision:* Decomposed the Go daemon (`internal/agent/`, `internal/tools/`, `internal/api/`), Rust desktop wrapper (`crates/unjess-desktop/src/`), and embedded desktop frontend (`internal/api/web/`) into focused domain files with locally vendored libraries and no Node/Vite build step, verified by GitHub Actions CI.
+   *Honest Trade-off:* Keeps compilation fast, offline-safe, and easy to inspect without a JS bundler, though complex UI state lacks TypeScript compile-time checks and automated test coverage is still expanding as a solo project.
 
 2. **Lightweight Compiled Binaries vs Heavy Electron/Node Ecosystem:**
    *Decision:* Built the backend daemon in compiled Go and the desktop shell in a minimal Rust Wry wrapper (~10 MB combined footprint, instant startup, minimal RAM).
@@ -140,7 +149,7 @@ The terminal interface provides an autonomous loop with live token telemetry, mo
 ![Unjess Terminal CLI](assets/screenshots/01_unjess_cli_clean_session.png)
 
 ### Rust Wry Desktop Wrapper
-A lightweight desktop wrapper window (~1.3 MB) featuring obsidian noir styling, quick workspace actions, model provider switching, and real-time tool inspection:
+A lightweight desktop wrapper window (~1 MB) featuring obsidian noir styling, Coding/Chat/Freehand modes, integrated Browser/Terminal/Files/Subagents panels, model provider switching, and real-time tool inspection:
 
 ![Unjess Desktop Wrapper](assets/screenshots/02_unjess_native_desktop_gui.png)
 
