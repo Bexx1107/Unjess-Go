@@ -1,0 +1,569 @@
+package config
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"unjess-daemon/internal/version"
+)
+
+// SerializeSettingsDict returns the complete dictionary matching _serialize_settings_dict in src/unjess/api/routes.py.
+func SerializeSettingsDict(s *Settings) map[string]any {
+	if s == nil {
+		s = LoadConfig()
+	}
+	if s.APIKeys == nil {
+		s.APIKeys = make(map[string]string)
+	}
+	savedKeys, _ := loadSavedKeys(DefaultKeysPath)
+	for k, v := range savedKeys {
+		if existing, ok := s.APIKeys[k]; !ok || existing == "" {
+			s.APIKeys[k] = v
+		}
+	}
+
+	keysCopy := make(map[string]string)
+	for k, v := range s.APIKeys {
+		keysCopy[k] = v
+	}
+
+	ollamaKey := keysCopy["ollama-api"]
+	if ollamaKey == "" {
+		ollamaKey = keysCopy["ollama"]
+	}
+
+	googleKey := keysCopy["google"]
+	if googleKey == "" {
+		googleKey = keysCopy["gemini"]
+	}
+
+	fallbackChain := s.FallbackChain
+	if fallbackChain == nil {
+		fallbackChain = []string{}
+	}
+
+	starredModels := s.StarredModels
+	if starredModels == nil {
+		starredModels = []string{}
+	}
+
+	ignorePatterns := s.IgnorePatterns
+	if ignorePatterns == nil {
+		ignorePatterns = []string{}
+	}
+
+	return map[string]any{
+		// Model & Provider
+		"default_model":       s.Model,
+		"model":               s.Model,
+		"provider":            s.Provider,
+		"ollama_base_url":     s.OllamaBaseURL,
+		"ollama_api_base_url": s.OllamaAPIBaseURL,
+		"lmstudio_base_url":   s.LMStudioBaseURL,
+		"llamacpp_base_url":   s.LlamaCppBaseURL,
+		"kimi_base_url":       s.KimiBaseURL,
+		"qwen_base_url":       s.QwenBaseURL,
+
+		// API Keys
+		"api_keys":           keysCopy,
+		"ollama_api_key":     ollamaKey,
+		"has_ollama_key":     ollamaKey != "",
+		"openai_api_key":     keysCopy["openai"],
+		"anthropic_api_key":  keysCopy["anthropic"],
+		"google_api_key":     googleKey,
+		"groq_api_key":       keysCopy["groq"],
+		"mistral_api_key":    keysCopy["mistral"],
+		"xai_api_key":        keysCopy["xai"],
+		"openrouter_api_key": keysCopy["openrouter"],
+		"cerebras_api_key":   keysCopy["cerebras"],
+		"kimi_api_key":       keysCopy["kimi"],
+		"qwen_api_key":       keysCopy["qwen"],
+
+		// Behavior & Execution
+		"max_iterations":            s.MaxIterations,
+		"subagent_max_turns":        s.SubagentMaxTurns,
+		"subagent_model":            s.SubagentModel,
+		"ask_before_subagent_spawn": s.AskBeforeSubagentSpawn,
+		"command_timeout":           s.CommandTimeout,
+		"llm_timeout":               s.LLMTimeout,
+		"planning_mode":             s.PlanningMode,
+		"reasoning_effort":          s.ReasoningEffort,
+		"confirm_commands":          s.ConfirmCommands,
+		"strict_workspace_sandbox":  s.StrictWorkspaceSandbox,
+		"enable_compaction":         s.EnableCompaction,
+		"enable_stuck_detection":    s.EnableStuckDetection,
+		"context_window_override":   s.ContextWindowOverride,
+		"ignore_patterns":           ignorePatterns,
+
+		// Display, Theme & Mobile
+		"verbosity":               s.Verbosity,
+		"language":                s.Language,
+		"accent_color":            s.AccentColor,
+		"show_diffs":              s.ShowDiffs,
+		"show_cost":               s.ShowCost,
+		"show_stats":              s.ShowStats,
+		"enable_completion_sound": s.EnableCompletionSound,
+		"mobile_enabled":          s.MobileEnabled,
+		"mobile_port":             s.MobilePort,
+		"mobile_pin":              s.MobilePin,
+
+		// Budget, Free Mode & RAG
+		"max_cost_per_session":   s.MaxCostPerSession,
+		"max_tokens_per_message": s.MaxTokensPerMessage,
+		"free_mode_enabled":      s.FreeModeEnabled,
+		"fallback_chain":         fallbackChain,
+		"starred_models":         starredModels,
+		"enable_rag":             s.EnableRAG,
+
+		// Frontier & Worktree v2.1.0
+		"shadow_worktree_mode": s.ShadowWorktreeMode,
+		"smart_model_routing":  s.SmartModelRouting,
+
+		// Auto-Updater
+		"auto_update_enabled": s.AutoUpdateEnabled,
+		"update_server_url": func() string {
+			if s.UpdateServerURL != "" {
+				return s.UpdateServerURL
+			}
+			return "https://unjess.si/releases/version.json"
+		}(),
+		"current_version": version.Current,
+	}
+}
+
+// Helper conversion functions for loose types from JSON input.
+func parseString(v any) (string, bool) {
+	if v == nil {
+		return "", false
+	}
+	return strings.TrimSpace(fmt.Sprint(v)), true
+}
+
+func parseInt(v any) (int, bool) {
+	switch val := v.(type) {
+	case int:
+		return val, true
+	case int64:
+		return int(val), true
+	case float64:
+		return int(val), true
+	case string:
+		if n, err := strconv.Atoi(strings.TrimSpace(val)); err == nil {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+func parseFloat64(v any) (float64, bool) {
+	switch val := v.(type) {
+	case float64:
+		return val, true
+	case int:
+		return float64(val), true
+	case int64:
+		return float64(val), true
+	case string:
+		if f, err := strconv.ParseFloat(strings.TrimSpace(val), 64); err == nil {
+			return f, true
+		}
+	}
+	return 0.0, false
+}
+
+func parseBool(v any) (bool, bool) {
+	switch val := v.(type) {
+	case bool:
+		return val, true
+	case string:
+		trimmed := strings.ToLower(strings.TrimSpace(val))
+		if trimmed == "true" || trimmed == "1" || trimmed == "yes" {
+			return true, true
+		} else if trimmed == "false" || trimmed == "0" || trimmed == "no" {
+			return false, true
+		}
+	case int, int64, float64:
+		n, _ := parseInt(v)
+		return n != 0, true
+	}
+	return false, false
+}
+
+// ApplySettingsUpdate updates settings from a JSON body (e.g. POST /api/studio/settings),
+// saves the configuration to disk, and synchronizes MCP tokens to mcp.json.
+func ApplySettingsUpdate(s *Settings, body map[string]any) error {
+	if s == nil {
+		s = LoadConfig()
+	}
+	if s.APIKeys == nil {
+		s.APIKeys = make(map[string]string)
+	}
+	// Ensure existing keys on disk are loaded into s.APIKeys before applying partial updates
+	// (e.g., when setModel() posts {"default_model": "..."}), so keys.yaml is never wiped.
+	savedKeys, savedPool := loadSavedKeys(DefaultKeysPath)
+	for k, v := range savedKeys {
+		if _, exists := s.APIKeys[k]; !exists || s.APIKeys[k] == "" {
+			s.APIKeys[k] = v
+		}
+	}
+	if s.APIKeyPool == nil {
+		s.APIKeyPool = make(map[string][]string)
+	}
+	for k, v := range savedPool {
+		if _, exists := s.APIKeyPool[k]; !exists || len(s.APIKeyPool[k]) == 0 {
+			s.APIKeyPool[k] = v
+		}
+	}
+
+	// Model & Provider
+	if val, ok := body["default_model"]; ok && val != nil {
+		s.Model = strings.TrimSpace(fmt.Sprint(val))
+	} else if val, ok := body["model"]; ok && val != nil {
+		s.Model = strings.TrimSpace(fmt.Sprint(val))
+	}
+
+	if val, ok := body["provider"]; ok && val != nil {
+		s.Provider = strings.TrimSpace(fmt.Sprint(val))
+	}
+
+	// Base URLs
+	urlFields := map[string]*string{
+		"ollama_base_url":     &s.OllamaBaseURL,
+		"ollama_api_base_url": &s.OllamaAPIBaseURL,
+		"lmstudio_base_url":   &s.LMStudioBaseURL,
+		"llamacpp_base_url":   &s.LlamaCppBaseURL,
+		"kimi_base_url":       &s.KimiBaseURL,
+		"qwen_base_url":       &s.QwenBaseURL,
+	}
+	for field, target := range urlFields {
+		if val, ok := body[field]; ok && val != nil {
+			*target = strings.TrimSpace(fmt.Sprint(val))
+		}
+	}
+
+	// API Keys map
+	if val, ok := body["api_keys"]; ok {
+		if keyMap, ok := val.(map[string]any); ok {
+			for k, v := range keyMap {
+				strVal := strings.TrimSpace(fmt.Sprint(v))
+				if strVal != "" && v != nil {
+					s.APIKeys[k] = strVal
+				} else {
+					delete(s.APIKeys, k)
+				}
+			}
+		} else if keyMapStr, ok := val.(map[string]string); ok {
+			for k, v := range keyMapStr {
+				strVal := strings.TrimSpace(v)
+				if strVal != "" {
+					s.APIKeys[k] = strVal
+				} else {
+					delete(s.APIKeys, k)
+				}
+			}
+		}
+	}
+
+	// Ollama API key convenience
+	if val, ok := body["ollama_api_key"]; ok {
+		keyVal := strings.TrimSpace(fmt.Sprint(val))
+		if keyVal != "" && val != nil {
+			s.APIKeys["ollama"] = keyVal
+			s.APIKeys["ollama-api"] = keyVal
+		} else {
+			delete(s.APIKeys, "ollama")
+			delete(s.APIKeys, "ollama-api")
+		}
+	}
+
+	// Cloud Provider Keys convenience mapping
+	keyMapping := map[string]string{
+		"openai_api_key":     "openai",
+		"anthropic_api_key":  "anthropic",
+		"google_api_key":     "google",
+		"groq_api_key":       "groq",
+		"mistral_api_key":    "mistral",
+		"xai_api_key":        "xai",
+		"openrouter_api_key": "openrouter",
+		"cerebras_api_key":   "cerebras",
+		"kimi_api_key":       "kimi",
+		"qwen_api_key":       "qwen",
+	}
+	for bodyKey, prov := range keyMapping {
+		if val, ok := body[bodyKey]; ok {
+			valStr := strings.TrimSpace(fmt.Sprint(val))
+			if valStr != "" && val != nil {
+				s.APIKeys[prov] = valStr
+				if prov == "google" {
+					s.APIKeys["gemini"] = valStr
+				}
+			} else {
+				delete(s.APIKeys, prov)
+				if prov == "google" {
+					delete(s.APIKeys, "gemini")
+				}
+			}
+		}
+	}
+
+	// Behavior & Execution
+	if val, ok := body["max_iterations"]; ok {
+		if n, ok := parseInt(val); ok {
+			s.MaxIterations = n
+		}
+	}
+	if val, ok := body["subagent_max_turns"]; ok {
+		if n, ok := parseInt(val); ok {
+			s.SubagentMaxTurns = n
+		}
+	}
+	if val, ok := body["subagent_model"]; ok && val != nil {
+		s.SubagentModel = strings.TrimSpace(fmt.Sprint(val))
+	}
+	if val, ok := body["ask_before_subagent_spawn"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.AskBeforeSubagentSpawn = b
+		}
+	}
+	if val, ok := body["command_timeout"]; ok {
+		if n, ok := parseInt(val); ok {
+			s.CommandTimeout = n
+		}
+	}
+	if val, ok := body["llm_timeout"]; ok {
+		if f, ok := parseFloat64(val); ok {
+			s.LLMTimeout = f
+		}
+	}
+	if val, ok := body["planning_mode"]; ok && val != nil {
+		pm := strings.ToLower(strings.TrimSpace(fmt.Sprint(val)))
+		if pm == "auto" || pm == "on" || pm == "off" {
+			s.PlanningMode = pm
+		}
+	}
+	if val, ok := body["reasoning_effort"]; ok && val != nil {
+		eff := strings.ToLower(strings.TrimSpace(fmt.Sprint(val)))
+		switch eff {
+		case "auto", "low", "medium", "high", "max", "none":
+			s.ReasoningEffort = eff
+		}
+	}
+	if val, ok := body["confirm_commands"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.ConfirmCommands = b
+		}
+	}
+	if val, ok := body["strict_workspace_sandbox"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.StrictWorkspaceSandbox = b
+		}
+	}
+	if val, ok := body["enable_compaction"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.EnableCompaction = b
+		}
+	}
+	if val, ok := body["enable_completion_sound"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.EnableCompletionSound = b
+		}
+	}
+	if val, ok := body["enable_stuck_detection"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.EnableStuckDetection = b
+		}
+	}
+	if val, ok := body["context_window_override"]; ok {
+		if n, ok := parseInt(val); ok {
+			s.ContextWindowOverride = n
+		}
+	}
+	if val, ok := body["ignore_patterns"]; ok && val != nil {
+		switch v := val.(type) {
+		case string:
+			lines := strings.Split(v, "\n")
+			var pats []string
+			for _, line := range lines {
+				trimmed := strings.TrimSpace(line)
+				if trimmed != "" {
+					pats = append(pats, trimmed)
+				}
+			}
+			s.IgnorePatterns = pats
+		case []string:
+			s.IgnorePatterns = v
+		case []any:
+			var pats []string
+			for _, item := range v {
+				if item != nil {
+					trimmed := strings.TrimSpace(fmt.Sprint(item))
+					if trimmed != "" {
+						pats = append(pats, trimmed)
+					}
+				}
+			}
+			s.IgnorePatterns = pats
+		}
+	}
+
+	// Display, Theme & Mobile
+	if val, ok := body["verbosity"]; ok && val != nil {
+		s.Verbosity = strings.TrimSpace(fmt.Sprint(val))
+	}
+	if val, ok := body["language"]; ok && val != nil {
+		lang := strings.TrimSpace(fmt.Sprint(val))
+		if lang == "en" || lang == "sl" {
+			s.Language = lang
+		}
+	}
+	if val, ok := body["accent_color"]; ok && val != nil {
+		col := strings.TrimSpace(fmt.Sprint(val))
+		if col != "" {
+			s.AccentColor = col
+		}
+	}
+	if val, ok := body["show_diffs"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.ShowDiffs = b
+		}
+	}
+	if val, ok := body["show_cost"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.ShowCost = b
+		}
+	}
+	if val, ok := body["show_stats"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.ShowStats = b
+		}
+	}
+	if val, ok := body["mobile_enabled"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.MobileEnabled = b
+			s.AllowNetworkAccess = b
+		}
+	}
+	if val, ok := body["mobile_port"]; ok {
+		if n, ok := parseInt(val); ok {
+			s.MobilePort = n
+			s.NetworkPort = n
+		}
+	}
+	if val, ok := body["mobile_pin"]; ok && val != nil {
+		s.MobilePin = strings.TrimSpace(fmt.Sprint(val))
+	}
+
+	// Budget, Free Mode & RAG
+	if val, ok := body["max_cost_per_session"]; ok {
+		if f, ok := parseFloat64(val); ok {
+			s.MaxCostPerSession = f
+		}
+	}
+	if val, ok := body["max_tokens_per_message"]; ok {
+		if n, ok := parseInt(val); ok {
+			s.MaxTokensPerMessage = n
+		}
+	}
+	if val, ok := body["free_mode_enabled"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.FreeModeEnabled = b
+		}
+	}
+	if val, ok := body["fallback_chain"]; ok && val != nil {
+		switch v := val.(type) {
+		case string:
+			items := strings.Split(v, ",")
+			var clean []string
+			for _, it := range items {
+				trimmed := strings.TrimSpace(it)
+				if trimmed != "" {
+					clean = append(clean, trimmed)
+				}
+			}
+			s.FallbackChain = clean
+		case []string:
+			s.FallbackChain = v
+		case []any:
+			var clean []string
+			for _, it := range v {
+				if it != nil {
+					trimmed := strings.TrimSpace(fmt.Sprint(it))
+					if trimmed != "" {
+						clean = append(clean, trimmed)
+					}
+				}
+			}
+			s.FallbackChain = clean
+		}
+	}
+	if val, ok := body["starred_models"]; ok && val != nil {
+		dedup := func(raw []string) []string {
+			seen := make(map[string]bool, len(raw))
+			clean := make([]string, 0, len(raw))
+			for _, it := range raw {
+				trimmed := strings.TrimSpace(it)
+				if trimmed != "" && !seen[trimmed] {
+					seen[trimmed] = true
+					clean = append(clean, trimmed)
+				}
+			}
+			return clean
+		}
+		switch v := val.(type) {
+		case string:
+			if strings.TrimSpace(v) == "" {
+				s.StarredModels = []string{}
+			} else {
+				s.StarredModels = dedup(strings.Split(v, ","))
+			}
+		case []string:
+			s.StarredModels = dedup(v)
+		case []any:
+			raw := make([]string, 0, len(v))
+			for _, it := range v {
+				if it != nil {
+					raw = append(raw, fmt.Sprint(it))
+				}
+			}
+			s.StarredModels = dedup(raw)
+		}
+	}
+	if val, ok := body["enable_rag"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.EnableRAG = b
+		}
+	}
+
+	// Auto-Updater
+	if val, ok := body["auto_update_enabled"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.AutoUpdateEnabled = b
+		}
+	}
+	if val, ok := body["update_server_url"]; ok && val != nil {
+		s.UpdateServerURL = strings.TrimSpace(fmt.Sprint(val))
+	}
+
+	// Frontier & Worktree v2.1.0
+	if val, ok := body["shadow_worktree_mode"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.ShadowWorktreeMode = b
+		}
+	}
+	if val, ok := body["smart_model_routing"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.SmartModelRouting = b
+		}
+	}
+
+	// Persist to disk
+	if err := SaveConfig(s); err != nil {
+		return err
+	}
+	if err := SaveKeys(s.APIKeys, s.APIKeyPool, DefaultKeysPath); err != nil {
+		return err
+	}
+
+	return nil
+}

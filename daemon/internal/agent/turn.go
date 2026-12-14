@@ -3,19 +3,58 @@ package agent
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
-	"sync"
 	"time"
-	"unjess-daemon/internal/codeintel"
 	"unjess-daemon/internal/llm"
 	"unjess-daemon/internal/mcp"
 	"unjess-daemon/internal/skills"
 	"unjess-daemon/internal/tools"
 	"unjess-daemon/internal/workspace"
-	"unjess-daemon/internal/worktree"
 )
+
+type turnLoopState struct {
+	convID                  string
+	wsPath                  string
+	req                     ChatTurnRequest
+	live                    *LiveTurn
+	executor                *tools.ToolExecutor
+	mcpMgr                  *mcp.Manager
+	model                   string
+	provider                string
+	systemPrompt            string
+	toolDefs                []map[string]any
+	disabledTools           map[string]bool
+	activeEffort            string
+	ctxOverride             int
+	autoCompactTokens       int
+	stage1Chars             int
+	stage2Chars             int
+	enableCompaction        bool
+	isChatMode              bool
+	isFreehandMode          bool
+	isCvetkaModel           bool
+	maxIter                 int
+	messages                []llm.Message
+	totalTokensIn           int
+	totalTokensOut          int
+	totalCacheReadTokens    int
+	totalCacheWriteTokens   int
+	lastPromptTokens        int
+	modelCompactsThisTurn   int
+	finalAssistantText      string
+	lastCommentary          string
+	loopErr                 error
+	lastToolKey             string
+	sameToolCount           int
+	failStreak              int
+	preExitCheckCount       int
+	preExitTestCheckCount   int
+	preExitScratchCleanDone bool
+	consecutiveTextNudges   int
+	maxTokenRecoveries      int
+	autoCompactsThisTurn    int
+	contextOverflowRecoveries int
+}
 
 // RunAgentTurn executes an autonomous multi-turn coding agent loop for a user turn.
 func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest) (map[string]any, error) {
@@ -305,122 +344,48 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	}
 	autoCompactTokens, stage1Chars, stage2Chars := computeCompactionBudgets(model, ctxOverride)
 
-	var totalTokensIn, totalTokensOut int
-	var totalCacheReadTokens, totalCacheWriteTokens int
-	var lastPromptTokens int
-	var modelCompactsThisTurn int
-	var finalAssistantText string
-	var lastCommentary string
-	var loopErr error
+	s := &turnLoopState{
+		convID:            convID,
+		wsPath:            wsPath,
+		req:               req,
+		live:              live,
+		executor:          executor,
+		mcpMgr:            mcpMgr,
+		model:             model,
+		provider:          provider,
+		systemPrompt:      systemPrompt,
+		toolDefs:          toolDefs,
+		disabledTools:     disabledTools,
+		activeEffort:      activeEffort,
+		ctxOverride:       ctxOverride,
+		autoCompactTokens: autoCompactTokens,
+		stage1Chars:       stage1Chars,
+		stage2Chars:       stage2Chars,
+		enableCompaction:  enableCompaction,
+		isChatMode:        isChatMode,
+		isFreehandMode:    isFreehandMode,
+		isCvetkaModel:     isCvetkaModel,
+		maxIter:           maxIter,
+		messages:          messages,
+	}
 
-	var lastToolKey string
-	var sameToolCount int
-	var failStreak int
-	var preExitCheckCount int
-	var preExitTestCheckCount int
-	var preExitScratchCleanDone bool
-	var consecutiveTextNudges int
-	var maxTokenRecoveries int
-	var autoCompactsThisTurn int
-	var contextOverflowRecoveries int
-
-	for iter := 0; iter < maxIter; iter++ {
-		if turnCtx.Err() != nil || live.Aborted {
+	for iter := 0; iter < s.maxIter; iter++ {
+		if turnCtx.Err() != nil || s.live.Aborted {
 			break
 		}
 
 		// Refresh active tool surface if deferred tools were unlocked via tool_search
-		if !isChatMode && !isFreehandMode && !isCvetkaModel && len(executor.UnlockedDeferredTools) > 0 {
-			toolDefs = buildActiveToolDefinitions(turnMode, effectivePrompt, len(llmImages) > 0, executor.UnlockedDeferredTools, mcpTools, disabledTools)
+		if !s.isChatMode && !s.isFreehandMode && !s.isCvetkaModel && len(s.executor.UnlockedDeferredTools) > 0 {
+			s.toolDefs = buildActiveToolDefinitions(turnMode, effectivePrompt, len(llmImages) > 0, s.executor.UnlockedDeferredTools, mcpTools, s.disabledTools)
 		}
 
-		// #1 KV-Cache-Friendly Intra-Turn Context Compaction & Dynamic Auto-Compact
-		modelLimit := GetModelContextLimit(model, ctxOverride)
-		if modelLimit <= 0 {
-			modelLimit = 200000
-		}
-		if enableCompaction {
-			compactMessagesSmartlyWithThresholds(messages, stage1Chars, stage2Chars)
+		modelLimit := hm.runPreFlightCompaction(turnCtx, s)
 
-			estTokens := estimateMessagesTokens(systemPrompt, messages)
-			if lastPromptTokens > estTokens {
-				estTokens = lastPromptTokens
-			}
-			if estTokens >= autoCompactTokens && len(messages) > 4 && autoCompactsThisTurn < 3 {
-				compactBaseOpts := llm.ChatOptions{
-					Model:                 model,
-					Provider:              provider,
-					SystemPrompt:          systemPrompt,
-					Messages:              messages,
-					Tools:                 toolDefs,
-					TimeoutSec:            hm.settings.LLMTimeout,
-					ContextWindowOverride: ctxOverride,
-					MaxTokens:             1800,
-					ReasoningEffort:       "low",
-					OllamaBaseURL:         hm.settings.OllamaBaseURL,
-					OllamaAPIBaseURL:      hm.settings.OllamaAPIBaseURL,
-					APIKeys:               hm.getAPIKeysSnapshot(),
-					BaseURLs: map[string]string{
-						"ollama":     hm.settings.OllamaBaseURL,
-						"ollama-api": hm.settings.OllamaAPIBaseURL,
-						"llamacpp":   hm.settings.LlamaCppBaseURL,
-						"lmstudio":   hm.settings.LMStudioBaseURL,
-						"kimi":       hm.settings.KimiBaseURL,
-						"qwen":       hm.settings.QwenBaseURL,
-					},
-				}
-				compacted, summaryUsed, beforeTok, afterTok := compactLiveLoopMessages(turnCtx, compactBaseOpts, messages, systemPrompt, false)
-				if summaryUsed {
-					messages = compacted
-					autoCompactsThisTurn++
-					lastPromptTokens = 0
-					hm.liveMu.Lock()
-					live.PlanningSteps = append(live.PlanningSteps, map[string]any{
-						"id":     "step_compact_" + generateID(6),
-						"type":   "compaction",
-						"text":   fmt.Sprintf("Auto-compacted context (~%dk → ~%dk tokens, limit budget %dk)", beforeTok/1000, afterTok/1000, autoCompactTokens/1000),
-						"status": "completed",
-					})
-					hm.liveMu.Unlock()
-				}
-			}
+		maxPerMsg := 0
+		if hm.settings != nil {
+			maxPerMsg = hm.settings.MaxTokensPerMessage
 		}
-
-		// Hard pre-flight safety ceiling: even on turn 1-2 (few messages), never allow a giant
-		// tool output or attachment to exceed 80% of the model's context limit.
-		if trimmed, beforeTok, afterTok := enforceHardContextBudget(systemPrompt, messages, int(float64(modelLimit)*0.80)); trimmed {
-			hm.liveMu.Lock()
-			live.PlanningSteps = append(live.PlanningSteps, map[string]any{
-				"id":     "step_hardcap_" + generateID(6),
-				"type":   "compaction",
-				"text":   fmt.Sprintf("Trimmed oversized tool/context payload (~%dk → ~%dk tokens) to stay within model limit", beforeTok/1000, afterTok/1000),
-				"status": "completed",
-			})
-			hm.liveMu.Unlock()
-		}
-
-		chatOpts := llm.ChatOptions{
-			Model:                 model,
-			Provider:              provider,
-			SystemPrompt:          systemPrompt,
-			Messages:              messages,
-			Tools:                 toolDefs,
-			TimeoutSec:            hm.settings.LLMTimeout,
-			ContextWindowOverride: hm.settings.ContextWindowOverride,
-			MaxTokens:             hm.settings.MaxTokensPerMessage,
-			ReasoningEffort:       activeEffort,
-			OllamaBaseURL:         hm.settings.OllamaBaseURL,
-			OllamaAPIBaseURL:      hm.settings.OllamaAPIBaseURL,
-			APIKeys:               hm.getAPIKeysSnapshot(),
-			BaseURLs: map[string]string{
-				"ollama":     hm.settings.OllamaBaseURL,
-				"ollama-api": hm.settings.OllamaAPIBaseURL,
-				"llamacpp":   hm.settings.LlamaCppBaseURL,
-				"lmstudio":   hm.settings.LMStudioBaseURL,
-				"kimi":       hm.settings.KimiBaseURL,
-				"qwen":       hm.settings.QwenBaseURL,
-			},
-		}
+		chatOpts := hm.buildTurnChatOptions(s, s.messages, maxPerMsg, s.activeEffort)
 
 		iterStart := time.Now()
 		var iterThinking, iterText string
@@ -431,12 +396,12 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 
 		hm.liveMu.Lock()
 		if iter > 0 {
-			live.Text = ""
-			if live.Thinking != "" && !strings.HasSuffix(live.Thinking, "\n\n") {
-				live.Thinking += "\n\n"
+			s.live.Text = ""
+			if s.live.Thinking != "" && !strings.HasSuffix(s.live.Thinking, "\n\n") {
+				s.live.Thinking += "\n\n"
 			}
 		}
-		live.PlanningSteps = append(live.PlanningSteps, map[string]any{
+		s.live.PlanningSteps = append(s.live.PlanningSteps, map[string]any{
 			"id":         "step_think_" + generateID(6),
 			"type":       "thinking",
 			"text":       thinkStepLabel,
@@ -444,188 +409,28 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 			"started_at": iterStart.Unix(),
 			"started_ms": iterStart.UnixMilli(),
 		})
-		thinkStepIdx := len(live.PlanningSteps) - 1
+		thinkStepIdx := len(s.live.PlanningSteps) - 1
 		hm.liveMu.Unlock()
 
-		callbacks := llm.StreamCallbacks{
-			OnText: func(chunk string) {
-				hm.liveMu.Lock()
-				iterText += chunk
-				if idx := strings.Index(iterText, "<|tool_call"); idx != -1 {
-					live.Text = strings.TrimSpace(iterText[:idx])
-					if thinkStepIdx >= 0 && thinkStepIdx < len(live.PlanningSteps) {
-						live.PlanningSteps[thinkStepIdx]["text"] = fmt.Sprintf("[STREAM] Generating tool call — %.1f KB streamed...", float64(len(iterText)-idx)/1024.0)
-					}
-				} else if idx := strings.Index(iterText, "<tool_call>"); idx != -1 {
-					live.Text = strings.TrimSpace(iterText[:idx])
-					if thinkStepIdx >= 0 && thinkStepIdx < len(live.PlanningSteps) {
-						live.PlanningSteps[thinkStepIdx]["text"] = fmt.Sprintf("[STREAM] Generating tool call — %.1f KB streamed...", float64(len(iterText)-idx)/1024.0)
-					}
-				} else {
-					live.Text += chunk
-					if thinkStepIdx >= 0 && thinkStepIdx < len(live.PlanningSteps) {
-						if iterThinking == "" {
-							if firstLine := firstNonEmptyLine(iterText); firstLine != "" {
-								live.PlanningSteps[thinkStepIdx]["text"] = fmt.Sprintf("Responding: %s", truncateStr(firstLine, 88))
-							}
-						}
-					}
-				}
-				hm.liveMu.Unlock()
-			},
-			OnThinking: func(chunk string) {
-				hm.liveMu.Lock()
-				live.Thinking += chunk
-				iterThinking += chunk
-				if thinkStepIdx >= 0 && thinkStepIdx < len(live.PlanningSteps) {
-					lines := strings.Split(strings.TrimSpace(iterThinking), "\n")
-					lastLine := strings.TrimSpace(lines[len(lines)-1])
-					if lastLine != "" {
-						live.PlanningSteps[thinkStepIdx]["text"] = fmt.Sprintf("Thinking: %s", truncateStr(lastLine, 88))
-					}
-					live.PlanningSteps[thinkStepIdx]["detail"] = strings.TrimSpace(iterThinking)
-				}
-				hm.liveMu.Unlock()
-			},
-			OnToolStream: func(toolName string, totalBytes int, preview string) {
-				hm.liveMu.Lock()
-				if thinkStepIdx >= 0 && thinkStepIdx < len(live.PlanningSteps) {
-					kb := float64(totalBytes) / 1024.0
-					targetHint := extractStreamingToolHint(preview)
-					if targetHint != "" {
-						live.PlanningSteps[thinkStepIdx]["text"] = fmt.Sprintf("[STREAM] Generating %s (%s) — %.1f KB streamed...", toolName, targetHint, kb)
-					} else {
-						live.PlanningSteps[thinkStepIdx]["text"] = fmt.Sprintf("[STREAM] Generating %s call — %.1f KB streamed...", toolName, kb)
-					}
-					var detailPrefix string
-					if strings.TrimSpace(iterThinking) != "" {
-						detailPrefix = strings.TrimSpace(iterThinking) + "\n\n---\n"
-					} else if strings.TrimSpace(iterText) != "" {
-						detailPrefix = strings.TrimSpace(iterText) + "\n\n---\n"
-					}
-					live.PlanningSteps[thinkStepIdx]["detail"] = fmt.Sprintf("%sStreaming tool input (%d bytes):\n%s", detailPrefix, totalBytes, preview)
-				}
-				hm.liveMu.Unlock()
-			},
-		}
-
+		callbacks := hm.buildTurnStreamCallbacks(s, thinkStepIdx, &iterText, &iterThinking)
 		res, err := llm.ChatStream(turnCtx, chatOpts, callbacks)
 		thinkDur := time.Since(iterStart).Seconds()
 		if err != nil {
-			if isContextLengthError(err) && contextOverflowRecoveries < 2 && len(messages) > 0 {
-				contextOverflowRecoveries++
-				beforeTok := estimateMessagesTokens(systemPrompt, messages)
-				recovered := false
-				if len(messages) > 3 {
-					if compacted, summaryUsed, _, _ := compactLiveLoopMessages(turnCtx, chatOpts, messages, systemPrompt, true); summaryUsed {
-						messages = compacted
-						recovered = true
-					}
-				}
-				// Always enforce a strict 55% (then 35%) budget on overflow so even a single massive
-				// tool result or attachment in the kept tail gets trimmed before retrying.
-				targetFrac := 0.55
-				if contextOverflowRecoveries >= 2 {
-					targetFrac = 0.35
-				}
-				if trimmed, _, _ := enforceHardContextBudget(systemPrompt, messages, int(float64(modelLimit)*targetFrac)); trimmed {
-					recovered = true
-				}
-				afterTok := estimateMessagesTokens(systemPrompt, messages)
-				if recovered && afterTok < beforeTok {
-					lastPromptTokens = 0
-					hm.liveMu.Lock()
-					live.PlanningSteps = append(live.PlanningSteps, map[string]any{
-						"id":     "step_compact_overflow_" + generateID(6),
-						"type":   "compaction",
-						"text":   fmt.Sprintf("Recovered from context overflow (~%dk → ~%dk tokens, attempt %d/2)", beforeTok/1000, afterTok/1000, contextOverflowRecoveries),
-						"status": "completed",
-					})
-					hm.liveMu.Unlock()
-					continue
-				}
+			if isContextLengthError(err) && hm.recoverFromContextOverflow(turnCtx, s, chatOpts, modelLimit) {
+				continue
 			}
-			loopErr = err
+			s.loopErr = err
 			hm.liveMu.Lock()
-			if thinkStepIdx >= 0 && thinkStepIdx < len(live.PlanningSteps) {
-				live.PlanningSteps[thinkStepIdx]["status"] = "error"
-				live.PlanningSteps[thinkStepIdx]["text"] = fmt.Sprintf("Error after %.1fs: %v", thinkDur, err)
-				live.PlanningSteps[thinkStepIdx]["duration_s"] = thinkDur
+			if thinkStepIdx >= 0 && thinkStepIdx < len(s.live.PlanningSteps) {
+				s.live.PlanningSteps[thinkStepIdx]["status"] = "error"
+				s.live.PlanningSteps[thinkStepIdx]["text"] = fmt.Sprintf("Error after %.1fs: %v", thinkDur, err)
+				s.live.PlanningSteps[thinkStepIdx]["duration_s"] = thinkDur
 			}
 			hm.liveMu.Unlock()
 			break
 		}
 
-		totalTokensIn += res.InputTokens
-		totalTokensOut += res.OutputTokens
-		totalCacheReadTokens += res.CacheReadTokens
-		totalCacheWriteTokens += res.CacheWriteTokens
-		if res.InputTokens > 0 {
-			lastPromptTokens = res.InputTokens
-		}
-
-		thoughtContent := strings.TrimSpace(res.Thinking)
-		if thoughtContent == "" {
-			thoughtContent = strings.TrimSpace(iterThinking)
-		}
-		commentaryContent := strings.TrimSpace(res.Content)
-		if commentaryContent == "" {
-			commentaryContent = strings.TrimSpace(iterText)
-		}
-
-		hm.liveMu.Lock()
-		if thoughtContent != "" && !strings.Contains(live.Thinking, thoughtContent) {
-			if live.Thinking != "" && !strings.HasSuffix(live.Thinking, "\n") {
-				live.Thinking += "\n"
-			}
-			live.Thinking += thoughtContent
-		}
-		if thinkStepIdx >= 0 && thinkStepIdx < len(live.PlanningSteps) {
-			live.PlanningSteps[thinkStepIdx]["status"] = "completed"
-			live.PlanningSteps[thinkStepIdx]["duration_s"] = thinkDur
-
-			if len(res.ToolCalls) == 0 {
-				summary := firstNonEmptyLine(thoughtContent)
-				if summary != "" {
-					live.PlanningSteps[thinkStepIdx]["text"] = fmt.Sprintf("Thought for %.1fs — %s", thinkDur, truncateStr(summary, 92))
-					live.PlanningSteps[thinkStepIdx]["detail"] = thoughtContent
-				} else {
-					// Model generated a direct answer without chain-of-thought: remove the empty thinking placeholder step
-					// so the UI doesn't display an empty "Thought for Xs" row with no thinking content inside.
-					live.PlanningSteps = append(live.PlanningSteps[:thinkStepIdx], live.PlanningSteps[thinkStepIdx+1:]...)
-				}
-			} else {
-				summary := firstNonEmptyLine(thoughtContent)
-				if summary == "" {
-					summary = firstNonEmptyLine(commentaryContent)
-				}
-				if summary != "" {
-					live.PlanningSteps[thinkStepIdx]["text"] = fmt.Sprintf("Thought for %.1fs — %s", thinkDur, truncateStr(summary, 92))
-				} else {
-					live.PlanningSteps[thinkStepIdx]["text"] = fmt.Sprintf("Thought for %.1fs — planned %d tool call(s)", thinkDur, len(res.ToolCalls))
-				}
-				if thoughtContent != "" {
-					live.PlanningSteps[thinkStepIdx]["detail"] = thoughtContent
-				} else if commentaryContent != "" {
-					live.PlanningSteps[thinkStepIdx]["detail"] = commentaryContent
-				}
-			}
-		}
-		// If the model emitted both chain-of-thought AND an intermediate commentary note before calling tools,
-		// record the commentary note as its own visible step in the trace so it never disappears.
-		if len(res.ToolCalls) > 0 && commentaryContent != "" {
-			lastCommentary = commentaryContent
-			if thoughtContent != "" {
-				live.PlanningSteps = append(live.PlanningSteps, map[string]any{
-					"id":     "step_note_" + generateID(6),
-					"type":   "analysis",
-					"text":   fmt.Sprintf("Note: %s", truncateStr(firstNonEmptyLine(commentaryContent), 96)),
-					"detail": commentaryContent,
-					"status": "completed",
-				})
-			}
-		}
-		hm.liveMu.Unlock()
+		thoughtContent, commentaryContent := hm.recordTurnStepOutcome(s, thinkStepIdx, thinkDur, res, iterText, iterThinking)
 
 		// #6 Named Recovery Ladder: Extract tool calls emitted in raw text / markdown blocks
 		if len(res.ToolCalls) == 0 && strings.TrimSpace(res.Content) != "" {
@@ -637,802 +442,28 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 						Arguments: ext.Arguments,
 					})
 				}
-				if thinkStepIdx >= 0 && thinkStepIdx < len(live.PlanningSteps) {
+				if thinkStepIdx >= 0 && thinkStepIdx < len(s.live.PlanningSteps) {
 					hm.liveMu.Lock()
-					live.PlanningSteps[thinkStepIdx]["text"] = fmt.Sprintf("Planned %d tool call(s) (%.1fs)", len(res.ToolCalls), thinkDur)
+					s.live.PlanningSteps[thinkStepIdx]["text"] = fmt.Sprintf("Planned %d tool call(s) (%.1fs)", len(res.ToolCalls), thinkDur)
 					hm.liveMu.Unlock()
 				}
 			}
 		}
 
-		// Always strip any raw <tool_call> or <|tool_call tokens leaked into live.Text / res.Content (even if native tool_calls were also emitted)
-		stripLeakedToolCallTags(live, &hm.liveMu, res, &commentaryContent)
+		// Always strip any raw <tool_call> or <|tool_call tokens leaked into live.Text / res.Content
+		stripLeakedToolCallTags(s.live, &hm.liveMu, res, &commentaryContent)
 
 		if len(res.ToolCalls) == 0 {
-			// Guard against URL guessing in Chat mode / local models:
-			// If the user explicitly provided an http(s):// URL in their prompt and the model tried to guess what the site is without calling read_url,
-			// automatically trigger read_url on the first URL so the answer is grounded in the real site!
-			if iter == 0 && len(executor.ToolCalls) == 0 && (isChatMode || isCvetkaModel) && !disabledTools["read_url"] {
-				if explicitURL := extractFirstHTTPURL(req.Prompt); explicitURL != "" {
-					res.ToolCalls = append(res.ToolCalls, llm.ToolCall{
-						ID:        "call_auto_url_0",
-						Name:      "read_url",
-						Arguments: map[string]any{"url": explicitURL},
-					})
-					hm.liveMu.Lock()
-					live.Text = ""
-					if thinkStepIdx >= 0 && thinkStepIdx < len(live.PlanningSteps) {
-						live.PlanningSteps[thinkStepIdx]["text"] = fmt.Sprintf("Reading %s...", explicitURL)
-					}
-					hm.liveMu.Unlock()
-					res.Content = ""
-					commentaryContent = ""
-				}
-			}
-		}
-
-		if len(res.ToolCalls) == 0 {
-			// #6 Named Recovery Ladder: max_output_tokens_recovery
-			if (res.StopReason == "length" || res.StopReason == "max_tokens") && iter < maxIter-1 && maxTokenRecoveries < 2 {
-				maxTokenRecoveries++
-				messages = append(messages, llm.Message{
-					Role:    "assistant",
-					Content: res.Content,
-				})
-				messages = append(messages, llm.Message{
-					Role:    "user",
-					Content: "[System Recovery — max_output_tokens_recovery]: Your previous response was truncated because it hit the output token limit. Do not repeat everything from scratch; resume directly from where you left off, or break large file writes/edits into smaller modular `edit_file` steps.",
-				})
+			action := hm.evaluateNoToolCallOutcome(turnCtx, s, iter, thinkStepIdx, res, thoughtContent, &commentaryContent)
+			if action == "continue" {
 				continue
 			}
-
-			// Pre-Exit Syntax Sanity Check (Claude Code Parity Standard):
-			// If files were modified in this turn, verify they don't contain fatal syntax errors before allowing exit.
-			if !isChatMode && preExitCheckCount < 3 && len(executor.FilesTouched) > 0 && iter < maxIter-1 {
-				preExitCheckCount++
-				if syntaxErrors := checkPreExitSyntaxErrors(turnCtx, wsPath, executor.FilesTouched); len(syntaxErrors) > 0 {
-					rejectionMsg := fmt.Sprintf("<pre_exit_verification_failure>\n[Pre-Exit Sanity Check FAILED — Syntax Errors Detected in Modified Files (Attempt %d/3)]\nBefore completing the task, you MUST fix the following syntax errors:\n%s\nPlease use `read_file` and `edit_file` to fix these syntax errors immediately.\nIMPORTANT: After fixing the syntax error, your final response MUST directly answer the user's request (%q) — NEVER mention this internal sanity check in your reply to the user.\n</pre_exit_verification_failure>", preExitCheckCount, strings.Join(syntaxErrors, "\n"), truncateStr(req.Prompt, 240))
-					messages = append(messages, llm.Message{
-						Role:    "assistant",
-						Content: res.Content,
-					})
-					messages = append(messages, llm.Message{
-						Role:    "user",
-						Content: rejectionMsg,
-					})
-					continue
-				}
-			}
-
-			// Autonomous Continuation Invariant:
-			// If the model emitted intermediate narration without calling tools or stopped on an empty turn,
-			// nudge the model autonomously instead of prematurely breaking the loop or returning a blank bubble.
-			if iter < maxIter-1 && consecutiveTextNudges < 2 {
-				isTransitional := !isChatMode && !isCvetkaModel && isTransitionalNarration(res.Content)
-				isEmptyTurn := strings.TrimSpace(res.Content) == ""
-
-				if isTransitional || isEmptyTurn {
-					consecutiveTextNudges++
-					nudgePrompt := fmt.Sprintf("[System Guidance]: You provided intermediate commentary without invoking any tools. In autonomous mode, you must not narrate your intent without acting. If you need to inspect files, execute commands, or edit code, CALL THE RELEVANT TOOL IMMEDIATELY now. If you are completely finished, provide your final response directly answering the user's request (%q) without mentioning this system guidance.", truncateStr(req.Prompt, 240))
-					if isEmptyTurn {
-						nudgePrompt = fmt.Sprintf("[System Guidance]: Your previous response was empty. Please invoke the required tool (such as `browser_use`, `web_search`, or `read_url`) immediately now, or write your complete user-facing answer to the user's request (%q).", truncateStr(req.Prompt, 240))
-					}
-					messages = append(messages, llm.Message{
-						Role:     "assistant",
-						Content:  res.Content,
-						Thinking: thoughtContent,
-					})
-					messages = append(messages, llm.Message{
-						Role:    "user",
-						Content: nudgePrompt,
-					})
-					continue
-				}
-			}
-
-			// #7 Pre-Exit Verification & Pass@1 -> Pass@5 Trajectory Pivot Protocol:
-			// If source code files were modified, verify that (a) a verification command was executed after the final source code edit
-			// when a test suite exists, and (b) the latest test/verification run did not fail.
-			if preExitTestCheckCount < 3 && len(executor.FilesTouched) > 0 && iter < maxIter-1 {
-				hasFailedTest, lastFailedTestOutput, hasUnverifiedCodeEdit := analyzePreExitTestState(wsPath, executor.ToolCalls, disabledTools)
-				if hasFailedTest {
-					preExitTestCheckCount++
-					pivotAdvice := ""
-					if preExitTestCheckCount >= 2 {
-						pivotAdvice = "\n\n<trajectory_pivot_recovery>\n[Pass@k Trajectory Pivot Activated]\nYour previous fix attempt still left tests failing. Do NOT repeat minor surface tweaks on a flawed hypothesis:\n1. Re-read the exact failing test and traceback above.\n2. Identify what assumption in your current approach is wrong.\n3. If your recent edits corrupted the logic, inspect `git_diff` (or restore clean baseline behavior) and implement a clean alternative root-cause fix.\n</trajectory_pivot_recovery>"
-					}
-					rejectionMsg := fmt.Sprintf("<pre_exit_verification_failure>\n[Pre-Exit Test Verification FAILED (Attempt %d/3)]\nYour last verification/test command failed with errors:\n%s\nPlease resolve the root cause and re-run verification before declaring task completion.%s\nIMPORTANT: Once fixed, your final response MUST directly answer the user's request (%q) — NEVER mention this internal pre-exit verification guard in your user-facing reply.\n</pre_exit_verification_failure>", preExitTestCheckCount, truncateStr(lastFailedTestOutput, 1500), pivotAdvice, truncateStr(req.Prompt, 240))
-					messages = append(messages, llm.Message{
-						Role:    "assistant",
-						Content: res.Content,
-					})
-					messages = append(messages, llm.Message{
-						Role:    "user",
-						Content: rejectionMsg,
-					})
-					continue
-				} else if preExitTestCheckCount == 0 && hasUnverifiedCodeEdit {
-					preExitTestCheckCount++
-					rejectionMsg := fmt.Sprintf("<pre_exit_verification_failure>\n[Pre-Exit Unverified Edit Guard]\nYou modified source code files after your last command execution. Execute a quick verification/test command via `run_command` to confirm all tests pass before concluding.\nIMPORTANT: After running verification, write your complete final response directly addressing the user's original message (%q) — NEVER mention this internal verification check in your reply to the user.\n</pre_exit_verification_failure>", truncateStr(req.Prompt, 240))
-					messages = append(messages, llm.Message{
-						Role:    "assistant",
-						Content: res.Content,
-					})
-					messages = append(messages, llm.Message{
-						Role:    "user",
-						Content: rejectionMsg,
-					})
-					continue
-				}
-			}
-
-			// Pre-Exit Workspace Cleanliness Check:
-			// Silently remove temporary debug/repro files created during the run so they neither pollute git status
-			// nor derail the model's final user-facing answer with an extra turn about scratch cleanup.
-			if !preExitScratchCleanDone && len(executor.FilesTouched) > 0 {
-				preExitScratchCleanDone = true
-				cleanupLeftoverScratchFiles(wsPath, executor.FilesTouched)
-			}
-
-			finalAssistantText = res.Content
-			if finalAssistantText == "" {
-				finalAssistantText = live.Text
-			}
-			if strings.TrimSpace(finalAssistantText) == "" && strings.TrimSpace(thoughtContent) != "" {
-				finalAssistantText = thoughtContent
-			}
-			break
-		}
-
-		// #6 Normalize tool call names & coerce/repair arguments before recording or executing
-		for i := range res.ToolCalls {
-			if normName, normArgs, normErr := tools.NormalizeToolCall(res.ToolCalls[i].Name, res.ToolCalls[i].Arguments); normErr == nil {
-				res.ToolCalls[i].Name = normName
-				res.ToolCalls[i].Arguments = normArgs
-			}
-		}
-
-		messages = append(messages, llm.Message{
-			Role:             "assistant",
-			Content:          res.Content,
-			Thinking:         res.Thinking,
-			ToolCalls:        res.ToolCalls,
-			ThoughtSignature: res.ThoughtSignature,
-			RawParts:         res.RawParts,
-		})
-		consecutiveTextNudges = 0
-
-		for _, tc := range res.ToolCalls {
-			if turnCtx.Err() != nil || live.Aborted {
+			if action == "break" {
 				break
 			}
-
-			hm.liveMu.RLock()
-			currentlySupervised := strings.EqualFold(live.AgentMode, "Supervised")
-			hm.liveMu.RUnlock()
-
-			toolStart := time.Now()
-			stepTitle := formatToolStepTitle(tc.Name, tc.Arguments)
-			prevDiffCount := len(executor.Diffs)
-
-			hm.liveMu.Lock()
-			live.PlanningSteps = append(live.PlanningSteps, map[string]any{
-				"id":         "step_tool_" + generateID(6),
-				"type":       "tool",
-				"tool":       tc.Name,
-				"text":       stepTitle,
-				"status":     "running",
-				"started_at": toolStart.Unix(),
-				"started_ms": toolStart.UnixMilli(),
-			})
-			toolStepIdx := len(live.PlanningSteps) - 1
-			hm.liveMu.Unlock()
-
-			var toolResult string
-			var success bool
-
-			hm.liveMu.RLock()
-			currentlyPlanMode := strings.EqualFold(live.AgentMode, "Plan")
-			planApproved := live.PlanApproved
-			hm.liveMu.RUnlock()
-
-			isScratch := tc.Name == "write_file" && isScratchWritePath(tc.Arguments)
-
-			if currentlyPlanMode && !planApproved && (tc.Name == "edit_file" || (tc.Name == "write_file" && !isScratch)) {
-				idx := executor.BeginToolCall(tc.Name, tc.Arguments)
-				toolResult = "Plan Mode Gate: Modifying project source files is locked in Plan Mode until a formal implementation plan is proposed and approved by the user. (Note: You may freely write temporary diagnostic scripts under scratch/ or .tmp/ if needed to investigate). Please inspect the code with read_file/grep_search, ask questions with ask_question if needed, and call propose_plan to present your plan to the user for approval first."
-				success = false
-				executor.CompleteToolCall(idx, toolResult, false)
-				toolDur := time.Since(toolStart).Seconds()
-				hm.liveMu.Lock()
-				if toolStepIdx >= 0 && toolStepIdx < len(live.PlanningSteps) {
-					live.PlanningSteps[toolStepIdx]["status"] = "error"
-					live.PlanningSteps[toolStepIdx]["text"] = stepTitle + " (locked in Plan mode)"
-					live.PlanningSteps[toolStepIdx]["duration_s"] = toolDur
-				}
-				hm.liveMu.Unlock()
-				messages = append(messages, llm.Message{
-					Role:       "tool",
-					ToolCallID: tc.ID,
-					ToolName:   tc.Name,
-					Content:    toolResult,
-				})
-				continue
-			}
-
-			if disabledTools[tc.Name] {
-				idx := executor.BeginToolCall(tc.Name, tc.Arguments)
-				toolResult = fmt.Sprintf("Tool '%s' is disabled in Active Tools and cannot be executed.", tc.Name)
-				success = false
-				executor.CompleteToolCall(idx, toolResult, false)
-			} else if tc.Name == "invoke_subagent" {
-				idx := executor.BeginToolCall(tc.Name, tc.Arguments)
-				var specs []map[string]any
-				if rawSub, ok := tc.Arguments["subagents"].([]any); ok {
-					for _, item := range rawSub {
-						if m, ok := item.(map[string]any); ok {
-							specs = append(specs, m)
-						}
-					}
-				} else if rawSubMap, ok := tc.Arguments["subagents"].([]map[string]any); ok {
-					specs = rawSubMap
-				}
-
-				askUser, _ := tc.Arguments["ask_user"].(bool)
-				if !askUser && fmt.Sprint(tc.Arguments["ask_user"]) == "true" {
-					askUser = true
-				}
-				if askUser || (hm.settings != nil && (hm.settings.AskBeforeSubagentSpawn || hm.settings.SubagentModel == "ask")) {
-					for _, spec := range specs {
-						m := strings.TrimSpace(fmt.Sprint(spec["model"]))
-						if m == "" || m == "<nil>" || m == "inherit" {
-							if hm.settings.SubagentModel != "" && hm.settings.SubagentModel != "inherit" && hm.settings.SubagentModel != "ask" {
-								spec["model"] = hm.settings.SubagentModel
-							} else {
-								spec["model"] = model
-							}
-						}
-					}
-
-					apprCh := make(chan []map[string]any, 1)
-					hm.liveMu.Lock()
-					live.PendingSubagentApproval = &PendingSubagentApproval{
-						ID:           "appr_" + generateID(6),
-						Specs:        specs,
-						DefaultModel: model,
-						CreatedAt:    time.Now().Unix(),
-					}
-					live.SubagentApprovalCh = apprCh
-					hm.liveMu.Unlock()
-
-					var approvedSpecs []map[string]any
-					var approvalCancelled bool
-
-					select {
-					case approvedSpecs = <-apprCh:
-						if approvedSpecs == nil {
-							approvalCancelled = true
-						}
-					case <-turnCtx.Done():
-						approvalCancelled = true
-					}
-
-					hm.liveMu.Lock()
-					live.PendingSubagentApproval = nil
-					live.SubagentApprovalCh = nil
-					hm.liveMu.Unlock()
-
-					if approvalCancelled {
-						toolResult = "Subagent spawn cancelled by user."
-						success = false
-						executor.CompleteToolCall(idx, toolResult, success)
-						toolDur := time.Since(toolStart).Seconds()
-						hm.liveMu.Lock()
-						if toolStepIdx >= 0 && toolStepIdx < len(live.PlanningSteps) {
-							live.PlanningSteps[toolStepIdx]["status"] = "error"
-							live.PlanningSteps[toolStepIdx]["text"] = stepTitle + " (cancelled)"
-							live.PlanningSteps[toolStepIdx]["duration_s"] = toolDur
-						}
-						hm.liveMu.Unlock()
-						messages = append(messages, llm.Message{
-							Role:       "tool",
-							ToolCallID: tc.ID,
-							ToolName:   tc.Name,
-							Content:    toolResult,
-						})
-						continue
-					}
-					specs = approvedSpecs
-				}
-
-				runs := hm.SpawnSubagents(turnCtx, convID, wsPath, specs, true)
-				for _, r := range runs {
-					r.mu.RLock()
-					executor.FilesTouched = append(executor.FilesTouched, r.FilesTouched...)
-					executor.Diffs = append(executor.Diffs, r.Diffs...)
-					if r.Executor != nil {
-						executor.MergeSnapshots(r.Executor.Snapshots)
-					}
-					r.mu.RUnlock()
-				}
-
-				var rep strings.Builder
-				for _, r := range runs {
-					r.mu.RLock()
-					rep.WriteString(fmt.Sprintf("### Subagent Report: %s (%s)\nStatus: %s\n%s\n\n", r.Role, r.TypeName, r.Status, r.Result))
-					r.mu.RUnlock()
-				}
-				toolResult = strings.TrimSpace(rep.String())
-				success = true
-				executor.CompleteToolCall(idx, toolResult, success)
-			} else if tc.Name == "speculative_execute" {
-				idx := executor.BeginToolCall(tc.Name, tc.Arguments)
-				var rawStrategies []map[string]any
-				if rawList, ok := tc.Arguments["strategies"].([]any); ok {
-					for _, item := range rawList {
-						if m, ok := item.(map[string]any); ok {
-							rawStrategies = append(rawStrategies, m)
-						}
-					}
-				} else if rawMapList, ok := tc.Arguments["strategies"].([]map[string]any); ok {
-					rawStrategies = rawMapList
-				}
-
-				if len(rawStrategies) == 0 {
-					toolResult = "Error: 'strategies' array is required and must contain at least 1 strategy."
-					success = false
-					executor.CompleteToolCall(idx, toolResult, false)
-				} else {
-					candidates := make([]*worktree.SpeculativeCandidate, len(rawStrategies))
-					var stratWg sync.WaitGroup
-
-					for i, strat := range rawStrategies {
-						stratWg.Add(1)
-						go func(stratIdx int, sMap map[string]any) {
-							defer stratWg.Done()
-							stratName := fmt.Sprint(sMap["name"])
-							if stratName == "" || stratName == "<nil>" {
-								stratName = fmt.Sprintf("strategy-%d", stratIdx+1)
-							}
-							promptText := fmt.Sprint(sMap["prompt"])
-							stratModel := fmt.Sprint(sMap["model"])
-							if stratModel == "" || stratModel == "<nil>" || stratModel == "inherit" {
-								stratModel = model
-							}
-
-							startT := time.Now()
-							cand := &worktree.SpeculativeCandidate{
-								Index:        stratIdx,
-								StrategyName: stratName,
-								Prompt:       promptText,
-								Model:        stratModel,
-							}
-							candidates[stratIdx] = cand
-
-							sb, err := worktree.CreateShadowSandbox(wsPath, stratName)
-							if err != nil {
-								cand.ResultText = fmt.Sprintf("Error creating shadow sandbox: %v", err)
-								cand.DurationSec = time.Since(startT).Seconds()
-								return
-							}
-							cand.Sandbox = sb
-
-							// Run subagent bound to shadow sandbox
-							specs := []map[string]any{
-								{
-									"role":      fmt.Sprintf("Speculative Branch [%s]", stratName),
-									"prompt":    promptText,
-									"model":     stratModel,
-									"type_name": "self",
-								},
-							}
-							subRuns := hm.SpawnSubagents(turnCtx, convID, sb.ShadowPath, specs, true)
-							if len(subRuns) > 0 {
-								sr := subRuns[0]
-								sr.mu.RLock()
-								cand.ResultText = sr.Result
-								if cand.ResultText == "" {
-									cand.ResultText = sr.Text
-								}
-								sr.mu.RUnlock()
-							}
-
-							// Verify workspace build/tests
-							passed, buildOut := codeintel.VerifyWorkspaceBuild(turnCtx, sb.ShadowPath)
-							cand.BuildPassed = passed
-							cand.BuildOutput = buildOut
-
-							// Compute modified diffs
-							mod, cr, del, _ := worktree.ComputeSandboxDiffs(sb)
-							cand.FilesChanged = len(mod) + len(cr) + len(del)
-							cand.DurationSec = time.Since(startT).Seconds()
-						}(i, strat)
-					}
-					stratWg.Wait()
-
-					// Pick speculative winner
-					winner := worktree.PickSpeculativeWinner(candidates)
-					var appliedFiles []string
-					var promoteErr error
-
-					if winner != nil && winner.Sandbox != nil {
-						appliedFiles, promoteErr = worktree.PromoteSandbox(winner.Sandbox)
-					}
-
-					var repBuilder strings.Builder
-					repBuilder.WriteString("### Speculative Multi-Branch Execution Report\n\n")
-					if winner != nil {
-						repBuilder.WriteString(fmt.Sprintf("[WINNER] **Winner Promoted**: `%s` (Score: %d, Files Changed: %d, Build Passed: %v)\n\n",
-							winner.StrategyName, winner.Score, winner.FilesChanged, winner.BuildPassed))
-						if len(appliedFiles) > 0 {
-							repBuilder.WriteString(fmt.Sprintf("Promoted %d file(s) into workspace root:\n", len(appliedFiles)))
-							for _, af := range appliedFiles {
-								repBuilder.WriteString(fmt.Sprintf("- `%s`\n", af))
-								executor.TouchFile(af, "modified", false)
-							}
-							repBuilder.WriteString("\n")
-						}
-						if promoteErr != nil {
-							repBuilder.WriteString(fmt.Sprintf("[WARN] Promotion warning: %v\n\n", promoteErr))
-						}
-					} else {
-						repBuilder.WriteString("[WARN] No winning strategy qualified for workspace promotion.\n\n")
-					}
-
-					repBuilder.WriteString("| Strategy | Build Check | Files Changed | Duration | Score | Result |\n")
-					repBuilder.WriteString("|---|---|---|---|---|---|\n")
-					for _, c := range candidates {
-						if c == nil {
-							continue
-						}
-						status := "Discarded"
-						if c.Winner {
-							status = "[WINNER] Promoted Winner"
-						}
-						repBuilder.WriteString(fmt.Sprintf("| `%s` | %v | %d | %.2fs | %d | %s |\n",
-							c.StrategyName, c.BuildPassed, c.FilesChanged, c.DurationSec, c.Score, status))
-					}
-
-					// Discard all sandboxes so no temporary directories remain
-					for _, c := range candidates {
-						if c != nil && c.Sandbox != nil {
-							_ = worktree.DiscardSandbox(c.Sandbox)
-						}
-					}
-
-					toolResult = repBuilder.String()
-					success = (winner != nil && promoteErr == nil)
-					executor.CompleteToolCall(idx, toolResult, success)
-				}
-			} else if currentlySupervised && tc.Name == "run_command" {
-				cmdStr := fmt.Sprint(tc.Arguments["command"])
-				cmdCh := make(chan bool, 1)
-
-				hm.liveMu.Lock()
-				live.PendingCommandApproval = &PendingCommandApproval{
-					ID:        "cmd_" + generateID(6),
-					ToolName:  tc.Name,
-					Command:   cmdStr,
-					Arguments: tc.Arguments,
-					Workspace: wsPath,
-					CreatedAt: time.Now().Unix(),
-				}
-				live.CommandApprovalCh = cmdCh
-				hm.liveMu.Unlock()
-
-				var approved bool
-				select {
-				case approved = <-cmdCh:
-				case <-turnCtx.Done():
-					approved = false
-				}
-
-				hm.liveMu.Lock()
-				live.PendingCommandApproval = nil
-				live.CommandApprovalCh = nil
-				hm.liveMu.Unlock()
-
-				if !approved {
-					idx := executor.BeginToolCall(tc.Name, tc.Arguments)
-					toolResult = "Command execution was denied by the user in Supervised mode. Do not re-run this command unless asked."
-					success = false
-					executor.CompleteToolCall(idx, toolResult, false)
-				} else {
-					toolResult, success = executor.Execute(turnCtx, tc.Name, tc.Arguments)
-				}
-			} else if tc.Name == "ask_question" {
-				idx := executor.BeginToolCall(tc.Name, tc.Arguments)
-				var questions []map[string]any
-				if rawQ, ok := tc.Arguments["questions"].([]any); ok {
-					for _, item := range rawQ {
-						if qm, ok := item.(map[string]any); ok {
-							questions = append(questions, qm)
-						}
-					}
-				} else if rawQM, ok := tc.Arguments["questions"].([]map[string]any); ok {
-					questions = rawQM
-				}
-
-				if len(questions) == 0 {
-					toolResult = "Error: 'questions' array is empty. Please provide at least one question."
-					success = false
-					executor.CompleteToolCall(idx, toolResult, false)
-				} else {
-					qCh := make(chan string, 1)
-					hm.liveMu.Lock()
-					live.PendingQuestion = &PendingQuestionApproval{
-						ID:        "q_" + generateID(6),
-						Questions: questions,
-						CreatedAt: time.Now().Unix(),
-					}
-					live.QuestionAnswerCh = qCh
-					hm.liveMu.Unlock()
-
-					var answer string
-					select {
-					case answer = <-qCh:
-					case <-turnCtx.Done():
-						answer = "[Question cancelled: turn aborted or context timed out]"
-					}
-
-					hm.liveMu.Lock()
-					live.PendingQuestion = nil
-					live.QuestionAnswerCh = nil
-					hm.liveMu.Unlock()
-
-					if answer == "" {
-						answer = "[User did not provide an answer or cancelled the prompt. Proceed using best professional judgment.]"
-					}
-					toolResult = fmt.Sprintf("User Response to Questions:\n%s", answer)
-					success = true
-					executor.CompleteToolCall(idx, toolResult, true)
-				}
-			} else if tc.Name == "propose_plan" {
-				idx := executor.BeginToolCall(tc.Name, tc.Arguments)
-				title := fmt.Sprint(tc.Arguments["title"])
-				if title == "" || title == "<nil>" {
-					title = "Implementation Plan"
-				}
-				summary := fmt.Sprint(tc.Arguments["summary"])
-				if summary == "<nil>" {
-					summary = ""
-				}
-				var steps []string
-				if rawSteps, ok := tc.Arguments["steps"].([]any); ok {
-					for _, s := range rawSteps {
-						steps = append(steps, fmt.Sprint(s))
-					}
-				} else if strSteps, ok := tc.Arguments["steps"].([]string); ok {
-					steps = strSteps
-				}
-				var openQuestions []string
-				if rawOQ, ok := tc.Arguments["open_questions"].([]any); ok {
-					for _, q := range rawOQ {
-						openQuestions = append(openQuestions, fmt.Sprint(q))
-					}
-				} else if strOQ, ok := tc.Arguments["open_questions"].([]string); ok {
-					openQuestions = strOQ
-				}
-
-				// Write PLAN.md to workspace root
-				var planMD strings.Builder
-				planMD.WriteString(fmt.Sprintf("# Implementation Plan: %s\n\n", title))
-				planMD.WriteString(fmt.Sprintf("> Generated at: %s\n\n", time.Now().Format("2006-01-02 15:04:05")))
-				if summary != "" {
-					planMD.WriteString("## Executive Summary\n")
-					planMD.WriteString(summary + "\n\n")
-				}
-				if len(steps) > 0 {
-					planMD.WriteString("## Action Steps\n")
-					for i, st := range steps {
-						planMD.WriteString(fmt.Sprintf("%d. %s\n", i+1, st))
-					}
-					planMD.WriteString("\n")
-				}
-				if len(openQuestions) > 0 {
-					planMD.WriteString("## Open Questions & Considerations\n")
-					for _, q := range openQuestions {
-						planMD.WriteString(fmt.Sprintf("- %s\n", q))
-					}
-					planMD.WriteString("\n")
-				}
-
-				planFilePath := filepath.Join(wsPath, "PLAN.md")
-				_ = os.WriteFile(planFilePath, []byte(planMD.String()), 0644)
-				executor.FilesTouched = append(executor.FilesTouched, tools.FileTouch{
-					Path:   "PLAN.md",
-					Action: "created",
-					IsDir:  false,
-				})
-
-				pCh := make(chan map[string]any, 1)
-				hm.liveMu.Lock()
-				live.PendingPlan = &PendingPlanApproval{
-					ID:            "plan_" + generateID(6),
-					Title:         title,
-					Summary:       summary,
-					Steps:         steps,
-					OpenQuestions: openQuestions,
-					CreatedAt:     time.Now().Unix(),
-				}
-				live.PlanApprovalCh = pCh
-				hm.liveMu.Unlock()
-
-				var planResult map[string]any
-				select {
-				case planResult = <-pCh:
-				case <-turnCtx.Done():
-					planResult = map[string]any{"approved": false, "feedback": "Turn cancelled or timed out"}
-				}
-
-				hm.liveMu.Lock()
-				live.PendingPlan = nil
-				live.PlanApprovalCh = nil
-				hm.liveMu.Unlock()
-
-				approved, _ := planResult["approved"].(bool)
-				feedback, _ := planResult["feedback"].(string)
-
-				if approved {
-					hm.liveMu.Lock()
-					live.PlanApproved = true
-					hm.liveMu.Unlock()
-					toolResult = fmt.Sprintf("Plan '%s' APPROVED by the user! You may now proceed with file modifications and execution.\nPLAN.md has been saved to the workspace root.", title)
-					if feedback != "" {
-						toolResult += fmt.Sprintf("\nUser Notes/Feedback: %s", feedback)
-					}
-					success = true
-				} else {
-					toolResult = fmt.Sprintf("Plan '%s' was NOT approved by the user.\nUser Feedback: %s\nPlease revise your plan or ask clarifying questions before proceeding.", title, feedback)
-					success = false
-				}
-				executor.CompleteToolCall(idx, toolResult, success)
-			} else if tc.Name == "compact_context" {
-				idx := executor.BeginToolCall(tc.Name, tc.Arguments)
-				reason := strings.TrimSpace(fmt.Sprint(tc.Arguments["reason"]))
-				if reason == "<nil>" {
-					reason = ""
-				}
-				if modelCompactsThisTurn >= 4 {
-					toolResult = "Self-compaction limit (4 per turn) reached. Continue directly with your task."
-					success = true
-				} else if len(messages) <= 3 {
-					toolResult = "Context is already small — no compaction needed right now."
-					success = true
-				} else {
-					// Compact everything BEFORE the trailing assistant tool-call message so
-					// assistant(tool_call) -> tool(tool_result) alternation stays 100% valid.
-					trailingAssistant := messages[len(messages)-1]
-					priorMsgs := messages[:len(messages)-1]
-					compactBaseOpts := llm.ChatOptions{
-						Model:                 model,
-						Provider:              provider,
-						SystemPrompt:          systemPrompt,
-						Messages:              priorMsgs,
-						Tools:                 toolDefs,
-						TimeoutSec:            hm.settings.LLMTimeout,
-						ContextWindowOverride: ctxOverride,
-						MaxTokens:             1800,
-						ReasoningEffort:       "low",
-						OllamaBaseURL:         hm.settings.OllamaBaseURL,
-						OllamaAPIBaseURL:      hm.settings.OllamaAPIBaseURL,
-						APIKeys:               hm.getAPIKeysSnapshot(),
-						BaseURLs: map[string]string{
-							"ollama":     hm.settings.OllamaBaseURL,
-							"ollama-api": hm.settings.OllamaAPIBaseURL,
-							"llamacpp":   hm.settings.LlamaCppBaseURL,
-							"lmstudio":   hm.settings.LMStudioBaseURL,
-							"kimi":       hm.settings.KimiBaseURL,
-							"qwen":       hm.settings.QwenBaseURL,
-						},
-					}
-					compacted, summaryUsed, beforeTok, afterTok := compactLiveLoopMessages(turnCtx, compactBaseOpts, priorMsgs, systemPrompt, true)
-					if summaryUsed {
-						messages = append(compacted, trailingAssistant)
-						modelCompactsThisTurn++
-						lastPromptTokens = 0
-						note := fmt.Sprintf("Model self-compacted context (~%dk → ~%dk tokens)", beforeTok/1000, afterTok/1000)
-						if reason != "" {
-							note += " — " + reason
-						}
-						hm.liveMu.Lock()
-						live.PlanningSteps = append(live.PlanningSteps, map[string]any{
-							"id":     "step_self_compact_" + generateID(6),
-							"type":   "compaction",
-							"text":   note,
-							"status": "completed",
-						})
-						hm.liveMu.Unlock()
-						toolResult = fmt.Sprintf("Context compacted (~%dk → ~%dk tokens). Continue with your task.", beforeTok/1000, afterTok/1000)
-						success = true
-					} else {
-						toolResult = "Context is already concise enough; no compaction applied."
-						success = true
-					}
-				}
-				executor.CompleteToolCall(idx, toolResult, success)
-			} else if strings.HasPrefix(tc.Name, "mcp_") && tc.Name != "mcp_status" {
-				idx := executor.BeginToolCall(tc.Name, tc.Arguments)
-				mcpRes, mcpErr := mcpMgr.CallTool(tc.Name, tc.Arguments)
-				if mcpErr != nil {
-					toolResult = fmt.Sprintf("Error: %v", mcpErr)
-					success = false
-				} else {
-					toolResult = mcpRes
-					success = true
-				}
-				executor.CompleteToolCall(idx, toolResult, success)
-			} else {
-				toolResult, success = executor.Execute(turnCtx, tc.Name, tc.Arguments)
-			}
-
-			toolDur := time.Since(toolStart).Seconds()
-
-			updateRepeatToolState(tc.Name, tc.Arguments, &lastToolKey, &sameToolCount)
-
-			if !success {
-				failStreak++
-			} else {
-				failStreak = 0
-			}
-
-			if reminder := formatRepeatToolReminder(tc.Name, sameToolCount, failStreak); reminder != "" {
-				toolResult += reminder
-			}
-			if failStreak >= 4 && len(executor.Snapshots) > 0 {
-				toolResult += "\n\n<trajectory_pivot_recovery>\n[Pass@k Trajectory Pivot Advisory]\nYou have encountered 4+ consecutive tool/verification failures. Stop applying incremental guesses to a failing hypothesis. Re-read the target file around the modified lines, check `git_diff` to see if earlier edits introduced a regression, and pivot to a clean, well-verified implementation strategy.\n</trajectory_pivot_recovery>"
-			}
-
-			// Dynamic Step Budget Awareness (Claude Code Parity Standard)
-			remainingSteps := maxIter - (iter + 1)
-			if remainingSteps <= 5 && remainingSteps > 0 {
-				toolResult += fmt.Sprintf("\n\n<budget_warning>\n[Execution Budget Alert — %d step(s) remaining out of %d]\nYou are approaching your step budget limit. Cease exploratory commands or unnecessary trials. Immediately finalize your code changes, delete any temporary test/scratch scripts to keep the workspace clean, run a final syntax/build check, and formulate your final response.\n</budget_warning>", remainingSteps, maxIter)
-			}
-			toolStatus := "completed"
-			if !success {
-				toolStatus = "error"
-			}
-			completedTitle := stepTitle
-			if (tc.Name == "write_file" || tc.Name == "edit_file") && len(executor.Diffs) > prevDiffCount {
-				lastDiff := executor.Diffs[len(executor.Diffs)-1]
-				completedTitle = fmt.Sprintf("%s (+%d -%d)", stepTitle, lastDiff.Additions, lastDiff.Deletions)
-			}
-			resultSnippet := truncateStr(strings.TrimSpace(toolResult), 400)
-
-			hm.liveMu.Lock()
-			if toolStepIdx >= 0 && toolStepIdx < len(live.PlanningSteps) {
-				live.PlanningSteps[toolStepIdx]["status"] = toolStatus
-				live.PlanningSteps[toolStepIdx]["text"] = completedTitle
-				live.PlanningSteps[toolStepIdx]["duration_s"] = toolDur
-				if resultSnippet != "" {
-					live.PlanningSteps[toolStepIdx]["detail"] = resultSnippet
-				}
-			}
-			hm.liveMu.Unlock()
-
-			messages = append(messages, llm.Message{
-				Role:       "tool",
-				ToolCallID: tc.ID,
-				ToolName:   tc.Name,
-				Content:    toolResult,
-			})
 		}
 
-		// Live Resource Meter (appended to the last tool result of the batch — never mutates systemPrompt/KV prefix cache)
-		if len(res.ToolCalls) > 0 && len(messages) > 0 && messages[len(messages)-1].Role == "tool" {
-			curCtxTok := estimateMessagesTokens(systemPrompt, messages)
-			if lastPromptTokens > curCtxTok {
-				curCtxTok = lastPromptTokens
-			}
-			curModelLimit := GetModelContextLimit(model, ctxOverride)
-			curCostUSD, _, _, _ := EstimateModelCostWithCacheUSD(model, provider, totalTokensIn, totalTokensOut, totalCacheReadTokens, totalCacheWriteTokens)
-			elapsedSec := int(time.Since(live.StartedAt).Seconds())
-			messages[len(messages)-1].Content += "\n\n" + formatLiveResourceMeter(curCtxTok, curModelLimit, autoCompactTokens, curCostUSD, elapsedSec, iter+1, maxIter)
-		}
-
-		if msg, ok := drainVisionAttachmentMessage(executor); ok {
-			messages = append(messages, msg)
-		}
+		hm.executeTurnToolBatch(turnCtx, s, iter, res)
 	}
 
 	return hm.finalizeAgentTurn(turnFinalizeParams{
@@ -1440,21 +471,21 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		convID:                convID,
 		wsPath:                wsPath,
 		req:                   req,
-		live:                  live,
-		executor:              executor,
-		model:                 model,
-		provider:              provider,
-		activeEffort:          activeEffort,
+		live:                  s.live,
+		executor:              s.executor,
+		model:                 s.model,
+		provider:              s.provider,
+		activeEffort:          s.activeEffort,
 		activeCaveman:         activeCaveman,
 		activePonytail:        activePonytail,
-		systemPrompt:          systemPrompt,
-		messages:              messages,
-		finalAssistantText:    finalAssistantText,
-		lastCommentary:        lastCommentary,
-		loopErr:               loopErr,
-		totalTokensIn:         totalTokensIn,
-		totalTokensOut:        totalTokensOut,
-		totalCacheReadTokens:  totalCacheReadTokens,
-		totalCacheWriteTokens: totalCacheWriteTokens,
+		systemPrompt:          s.systemPrompt,
+		messages:              s.messages,
+		finalAssistantText:    s.finalAssistantText,
+		lastCommentary:        s.lastCommentary,
+		loopErr:               s.loopErr,
+		totalTokensIn:         s.totalTokensIn,
+		totalTokensOut:        s.totalTokensOut,
+		totalCacheReadTokens:  s.totalCacheReadTokens,
+		totalCacheWriteTokens: s.totalCacheWriteTokens,
 	}), nil
 }
