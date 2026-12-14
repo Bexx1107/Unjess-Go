@@ -1,0 +1,633 @@
+/* ==========================================================================
+   08 · SCULPTED USAGE & CONTEXT MODAL + NEW CHAT MODAL (Pack 04 10/10)
+   ========================================================================== */
+
+/* Usage & Context Modal (#usage-context-modal) */
+#usage-context-modal > div {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+/* Milled Segmented Switcher for Token Budget / Context Window */
+#usage-context-modal div:has(> #tab-btn-budget) {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border: 0 !important;
+  border-radius: 13px !important;
+  padding: 3px !important;
+  gap: 3px !important;
+}
+#tab-btn-budget,
+#tab-btn-context {
+  border: 0 !important;
+  border-radius: 10px !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--fg-secondary) !important;
+  font-family: 'Inter', sans-serif !important;
+  font-weight: 500 !important;
+  padding: 6px 12px !important;
+}
+#tab-btn-budget.bg-unjessCard,
+#tab-btn-budget.text-white,
+#tab-btn-context.bg-unjessCard,
+#tab-btn-context.text-white {
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--raise-sm) !important;
+  font-weight: 600 !important;
+}
+/* Fix cramped 6-col metric grid -> spacious 3x2 Pack 04 metric cards */
+#usage-view-budget .grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+}
+#usage-view-budget .grid > div {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border: 0 !important;
+  border-radius: 16px !important;
+  padding: 14px 16px !important;
+}
+/* Crisp monochrome Pack 04 metric numerals (no neon green!) */
+#usage-context-modal [class*="text-emerald-"],
+#usage-context-modal [class*="text-sky-"],
+#usage-context-modal [class*="text-cyan-"] {
+  color: var(--fg) !important;
+}
+#usage-context-modal svg {
+  color: var(--fg-secondary) !important;
+}
+#usage-context-modal table,
+#usage-context-modal .overflow-x-auto {
+  border-radius: 14px !important;
+  border: 0 !important;
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+}
+#usage-context-modal button:not(#tab-btn-budget):not(#tab-btn-context) {
+  border: 0 !important;
+  border-radius: 11px !important;
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--raise-sm) !important;
+  font-family: 'Inter', sans-serif !important;
+}
+#usage-context-modal button:not(#tab-btn-budget):not(#tab-btn-context):hover {
+  background-color: var(--pad-hover) !important;
+}
+
+/* Plan Approval Modal (#plan-approval-modal) — 10/10 Pack 04 Ceramic Review Sheet */
+#plan-approval-modal {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  gap: 12px !important;
+}
+#plan-approval-modal * {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+#plan-approval-modal #plan-card-scroll-body {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border: 0 !important;
+  border-radius: 16px !important;
+  padding: 16px 18px !important;
+  margin: 4px 0 !important;
+}
+/* Strip stacked pitch-black boxes inside plan scroll body */
+#plan-approval-modal #plan-card-scroll-body > div,
+#plan-approval-modal #plan-card-scroll-body [class*="bg-black"],
+#plan-approval-modal #plan-card-scroll-body [class*="bg-zinc-950"] {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+/* Clean subtle ceramic separation for step rows */
+#plan-approval-modal #plan-card-scroll-body .space-y-1 > div {
+  padding: 7px 10px !important;
+  border-radius: 10px !important;
+  background-color: var(--pad) !important;
+  box-shadow: var(--raise-sm) !important;
+  color: var(--fg) !important;
+}
+/* Transparent seamless footer (no pitch-black footer box!) */
+#plan-approval-modal > div:last-child {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border-top: 1px solid var(--divider) !important;
+  padding-top: 12px !important;
+}
+#plan-approval-modal button:not([class*="bg-white"]):not([class*="bg-zinc-100"]) {
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--raise-sm) !important;
+  border: 0 !important;
+  border-radius: 11px !important;
+}
+#plan-approval-modal button:not([class*="bg-white"]):not([class*="bg-zinc-100"]):hover {
+  background-color: var(--pad-hover) !important;
+}
+
+/* Start New Conversation Modal (#new-chat-modal) — 10/10 Pack 04 Ceramic Sheet */
+#new-chat-modal > div {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+}
+#new-chat-modal .bg-unjessSidebar {
+  background-color: var(--pad) !important;
+  border-bottom: 1px solid var(--divider) !important;
+}
+/* Uniform recessed wells for ALL unselected workspace option cards */
+#new-chat-modal .new-chat-option-card {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border: 1.5px solid transparent !important;
+  border-radius: 16px !important;
+  padding: 14px 16px !important;
+  transition: background-color 150ms ease, box-shadow 150ms ease, border-color 150ms ease !important;
+}
+#new-chat-modal .new-chat-option-card:hover {
+  border-color: var(--divider) !important;
+}
+/* ONLY the selected card rises into a crisp full-contrast ceramic pad */
+#new-chat-modal .new-chat-option-card:has(input[type="radio"]:checked) {
+  background-color: var(--pad-hover) !important;
+  box-shadow: var(--raise-sm) !important;
+  border-color: var(--fg-muted) !important;
+}
+/* Custom ceramic radio circle: crisp contrast in BOTH Basalt Dark & Porcelain Light */
+#new-chat-modal .new-chat-radio-circle {
+  width: 16px !important;
+  height: 16px !important;
+  border: 1.5px solid var(--fg-muted) !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+#new-chat-modal .new-chat-option-card:has(input[type="radio"]:checked) .new-chat-radio-circle {
+  background-color: var(--primary-bg) !important;
+  border-color: var(--primary-bg) !important;
+}
+#new-chat-modal .new-chat-option-card:has(input[type="radio"]:checked) .new-chat-radio-circle > div {
+  background-color: var(--primary-fg) !important;
+  width: 6px !important;
+  height: 6px !important;
+}
+/* Remove neon cyan path text & cyan icons inside New Chat modal */
+#new-chat-modal [class*="text-sky-"],
+#new-chat-modal [class*="text-cyan-"],
+#new-chat-modal [class*="text-emerald-"] {
+  color: var(--fg-secondary) !important;
+}
+#new-chat-modal svg {
+  color: var(--fg-secondary) !important;
+}
+#new-chat-modal select,
+#new-chat-modal input[type="text"] {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  font-size: 12.5px !important;
+}
+#new-chat-modal #btn-browse-native-folder {
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--raise-sm) !important;
+  border: 0 !important;
+  border-radius: 11px !important;
+}
+#new-chat-modal #btn-browse-native-folder:hover {
+  background-color: var(--pad-hover) !important;
+}
+#new-chat-modal button {
+  border: 0 !important;
+  border-radius: 11px !important;
+  font-family: 'Inter', sans-serif !important;
+}
+#new-chat-modal button[class*="bg-white"],
+#new-chat-modal button[class*="bg-zinc-100"] {
+  background-color: var(--primary-bg) !important;
+  color: var(--primary-fg) !important;
+  box-shadow: var(--primary-raise) !important;
+  font-weight: 600 !important;
+}
+#new-chat-modal button[class*="bg-white"] *,
+#new-chat-modal button[class*="bg-zinc-100"] * {
+  color: var(--primary-fg) !important;
+}
+
+/* Inspector Code Diffs Cards & Hunks — 10/10 Pack 04 Ceramic (Dark & Light) */
+#inspector-diffs-list > details {
+  background-color: var(--pad) !important;
+  border: 0 !important;
+  border-radius: 16px !important;
+  box-shadow: var(--raise-sm) !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+}
+#inspector-diffs-list > details > summary {
+  background-color: transparent !important;
+  border-bottom: 1px solid var(--divider) !important;
+  padding: 10px 12px !important;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  color: var(--fg) !important;
+}
+#inspector-diffs-list > details > summary:hover {
+  background-color: var(--pad-hover) !important;
+}
+#inspector-diffs-list .diff-body-well {
+  margin: 8px !important;
+  border-radius: 12px !important;
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  overflow-x: auto !important;
+  padding: 4px 0 !important;
+}
+#inspector-diffs-list .diff-hunk-bar {
+  background-color: var(--pad) !important;
+  color: var(--fg-muted) !important;
+  border-top: 1px solid var(--divider) !important;
+  border-bottom: 1px solid var(--divider) !important;
+  padding: 4px 10px !important;
+  margin: 2px 0 4px !important;
+}
+#inspector-diffs-list .diff-line-add {
+  background-color: rgba(34, 197, 94, 0.11) !important;
+  color: #86efac !important;
+  border-left: 2px solid rgba(34, 197, 94, 0.55);
+}
+#inspector-diffs-list .diff-line-del {
+  background-color: var(--danger-bg) !important;
+  color: var(--danger-fg) !important;
+  border-left: 2px solid rgba(238, 130, 122, 0.55);
+}
+html.light #inspector-diffs-list .diff-line-add {
+  background-color: rgba(28, 97, 65, 0.10) !important;
+  color: #155739 !important;
+  border-left: 2px solid rgba(28, 97, 65, 0.45);
+}
+html.light #inspector-diffs-list .diff-line-del {
+  background-color: var(--danger-bg) !important;
+  color: var(--danger-fg) !important;
+  border-left: 2px solid rgba(168, 53, 45, 0.45);
+}
+#inspector-diffs-list button {
+  border: 0 !important;
+  border-radius: 8px !important;
+  background-color: var(--pad) !important;
+  color: var(--fg-secondary) !important;
+  box-shadow: var(--raise-sm) !important;
+  font-family: 'Inter', sans-serif !important;
+}
+#inspector-diffs-list button:hover {
+  background-color: var(--danger-bg) !important;
+  color: var(--danger-fg) !important;
+}
+
+/* Native radio & checkbox color-scheme parity in Light & Dark */
+html.dark input[type="radio"],
+html.dark input[type="checkbox"] {
+  color-scheme: dark !important;
+  accent-color: #efede8 !important;
+}
+html.light input[type="radio"],
+html.light input[type="checkbox"] {
+  color-scheme: light !important;
+  accent-color: #201e1c !important;
+  background-color: var(--pad) !important;
+  border-color: rgba(28, 26, 24, 0.28) !important;
+}
+
+/* Clean hover on all sidebar items & project rows in BOTH Dark and Light */
+#left-sidebar [class*="hover:bg-"]:hover,
+#left-sidebar button:hover {
+  background-color: var(--pad-hover) !important;
+  color: var(--fg) !important;
+}
+#left-sidebar > nav button[id^="nav-btn-"]:not(.bg-unjessCard):not(.text-white):hover {
+  background-color: var(--pad) !important;
+  box-shadow: var(--raise-sm) !important;
+  color: var(--fg) !important;
+}
+
+/* 3. COMPLETE KILN PORCELAIN LIGHT MODE PARITY (Zero dark leaks!) */
+html.light .text-white,
+html.light .text-slate-100,
+html.light .text-slate-200,
+html.light .text-zinc-100,
+html.light .text-zinc-200,
+html.light [class*="hover:text-white"]:hover {
+  color: var(--fg) !important;
+}
+html.light .text-slate-300,
+html.light .text-slate-400,
+html.light .text-zinc-300,
+html.light .text-zinc-400 {
+  color: var(--fg-secondary) !important;
+}
+html.light .text-slate-500,
+html.light .text-zinc-500,
+html.light .text-slate-600,
+html.light .text-zinc-600 {
+  color: var(--fg-muted) !important;
+}
+
+/* Remap ALL dark neutral backgrounds in Light mode to Porcelain Well / Pad */
+html.light [class*="bg-black"]:not(.fixed),
+html.light [class*="bg-zinc-950"]:not(.fixed),
+html.light [class*="bg-slate-950"]:not(.fixed) {
+  background-color: var(--well) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--recess) !important;
+  border-color: transparent !important;
+}
+html.light [class*="bg-zinc-900"]:not(.fixed),
+html.light [class*="bg-slate-900"]:not(.fixed),
+html.light [class*="bg-zinc-800"]:not(.fixed),
+html.light [class*="bg-slate-800"]:not(.fixed),
+html.light [class*="bg-zinc-700"]:not(.fixed),
+html.light [class*="bg-slate-700"]:not(.fixed) {
+  background-color: var(--well) !important;
+  color: var(--fg) !important;
+  border-color: var(--divider) !important;
+}
+/* Keep sidebar folder groups super clean & light in Porcelain mode */
+html.light #projects-tree-container > div {
+  background-color: rgba(28, 26, 24, 0.035) !important;
+  border: 1px solid var(--divider) !important;
+  border-radius: 14px !important;
+  box-shadow: none !important;
+}
+html.light [class*="hover:bg-zinc-"]:hover,
+html.light [class*="hover:bg-slate-"]:hover,
+html.light [class*="hover:bg-white/"]:hover {
+  background-color: var(--pad-hover) !important;
+  color: var(--fg) !important;
+}
+html.light [class*="border-white/"],
+html.light [class*="border-zinc-"],
+html.light [class*="border-slate-"] {
+  border-color: var(--divider) !important;
+}
+
+/* Ceramic Semantic Badges in Kiln Porcelain Light (Soft Tonal Matte Ink) */
+html.light [class*="bg-emerald-950"],
+html.light [class*="bg-emerald-500/20"] {
+  background-color: #dfeee5 !important;
+  color: #1c6141 !important;
+  border: 1px solid rgba(28, 97, 65, 0.16) !important;
+  box-shadow: none !important;
+}
+html.light [class*="text-emerald-300"],
+html.light [class*="text-emerald-400"] {
+  color: #1c6141 !important;
+}
+
+html.light [class*="bg-sky-950"],
+html.light [class*="bg-cyan-950"],
+html.light [class*="bg-cyan-900"],
+html.light [class*="bg-sky-500/20"],
+html.light [class*="bg-cyan-500/20"] {
+  background-color: #e1ecf3 !important;
+  color: #1b5578 !important;
+  border: 1px solid rgba(27, 85, 120, 0.16) !important;
+  box-shadow: none !important;
+}
+html.light [class*="text-sky-300"],
+html.light [class*="text-sky-400"],
+html.light [class*="text-cyan-300"],
+html.light [class*="text-cyan-400"] {
+  color: #1b5578 !important;
+}
+
+html.light [class*="bg-red-950"],
+html.light [class*="bg-red-900"] {
+  background-color: var(--danger-bg) !important;
+  color: var(--danger-fg) !important;
+  border: 1px solid rgba(168, 53, 45, 0.18) !important;
+  box-shadow: none !important;
+}
+html.light [class*="text-red-300"],
+html.light [class*="text-red-400"] {
+  color: var(--danger-fg) !important;
+}
+
+html.light [class*="bg-amber-950"] {
+  background-color: #f4eadc !important;
+  color: #8a5418 !important;
+  border: 1px solid rgba(138, 84, 24, 0.16) !important;
+  box-shadow: none !important;
+}
+html.light [class*="text-amber-300"],
+html.light [class*="text-amber-400"] {
+  color: #8a5418 !important;
+}
+
+html.light [class*="bg-purple-950"] {
+  background-color: #ece4f4 !important;
+  color: #5c3a7d !important;
+  border: 1px solid rgba(92, 58, 125, 0.16) !important;
+  box-shadow: none !important;
+}
+
+/* Preserve Primary CTA contrast in Light Mode (White/Porcelain ink on Dark Espresso Ceramic) */
+html.light #btn-save-settings,
+html.light #btn-new-agent,
+html.light #btn-new-workflow,
+html.light #btn-new-schedule,
+html.light #btn-new-mcp,
+html.light #btn-new-skill,
+html.light #btn-apply-update,
+html.light #btn-spawn-subagent-submit,
+html.light #send-btn,
+html.light #btn-send-chat,
+html.light #btn-subagent-send,
+html.light #agents-grid-container button[class*="bg-white"],
+html.light #workflows-list-container button[class*="bg-white"],
+html.light #schedules-list-container button[class*="bg-white"],
+html.light #command-approval-modal button[class*="bg-white"] {
+  background-color: var(--primary-bg) !important;
+  color: var(--primary-fg) !important;
+  box-shadow: var(--primary-raise) !important;
+}
+html.light #btn-save-settings *,
+html.light #btn-new-agent *,
+html.light #btn-new-workflow *,
+html.light #btn-new-schedule *,
+html.light #btn-new-mcp *,
+html.light #btn-new-skill *,
+html.light #send-btn *,
+html.light #agents-grid-container button[class*="bg-white"] *,
+html.light #workflows-list-container button[class*="bg-white"] *,
+html.light #schedules-list-container button[class*="bg-white"] *,
+html.light #command-approval-modal button[class*="bg-white"] * {
+  color: var(--primary-fg) !important;
+}
+
+html.light .markdown-body,
+html.light .markdown-body h1,
+html.light .markdown-body h2,
+html.light .markdown-body h3,
+html.light .markdown-body h4,
+html.light .markdown-body td,
+html.light .markdown-body th { color: var(--fg) !important; }
+html.light .markdown-body code {
+  background-color: var(--well) !important;
+  color: var(--fg) !important;
+}
+html.light .md-code-card {
+  background-color: var(--well) !important;
+  border-color: var(--divider) !important;
+}
+html.light .md-code-card > div:first-child {
+  background-color: var(--pad) !important;
+  color: var(--fg-secondary) !important;
+  border-bottom: 1px solid var(--divider) !important;
+}
+html.light #model-pill-btn,
+html.light #active-model-text {
+  color: var(--fg) !important;
+}
+#send-btn,
+#send-btn svg,
+#btn-send-chat,
+#btn-send-chat svg {
+  color: var(--primary-fg) !important;
+}
+/* Native frameless desktop window controls integrated into top header */
+.win-ctrl-btn {
+  width: 30px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--fg-secondary, #a1a1aa);
+  background: transparent;
+  border: 1px solid transparent;
+  transition: background-color 120ms ease, color 120ms ease;
+  cursor: default;
+}
+.win-ctrl-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--fg, #ffffff);
+}
+html.light .win-ctrl-btn:hover {
+  background: rgba(0, 0, 0, 0.07);
+  color: var(--fg, #18181b);
+}
+.win-ctrl-btn.win-ctrl-close:hover {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+}
+/* Composer Context Window Ring & Popover */
+#btn-composer-context {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  color: var(--fg-secondary, #94a3b8);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+#btn-composer-context:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--fg, #ffffff);
+}
+html.light #btn-composer-context:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--fg, #18181b);
+}
+#composer-context-popover {
+  background: var(--pad, #1b1b1e);
+  border: 1px solid var(--divider, rgba(255, 255, 255, 0.1));
+  color: var(--fg, #f4f4f5);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+html.light #composer-context-popover {
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.12);
+}
+/* Composer Execution Policy (Turbo / Review) Pill & Popover */
+#btn-exec-policy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--fg-secondary, #a1a1aa);
+  background: transparent;
+  border: 1px solid transparent;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  cursor: pointer;
+}
+#btn-exec-policy:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--fg, #ffffff);
+  border-color: var(--divider, rgba(255, 255, 255, 0.1));
+}
+html.light #btn-exec-policy:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--fg, #18181b);
+}
+#btn-exec-policy.is-review {
+  color: #f59e0b;
+}
+html.light #btn-exec-policy.is-review {
+  color: #b45309;
+}
+#exec-policy-popover {
+  background: var(--pad, #1b1b1e);
+  border: 1px solid var(--divider, rgba(255, 255, 255, 0.1));
+  color: var(--fg, #f4f4f5);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+html.light #exec-policy-popover {
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.12);
+}
+.exec-policy-opt {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  text-align: left;
+  transition: background-color 120ms ease;
+  cursor: pointer;
+}
+.exec-policy-opt:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+html.light .exec-policy-opt:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+/* Running Background Tasks Pill & Popover */
+#btn-bg-tasks {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--fg-secondary, #a1a1aa);
+  background: var(--well, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--divider, rgba(255, 255, 255, 0.08));
+  transition: background-color 120ms ease, color 120ms ease;
+  cursor: pointer;
+}
+#btn-bg-tasks:hover {
+  color: var(--fg, #ffffff);
+  background: rgba(255, 255, 255, 0.08);
+}
+html.light #btn-bg-tasks:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--fg, #18181b);
+}
+#bg-tasks-popover {
+  background: var(--pad, #1b1b1e);
+  border: 1px solid var(--divider, rgba(255, 255, 255, 0.1));
+  color: var(--fg, #f4f4f5);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+html.light #bg-tasks-popover {
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.12);
+}

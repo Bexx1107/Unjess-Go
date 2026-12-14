@@ -72,7 +72,41 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
     let window = wb.build(&event_loop)?;
 
-    const HTML: &str = include_str!("../../../daemon/internal/api/embedded_index.html");
+    const HTML: &str = r#"<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <title>Unjess — Connecting to Daemon</title>
+  <style>
+    body { margin:0; height:100vh; display:flex; align-items:center; justify-content:center;
+      background:#171719; color:#f1efe9; font-family:Inter,-apple-system,sans-serif; }
+    .card { max-width:420px; padding:28px; border-radius:20px; background:#202023;
+      box-shadow:inset 0 1px 0 rgba(255,255,255,0.08), 0 14px 28px -12px rgba(0,0,0,0.72);
+      text-align:center; }
+    h1 { margin:0 0 8px; font-size:16px; font-weight:600; }
+    p { margin:0 0 16px; font-size:13px; color:#a4a19b; line-height:1.5; }
+    button { border:0; border-radius:11px; padding:9px 18px; background:#f1efe9; color:#171719;
+      font-size:12.5px; font-weight:600; cursor:pointer; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Starting Unjess Daemon…</h1>
+    <p id="status">Waiting for local backend on http://127.0.0.1:9757</p>
+    <button onclick="check()">Retry Now</button>
+  </div>
+  <script>
+    async function check() {
+      try {
+        const res = await fetch('http://127.0.0.1:9757/api/health', { cache: 'no-store' });
+        if (res.ok) { window.location.replace('http://127.0.0.1:9757/desktop'); return; }
+      } catch (_) {}
+      document.getElementById('status').textContent = 'Daemon not reachable yet on 127.0.0.1:9757. Retrying…';
+    }
+    setInterval(check, 1000);
+  </script>
+</body>
+</html>"#;
 
     let addr = "127.0.0.1:9757";
     let mut server_child: Option<Child> = None;

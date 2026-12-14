@@ -1,0 +1,84 @@
+/* ==========================================================================
+   03 · CHAT CANVAS, THINKING STEPS & SCULPTED MESSAGE CARDS
+   ========================================================================== */
+/* Unified seamless canvas background — no vertical two-tone gutters on max-w-* views */
+#tab-view-chat,
+#tab-view-agents,
+#tab-view-workflows,
+#tab-view-schedules,
+#tab-view-files,
+#tab-view-browser,
+#tab-view-settings,
+#messages-container,
+#chat-input-dock {
+  background-color: transparent !important;
+}
+#chat-input-dock {
+  border-top: 0 !important;
+  padding-top: 8px !important;
+  padding-bottom: 18px !important;
+}
+/* Remove harsh 1px white/zinc borders inside chat stream */
+#messages-container [class*="border-zinc-"],
+#messages-container [class*="border-white/"],
+#messages-container [class*="border-slate-"],
+#messages-container .border {
+  border-color: transparent !important;
+}
+/* Sculpted Raised Ceramic Assistant & User Cards */
+#messages-container > div > div[class*="rounded-2xl"],
+#messages-container > div > div[class*="rounded-xl"] {
+  background-color: var(--pad) !important;
+  box-shadow: var(--raise) !important;
+  border: 0 !important;
+  border-radius: 20px !important;
+  padding: 18px 20px !important;
+  color: var(--fg) !important;
+}
+/* Subtle internal divider inside message headers */
+#messages-container .border-b {
+  border-bottom: 1px solid var(--divider) !important;
+}
+/* Milled Recessed Wells for Thinking Steps, Agent Activity & Tool Outputs */
+#messages-container .bg-zinc-900\/80,
+#messages-container .bg-zinc-900\/70,
+#messages-container .bg-zinc-900\/60,
+#messages-container .bg-zinc-950\/80,
+#messages-container .bg-\[\#0d0d11\],
+#messages-container .bg-\[\#09090b\],
+#messages-container pre {
+  background-color: var(--well) !important;
+  border: 0 !important;
+  box-shadow: var(--recess) !important;
+  border-radius: 14px !important;
+}
+/* Quiet hover-only action buttons under user messages (Copy & Undo) */
+#messages-container .user-msg-action-btn {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  color: var(--fg-muted) !important;
+  border-radius: 8px !important;
+  padding: 4px !important;
+}
+#messages-container .user-msg-action-btn:hover {
+  background-color: var(--well) !important;
+  color: var(--fg) !important;
+}
+#messages-container button:not(.user-msg-action-btn) {
+  border: 0 !important;
+  border-radius: 10px !important;
+  background-color: var(--bg) !important;
+  color: var(--fg-secondary) !important;
+  box-shadow: var(--raise-sm) !important;
+  transition: transform 110ms ease, background-color 140ms ease, color 140ms ease !important;
+}
+#messages-container button:not(.user-msg-action-btn):hover {
+  background-color: var(--pad-hover) !important;
+  color: var(--fg) !important;
+}
+#messages-container button:active {
+  box-shadow: var(--press) !important;
+  transform: scale(0.975);
+}
+

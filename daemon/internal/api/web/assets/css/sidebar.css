@@ -1,0 +1,64 @@
+/* ==========================================================================
+   02 · LEFT SIDEBAR RAIL & MILLED NAVIGATION WELL
+   ========================================================================== */
+#left-sidebar {
+  background-color: var(--bg) !important;
+  border-right: 1px solid var(--divider) !important;
+  color: var(--fg) !important;
+}
+/* Milled recessed well around primary nav links — ONLY active item rises! */
+#left-sidebar > nav {
+  margin: 12px 10px 6px !important;
+  padding: 5px !important;
+  border-radius: 16px !important;
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border-bottom: 0 !important;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#left-sidebar button[id^="nav-btn-"] {
+  border: 0 !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--fg-secondary) !important;
+  border-radius: 11px !important;
+  padding: 8px 11px !important;
+  font-weight: 500 !important;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 110ms ease !important;
+}
+#left-sidebar button[id^="nav-btn-"]:hover {
+  color: var(--fg) !important;
+  background-color: rgba(255, 255, 255, 0.03) !important;
+}
+html.light #left-sidebar button[id^="nav-btn-"]:hover {
+  background-color: rgba(28, 26, 24, 0.04) !important;
+}
+/* Active Nav Pad: Sculpted Raised Ceramic */
+#left-sidebar button[id^="nav-btn-"].bg-unjessCard,
+#left-sidebar button[id^="nav-btn-"].text-white {
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  font-weight: 600 !important;
+  box-shadow: var(--raise-sm) !important;
+}
+#left-sidebar button[id^="nav-btn-"] span[id$="-count"] {
+  background-color: var(--bg) !important;
+  color: var(--fg-muted) !important;
+  border: 1px solid var(--divider) !important;
+  border-radius: 7px !important;
+  padding: 1px 6px !important;
+  font-size: 10px !important;
+}
+/* Sidebar conversation active item */
+#left-sidebar .bg-zinc-800\/90,
+#left-sidebar .bg-zinc-800,
+#left-sidebar .bg-unjessCard {
+  background-color: var(--pad) !important;
+  box-shadow: var(--raise-sm) !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  color: var(--fg) !important;
+}
+

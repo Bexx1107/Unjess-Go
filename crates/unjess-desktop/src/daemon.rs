@@ -97,7 +97,7 @@ pub fn find_workspace_root(binary_path: &Path) -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         let mut curr = exe.parent();
         while let Some(dir) = curr {
-            if dir.join("daemon").join("internal").join("api").join("embedded_index.html").is_file() {
+            if dir.join("daemon").join("internal").join("api").join("web").join("index.html").is_file() {
                 return dir.to_path_buf();
             }
             curr = dir.parent();
@@ -114,7 +114,7 @@ pub fn find_workspace_root(binary_path: &Path) -> PathBuf {
 
     let mut curr = abs_bin.parent();
     while let Some(dir) = curr {
-        if dir.join("daemon").join("internal").join("api").join("embedded_index.html").is_file() {
+        if dir.join("daemon").join("internal").join("api").join("web").join("index.html").is_file() {
             return dir.to_path_buf();
         }
         curr = dir.parent();
@@ -123,7 +123,7 @@ pub fn find_workspace_root(binary_path: &Path) -> PathBuf {
     if let Ok(cwd) = std::env::current_dir() {
         let mut curr = Some(cwd.as_path());
         while let Some(dir) = curr {
-            if dir.join("daemon").join("internal").join("api").join("embedded_index.html").is_file() {
+            if dir.join("daemon").join("internal").join("api").join("web").join("index.html").is_file() {
                 return dir.to_path_buf();
             }
             curr = dir.parent();

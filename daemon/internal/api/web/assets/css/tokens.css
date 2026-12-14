@@ -1,0 +1,164 @@
+/* ==========================================================================
+   PACK 04 · SCULPTED MATTE CERAMIC (2026) — 10/10 UNJESSGO REDESIGN
+   Bead-Blasted Volcanic Basalt (#171719) | Matte Kiln Porcelain (#ECEAE5)
+   Strict Raised Ceramic Pads vs. Milled Recessed Wells. Zero harsh borders.
+   ========================================================================== */
+:root,
+html.dark {
+  color-scheme: dark;
+  --bg: #171719;
+  --pad: #202023;
+  --pad-hover: #27272b;
+  --well: #111113;
+  --fg: #f1efe9;
+  --fg-secondary: #a4a19b;
+  --fg-muted: #73706b;
+  --divider: rgba(255, 255, 255, 0.06);
+
+  --raise: inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 2px rgba(0, 0, 0, 0.48),
+    0 14px 28px -12px rgba(0, 0, 0, 0.72);
+  --raise-sm: inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 2px rgba(0, 0, 0, 0.48),
+    0 6px 14px -6px rgba(0, 0, 0, 0.65);
+  --recess: inset 0 2px 4px rgba(0, 0, 0, 0.58),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --press: inset 0 2px 5px rgba(0, 0, 0, 0.72),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+
+  --primary-bg: #efede8;
+  --primary-fg: #171719;
+  --primary-raise: inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 8px 18px -6px rgba(0, 0, 0, 0.65);
+
+  --danger-bg: #2f1f1f;
+  --danger-bg-hover: #3b2626;
+  --danger-fg: #ee827a;
+  --unjess-accent: #f1efe9;
+  --unjess-accent-glow: rgba(241, 239, 233, 0.1);
+}
+
+html.light {
+  color-scheme: light;
+  --bg: #eceae5;
+  --pad: #f5f3ef;
+  --pad-hover: #faf9f6;
+  --well: #e2dfd8;
+  --fg: #1c1a18;
+  --fg-secondary: #59554e;
+  --fg-muted: #847f77;
+  --divider: rgba(28, 26, 24, 0.08);
+
+  --raise: inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 1px 2px rgba(28, 26, 24, 0.07),
+    0 10px 22px -12px rgba(28, 26, 24, 0.14);
+  --raise-sm: inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 1px 2px rgba(28, 26, 24, 0.08),
+    0 4px 10px -6px rgba(28, 26, 24, 0.12);
+  --recess: inset 0 1.5px 3px rgba(28, 26, 24, 0.10),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.78);
+  --press: inset 0 2px 4px rgba(28, 26, 24, 0.14),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.7);
+
+  --primary-bg: #201e1c;
+  --primary-fg: #f7f5f1;
+  --primary-raise: inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 6px 14px -6px rgba(20, 18, 16, 0.42);
+
+  --danger-bg: #f4e2e0;
+  --danger-bg-hover: #edd6d3;
+  --danger-fg: #a8352d;
+  --unjess-accent: #1c1a18;
+  --unjess-accent-glow: rgba(28, 26, 24, 0.08);
+}
+
+html, body {
+  background-color: var(--bg) !important;
+  color: var(--fg) !important;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  letter-spacing: -0.011em;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Clean unified solid matte surface across all views (no noise/grain overlay) */
+button, button:focus { outline: none !important; }
+button:focus-visible { outline: 1.5px solid var(--fg-muted) !important; outline-offset: 2px; }
+
+/* Zero glass blur rule */
+.backdrop-blur, .backdrop-blur-xs, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Matte Ceramic SVG Icon Spec (.c-ico) */
+.c-ico {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   01 · TOP APP HEADER (52px Balanced Sculpted Ceramic Bar)
+   ========================================================================== */
+body > header {
+  height: 52px !important;
+  padding: 0 16px !important;
+  background-color: var(--bg) !important;
+  border-bottom: 1px solid var(--divider) !important;
+  color: var(--fg) !important;
+}
+body > header #btn-toggle-left-sidebar,
+body > header #btn-toggle-right-inspector {
+  width: 34px;
+  height: 34px;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0 !important;
+  border-radius: 11px !important;
+  background-color: var(--pad) !important;
+  color: var(--fg-secondary) !important;
+  box-shadow: var(--raise-sm) !important;
+  transition: transform 110ms ease, box-shadow 150ms ease, background-color 150ms ease, color 150ms ease !important;
+}
+body > header #btn-toggle-left-sidebar:hover,
+body > header #btn-toggle-right-inspector:hover {
+  background-color: var(--pad-hover) !important;
+  color: var(--fg) !important;
+}
+/* Right Utility Dock as Milled Ceramic Well */
+body > header > div:last-child {
+  background: var(--well);
+  box-shadow: var(--recess);
+  padding: 4px;
+  border-radius: 15px;
+  gap: 3px;
+}
+body > header > div:last-child > button:not(#btn-toggle-right-inspector) {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--fg-secondary) !important;
+  border-radius: 11px !important;
+  padding: 5px 10px !important;
+  font-family: 'Plus Jakarta Sans', sans-serif !important;
+  font-weight: 500 !important;
+  font-size: 12px !important;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 110ms ease !important;
+}
+body > header > div:last-child > button:not(#btn-toggle-right-inspector):hover {
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--raise-sm) !important;
+}
+body > header button:active {
+  box-shadow: var(--press) !important;
+  transform: scale(0.975);
+}
+

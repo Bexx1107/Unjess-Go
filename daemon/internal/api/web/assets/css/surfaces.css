@@ -1,0 +1,397 @@
+/* ==========================================================================
+   07 · UNIVERSAL SCULPTED SURFACES, HOVER PHYSICS & KILN PORCELAIN PARITY
+   Eliminates ALL hardcoded dark boxes, muddy folders, and unreadable badges
+   across Chat, Agents, Workflows, Schedules, Files, Browser, Settings & Modals.
+   ========================================================================== */
+
+/* 1. Convert ALL hardcoded pitch-black wells (#05..#10) into milled ceramic wells in BOTH modes */
+[class*="bg-[#0"]:not(.fixed),
+[class*="bg-[#10"]:not(.fixed) {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border-color: transparent !important;
+  color: var(--fg) !important;
+}
+
+/* 2. Universal tactile ceramic hover & press for card action buttons (Schedules, Agents, Workflows, Modals) */
+#agents-grid-container button,
+#workflows-list-container button,
+#schedules-list-container button,
+#mcp-servers-container button,
+#skills-grid-container button,
+#tab-view-files button,
+#tab-view-browser button,
+#tab-view-settings button:not([id^="btn-settings-subtab-"]),
+#command-approval-modal button,
+#question-approval-modal button,
+#plan-approval-modal button,
+#subagent-approval-modal button {
+  border: 0 !important;
+  border-radius: 11px !important;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 110ms ease !important;
+}
+#agents-grid-container button:active,
+#workflows-list-container button:active,
+#schedules-list-container button:active,
+#mcp-servers-container button:active,
+#skills-grid-container button:active,
+#tab-view-files button:active,
+#tab-view-browser button:active,
+#command-approval-modal button:active,
+#question-approval-modal button:active,
+#plan-approval-modal button:active,
+#subagent-approval-modal button:active {
+  box-shadow: var(--press) !important;
+  transform: scale(0.975);
+}
+
+/* Secondary buttons inside cards -> Raised Ceramic Pads */
+#schedules-list-container button:not([class*="bg-white"]):not([class*="bg-zinc-100"]),
+#workflows-list-container button:not([class*="bg-white"]):not([class*="bg-zinc-100"]),
+#agents-grid-container button:not([class*="bg-white"]):not([class*="bg-zinc-100"]) {
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--raise-sm) !important;
+}
+#schedules-list-container button:not([class*="bg-white"]):not([class*="bg-zinc-100"]):hover,
+#workflows-list-container button:not([class*="bg-white"]):not([class*="bg-zinc-100"]):hover,
+#agents-grid-container button:not([class*="bg-white"]):not([class*="bg-zinc-100"]):hover {
+  background-color: var(--pad-hover) !important;
+  color: var(--fg) !important;
+}
+
+/* Primary action buttons inside cards (Dispatch, Run Workflow, Run Now, Allow Command) */
+#agents-grid-container button[class*="bg-white"],
+#agents-grid-container button[class*="bg-zinc-100"],
+#workflows-list-container button[class*="bg-white"],
+#workflows-list-container button[class*="bg-zinc-100"],
+#schedules-list-container button[class*="bg-white"],
+#schedules-list-container button[class*="bg-zinc-100"],
+#command-approval-modal button[class*="bg-white"],
+#command-approval-modal button[class*="bg-zinc-100"],
+#question-approval-modal button[class*="bg-white"],
+#plan-approval-modal button[class*="bg-white"],
+#subagent-approval-modal button[class*="bg-white"] {
+  background-color: var(--primary-bg) !important;
+  color: var(--primary-fg) !important;
+  box-shadow: var(--primary-raise) !important;
+  font-weight: 600 !important;
+}
+#agents-grid-container button[class*="bg-white"]:hover,
+#workflows-list-container button[class*="bg-white"]:hover,
+#schedules-list-container button[class*="bg-white"]:hover,
+#command-approval-modal button[class*="bg-white"]:hover {
+  opacity: 0.92;
+}
+
+/* Settings subtab container -> Single-row Milled Ceramic Nav Well (no awkward 2nd row!) */
+#tab-view-settings div:has(> #btn-settings-subtab-models) {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border: 0 !important;
+  border-radius: 15px !important;
+  padding: 4px !important;
+  gap: 2px !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+}
+#tab-view-settings [id^="btn-settings-subtab-"] {
+  padding: 6px 9px !important;
+  font-size: 11.5px !important;
+  gap: 5px !important;
+}
+/* Pure Monochrome Ceramic Icons on Settings Subtabs & Skills Presets (Zero neon rainbow!) */
+#tab-view-settings [id^="btn-settings-subtab-"] svg,
+#settings-subtab-skills svg,
+#skills-grid-container svg {
+  color: var(--fg-secondary) !important;
+}
+#settings-subtab-skills button:not(#btn-new-skill):not(#btn-install-github-skill) {
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--raise-sm) !important;
+  border: 0 !important;
+  border-radius: 11px !important;
+  padding: 6px 10px !important;
+}
+#settings-subtab-skills button:not(#btn-new-skill):not(#btn-install-github-skill):hover {
+  background-color: var(--pad-hover) !important;
+}
+/* Monochrome Ceramic Badges on Skills */
+#skills-grid-container [class*="bg-cyan-"],
+#skills-grid-container [class*="bg-sky-"] {
+  background-color: var(--well) !important;
+  color: var(--fg-secondary) !important;
+  border: 1px solid var(--divider) !important;
+  box-shadow: var(--recess) !important;
+}
+
+/* Sculpted #model-menu Popover — clean Inter typography, zero stacked grey bars */
+#model-menu {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  padding: 10px !important;
+  gap: 8px !important;
+}
+#model-menu input[type="text"],
+#model-menu input[type="search"] {
+  padding-right: 36px !important;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  font-size: 12px !important;
+}
+/* Strip stacked grey bars & dividers inside #model-menu */
+#model-menu > div,
+#model-menu [class*="border-b"],
+#model-menu [class*="border-t"],
+#model-menu [class*="bg-zinc-9"],
+#model-menu [class*="bg-zinc-8"],
+#model-menu [class*="bg-slate-9"],
+#model-menu [class*="bg-slate-8"] {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+/* Keep the search input well visibly recessed */
+#model-menu .model-search-input,
+#model-menu input {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border-radius: 12px !important;
+}
+/* Clean Milled Segmented Track for Effort Pills (immediately visible as clickable control) */
+#model-menu div:has(> .effort-level-pill-btn) {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border-radius: 12px !important;
+  padding: 4px !important;
+  gap: 3px !important;
+}
+#model-menu .effort-level-pill-btn {
+  border: 0 !important;
+  border-radius: 9px !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--fg-secondary) !important;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  font-weight: 500 !important;
+  cursor: pointer !important;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease !important;
+}
+#model-menu .effort-level-pill-btn:hover {
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--raise-sm) !important;
+}
+/* Selected effort pill -> Unmistakable Monochrome Primary Ceramic */
+#model-menu .effort-level-pill-btn.font-semibold,
+#model-menu .effort-level-pill-btn[class*="bg-sky-"] {
+  background-color: var(--primary-bg) !important;
+  color: var(--primary-fg) !important;
+  box-shadow: var(--primary-raise) !important;
+  font-weight: 600 !important;
+}
+/* Model rows: crisp clickable hover lift + unmistakable selected ceramic highlight */
+#model-menu [data-model-row="1"] {
+  padding: 8px 10px !important;
+  border-radius: 12px !important;
+  border: 1px solid transparent !important;
+  cursor: pointer !important;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  transition: background-color 130ms ease, box-shadow 130ms ease, border-color 130ms ease !important;
+}
+#model-menu [data-model-row="1"]:hover {
+  background-color: var(--pad-hover) !important;
+  box-shadow: var(--raise-sm) !important;
+  border-color: var(--divider) !important;
+}
+#model-menu [data-model-row="1"].font-semibold,
+#model-menu [data-model-row="1"][class*="bg-zinc-800"] {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border-color: var(--divider) !important;
+  color: var(--fg) !important;
+}
+/* Monochrome icons inside #model-menu; keep selected check high-contrast */
+#model-menu svg {
+  color: var(--fg-muted) !important;
+}
+#model-menu [data-model-row="1"].font-semibold svg:last-child {
+  color: var(--fg) !important;
+}
+#model-menu [class*="bg-sky-"],
+#model-menu [class*="bg-cyan-"] {
+  background-color: var(--well) !important;
+  color: var(--fg-secondary) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Inspector Diffs / Browser Switcher -> Milled Segmented Well */
+div:has(> #inspector-tab-diffs) {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border: 0 !important;
+  border-radius: 13px !important;
+  padding: 4px !important;
+  gap: 3px !important;
+}
+#inspector-tab-diffs,
+#inspector-tab-browser {
+  border: 0 !important;
+  border-radius: 10px !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--fg-secondary) !important;
+}
+#inspector-tab-diffs.text-white,
+#inspector-tab-browser.text-white,
+#inspector-tab-diffs.bg-unjessCard,
+#inspector-tab-browser.bg-unjessCard {
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--raise-sm) !important;
+  font-weight: 600 !important;
+}
+
+/* Subagent Split Panel Buttons -> Sculpted Ceramic Pads */
+#subagent-split-panel button:not(#btn-subagent-send):not(#btn-subagent-stop) {
+  border: 0 !important;
+  border-radius: 10px !important;
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--raise-sm) !important;
+}
+#subagent-split-panel button:not(#btn-subagent-send):not(#btn-subagent-stop):hover {
+  background-color: var(--pad-hover) !important;
+}
+
+/* Clean Architectural Projects & Quick Chats Tree (NO nested grey boxes-in-boxes!) */
+#left-sidebar #btn-toggle-projects-section,
+#left-sidebar #btn-toggle-quick-chats-section,
+#left-sidebar #btn-add-workspace-group,
+#left-sidebar #btn-add-workspace,
+#left-sidebar #btn-new-quick-chat {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  color: var(--fg-muted) !important;
+  border-radius: 8px !important;
+}
+#left-sidebar #btn-toggle-projects-section,
+#left-sidebar #btn-toggle-quick-chats-section {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.04em !important;
+  text-transform: uppercase !important;
+}
+#left-sidebar #btn-toggle-projects-section:hover,
+#left-sidebar #btn-toggle-quick-chats-section:hover,
+#left-sidebar #btn-add-workspace-group:hover,
+#left-sidebar #btn-add-workspace:hover,
+#left-sidebar #btn-new-quick-chat:hover {
+  background-color: var(--well) !important;
+  color: var(--fg) !important;
+}
+/* Flatten all nested project/group boxes — EXCLUDING active chat & active project! */
+#projects-tree-container > div,
+html.light #projects-tree-container > div,
+#projects-tree-container div[class*="bg-"]:not([data-conv-active="true"]):not([data-ws-active="true"]),
+html.light #projects-tree-container div[class*="bg-"]:not([data-conv-active="true"]):not([data-ws-active="true"]) {
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding-left: 2px !important;
+  padding-right: 2px !important;
+  border-radius: 10px !important;
+}
+#projects-tree-container button {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  border-radius: 9px !important;
+  color: var(--fg-secondary) !important;
+}
+#projects-tree-container button:hover {
+  background-color: var(--well) !important;
+  color: var(--fg) !important;
+}
+/* ONLY the active conversation row rises as a sculpted ceramic pad (beats html.light specificity!) */
+#projects-tree-container > div,
+html.light #projects-tree-container > div {
+  background-color: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+/* Active project row -> clear subtle milled ceramic highlight */
+#projects-tree-container div[data-ws-active="true"],
+html.light #projects-tree-container div[data-ws-active="true"] {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border-radius: 10px !important;
+  padding: 5px 8px !important;
+  color: var(--fg) !important;
+  font-weight: 600 !important;
+}
+/* Active conversation row -> clean sculpted raised ceramic pad */
+#projects-tree-container div[data-conv-active="true"],
+html.light #projects-tree-container div[data-conv-active="true"],
+#quick-chats-list-container div[data-conv-active="true"],
+html.light #quick-chats-list-container div[data-conv-active="true"] {
+  background-color: var(--pad-hover) !important;
+  box-shadow: var(--raise-sm) !important;
+  border: 1px solid var(--divider) !important;
+  border-radius: 11px !important;
+  color: var(--fg) !important;
+  font-weight: 600 !important;
+  padding: 6px 10px !important;
+  margin-top: 2px !important;
+  margin-bottom: 2px !important;
+}
+#projects-tree-container [data-conv-active="false"]:hover,
+html.light #projects-tree-container [data-conv-active="false"]:hover {
+  background-color: var(--well) !important;
+  color: var(--fg) !important;
+  border-radius: 10px !important;
+}
+/* Strip dark gradients from ALL cards & popups (fixes dark gradient on Skills card!) */
+#skills-grid-container > div,
+#agents-grid-container > div,
+#workflows-list-container > div,
+#schedules-list-container > div,
+#mcp-servers-container > div,
+#tab-view-settings [class*="bg-gradient-"],
+[id$="-modal"] [class*="bg-gradient-"] {
+  background-image: none !important;
+  background-color: var(--pad) !important;
+  border: 0 !important;
+  box-shadow: var(--raise) !important;
+  border-radius: 20px !important;
+}
+/* Sculpted Soft-Edge Terminal Drawer */
+#terminal-drawer {
+  border-top: 1px solid var(--divider) !important;
+  border-radius: 20px 20px 0 0 !important;
+  box-shadow: var(--raise) !important;
+  padding: 8px 14px 12px !important;
+}
+#terminal-drawer button {
+  border: 0 !important;
+  border-radius: 9px !important;
+  background-color: var(--pad) !important;
+  color: var(--fg-secondary) !important;
+  box-shadow: var(--raise-sm) !important;
+  padding: 4px 10px !important;
+}
+#terminal-drawer button:hover {
+  background-color: var(--pad-hover) !important;
+  color: var(--fg) !important;
+}
+/* Stop using monospace on normal UI buttons */
+#tab-view-settings button,
+#tab-view-agents button,
+#tab-view-workflows button,
+#tab-view-schedules button,
+#terminal-drawer button {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+}
+

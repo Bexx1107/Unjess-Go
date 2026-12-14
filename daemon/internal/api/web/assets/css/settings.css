@@ -1,0 +1,113 @@
+/* ==========================================================================
+   06 · SETTINGS (7 SUBTABS), MANAGEMENT VIEWS & INSPECTOR
+   ========================================================================== */
+#inspector-controls-panel,
+#subagent-split-panel,
+#terminal-drawer {
+  background-color: var(--bg) !important;
+  border-color: var(--divider) !important;
+  color: var(--fg) !important;
+}
+/* Milled Inputs, Selects & Textareas across Settings & Modals (preserve pl-* for icon-prefixed inputs!) */
+input[type="text"],
+input[type="password"],
+input[type="number"],
+input[type="url"],
+input[type="search"],
+textarea:not(#chat-input-textarea),
+select,
+#terminal-output {
+  background-color: var(--well) !important;
+  color: var(--fg) !important;
+  border: 0 !important;
+  box-shadow: var(--recess) !important;
+  border-radius: 13px !important;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  padding-right: 13px;
+}
+input:not([class*="pl-"]),
+textarea:not(#chat-input-textarea):not([class*="pl-"]),
+select:not([class*="pl-"]) {
+  padding-left: 13px;
+}
+input[class*="pl-7"] { padding-left: 2rem !important; }
+input[class*="pl-8"] { padding-left: 2.25rem !important; }
+input[class*="pl-9"] { padding-left: 2.5rem !important; }
+input[class*="pl-10"] { padding-left: 2.75rem !important; }
+
+/* Custom inset Pack 04 ceramic chevron on all <select> dropdowns (never jammed to the right edge) */
+select {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  padding-right: 38px !important;
+  background-repeat: no-repeat !important;
+  background-position: right 14px center !important;
+  background-size: 14px 14px !important;
+  cursor: pointer;
+}
+html.dark select,
+:root select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a4a19b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5l6 6 6-6'/%3E%3C/svg%3E") !important;
+}
+html.light select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2359554e' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5l6 6 6-6'/%3E%3C/svg%3E") !important;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--fg-muted) !important;
+}
+/* Primary Ceramic CTAs across Settings & Management */
+#btn-save-settings,
+#btn-new-agent,
+#btn-new-workflow,
+#btn-new-schedule,
+#btn-new-mcp,
+#btn-new-skill,
+#btn-apply-update,
+#btn-spawn-subagent-submit {
+  background-color: var(--primary-bg) !important;
+  color: var(--primary-fg) !important;
+  box-shadow: var(--primary-raise) !important;
+  border: 0 !important;
+  border-radius: 13px !important;
+  font-weight: 600 !important;
+}
+/* Sculpted Ceramic Cards across Settings & Management */
+#agents-grid-container > div,
+#workflows-list-container > div,
+#schedules-list-container > div,
+#mcp-servers-container > div,
+#skills-grid-container > div,
+#inspector-diffs-list > div,
+#tab-view-settings .bg-unjessCard,
+#tab-view-settings .bg-zinc-900,
+#tab-view-settings .bg-zinc-900\/60,
+#tab-view-settings .bg-zinc-900\/80 {
+  background-color: var(--pad) !important;
+  border: 0 !important;
+  border-radius: 20px !important;
+  box-shadow: var(--raise) !important;
+  color: var(--fg) !important;
+}
+/* Settings Subtab Strip -> Scrollable Milled Nav Well (no clipping!) */
+#tab-view-settings [id^="btn-settings-subtab-"] {
+  border-radius: 11px !important;
+  border: 0 !important;
+  color: var(--fg-secondary) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  padding: 7px 13px !important;
+  font-weight: 500 !important;
+}
+#tab-view-settings [id^="btn-settings-subtab-"].bg-white\/10,
+#tab-view-settings [id^="btn-settings-subtab-"].bg-unjessCard,
+#tab-view-settings [id^="btn-settings-subtab-"].text-white {
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  font-weight: 600 !important;
+  box-shadow: var(--raise-sm) !important;
+}
+

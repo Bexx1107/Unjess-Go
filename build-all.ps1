@@ -3,7 +3,7 @@
     Unjess (unjess.si) Clean Go + Rust + Native Installer Build Script
 .DESCRIPTION
     Builds the complete Unjess stack from source:
-    1. Copies src\unjess\desktop\index.html to daemon\internal\api\embedded_index.html
+    1. Verifies modular Desktop UI assets in daemon\internal\api\web\ (embedded via go:embed all:web)
     2. Compiles daemon\unjessd.exe (Go daemon) with -trimpath -ldflags="-s -w -buildid="
     2b. Compiles daemon\unjess-cli.exe (Go CLI -> bin\unjess.exe) with -trimpath -ldflags="-s -w -buildid="
     3. Compiles crates\unjess-desktop (Unjess.exe Rust Desktop Shell) with --remap-path-prefix
@@ -49,15 +49,15 @@ if (-not (Test-Path $distBinDir)) {
     New-Item -ItemType Directory -Path $distBinDir -Force | Out-Null
 }
 
-# 1. Sync embedded index.html
-Write-Host "`n[1/5] Syncing desktop index.html -> daemon\internal\api\embedded_index.html..." -ForegroundColor Yellow
-$htmlSrc = Join-Path $RepoRoot "src\unjess\desktop\index.html"
-$htmlDst = Join-Path $daemonDir "internal\api\embedded_index.html"
-if (Test-Path $htmlSrc) {
-    Copy-Item $htmlSrc $htmlDst -Force
-    Write-Host "  -> Synced embedded_index.html ($([math]::Round((Get-Item $htmlDst).Length / 1KB, 1)) KB)" -ForegroundColor Green
+# 1. Verify modular embedded web UI assets
+Write-Host "`n[1/5] Verifying modular Desktop UI assets (daemon\internal\api\web)..." -ForegroundColor Yellow
+$webIndex = Join-Path $daemonDir "internal\api\web\index.html"
+if (Test-Path $webIndex) {
+    $cssCount = (Get-ChildItem (Join-Path $daemonDir "internal\api\web\assets\css") -Filter *.css -ErrorAction SilentlyContinue).Count
+    $jsCount = (Get-ChildItem (Join-Path $daemonDir "internal\api\web\assets\js") -Filter *.js -ErrorAction SilentlyContinue).Count
+    Write-Host "  -> Verified web/index.html ($cssCount CSS, $jsCount JS modules)" -ForegroundColor Green
 } else {
-    Write-Warning "Source index.html not found at $htmlSrc"
+    throw "Desktop UI index.html not found at $webIndex"
 }
 
 # 2. Build daemon\unjessd.exe

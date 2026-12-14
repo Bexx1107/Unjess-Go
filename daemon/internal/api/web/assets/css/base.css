@@ -1,0 +1,171 @@
+:root {
+  --app-height: 100dvh;
+  --unjess-accent: #7dd3fc;
+  --unjess-accent-glow: rgba(125, 211, 252, 0.15);
+}
+#messages-container {
+  content-visibility: visible;
+  contain: style;
+  overflow-anchor: none;
+}
+.sidebar-chevron {
+  transform: rotate(0deg);
+}
+.sidebar-chevron.is-collapsed {
+  transform: rotate(-90deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-chevron {
+    transition: transform 0.18s ease;
+  }
+}
+#chat-input-textarea {
+  min-height: 32px;
+  max-height: 240px;
+  line-height: 1.5;
+  overflow-y: hidden;
+  resize: none;
+}
+html, body {
+  height: 100%;
+  height: 100dvh;
+  height: var(--app-height, 100dvh);
+  max-height: var(--app-height, 100dvh);
+  overflow: hidden;
+}
+:root, html, body {
+  color-scheme: dark;
+  background-color: #050505;
+}
+
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.24); }
+
+.switch-track { transition: background-color 0.2s; }
+.switch-thumb { transition: transform 0.2s; }
+
+.markdown-body {
+  font-size: 13px;
+  line-height: 1.65;
+  color: #e4e4e7;
+}
+.markdown-body > *:first-child { margin-top: 0 !important; }
+.markdown-body > *:last-child { margin-bottom: 0 !important; }
+.markdown-body h1, .markdown-body h2 {
+  color: #fafafa;
+  font-weight: 700;
+  margin: 1rem 0 0.5rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.markdown-body h1 { font-size: 1.15rem; }
+.markdown-body h2 { font-size: 1.02rem; }
+.markdown-body h3 { color: #f4f4f5; font-weight: 600; font-size: 0.92rem; margin: 0.85rem 0 0.35rem; }
+.markdown-body h4 { color: #d4d4d8; font-weight: 600; font-size: 0.85rem; margin: 0.7rem 0 0.25rem; }
+.markdown-body p { margin: 0.45rem 0; }
+.markdown-body ul, .markdown-body ol { margin: 0.45rem 0; padding-left: 1.35rem; }
+.markdown-body ul { list-style-type: disc; }
+.markdown-body ol { list-style-type: decimal; }
+.markdown-body li { margin: 0.2rem 0; }
+.markdown-body blockquote {
+  margin: 0.65rem 0;
+  padding: 0.5rem 0.85rem;
+  border-left: 3px solid rgba(125, 211, 252, 0.55);
+  background: rgba(12, 74, 110, 0.14);
+  border-radius: 0 0.5rem 0.5rem 0;
+  color: #cbd5e1;
+}
+.markdown-body hr {
+  margin: 0.9rem 0;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.markdown-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.markdown-body th {
+  padding: 0.5rem 0.75rem;
+  font-weight: 600;
+  color: #f4f4f5;
+  background: rgba(24, 24, 27, 0.95);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  text-align: left;
+}
+.markdown-body td {
+  padding: 0.45rem 0.75rem;
+  color: #d4d4d8;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  vertical-align: top;
+}
+.markdown-body tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.015); }
+.markdown-body tbody tr:hover { background: rgba(255, 255, 255, 0.04); }
+/* Crisp drag-to-reorder drop highlight indicators in sidebar */
+.sidebar-drop-before,
+.sidebar-drop-after {
+  position: relative;
+}
+.sidebar-drop-before::before,
+.sidebar-drop-after::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.85);
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 30;
+}
+.sidebar-drop-before::before { top: -2px; }
+.sidebar-drop-after::after { bottom: -2px; }
+.sidebar-dragging {
+  opacity: 0.45;
+}
+.markdown-body pre {
+  background-color: #09090b;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  overflow-x: auto;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  margin: 0.5rem 0;
+}
+.markdown-body code {
+  font-family: 'JetBrains Mono', monospace;
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #7dd3fc;
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.25rem;
+  font-size: 11.5px;
+}
+.markdown-body pre code {
+  background-color: transparent;
+  color: inherit;
+  padding: 0;
+}
+.markdown-body .hljs {
+  background: transparent !important;
+  padding: 0 !important;
+}
+
+/* Never allow strikethrough / line-through on any text in the UI */
+s, strike, del, .line-through, .markdown-body s, .markdown-body del, .markdown-body strike {
+  text-decoration: none !important;
+}
+
+/* Hide native Edge/WebView2 password reveal & clear eye icons (prevents double-eye bug) */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  pointer-events: none !important;
+}
+

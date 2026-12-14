@@ -4,11 +4,9 @@ package api
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
-	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -31,9 +29,6 @@ import (
 	"unjess-daemon/internal/workspace"
 	"unjess-daemon/internal/worktree"
 )
-
-//go:embed embedded_index.html
-var embeddedDesktopHTML []byte
 
 // Server encapsulates the HTTP API and static file server for Unjess Desktop & Mobile Companion.
 type Server struct {
@@ -163,7 +158,8 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 
-	// 1. Desktop UI & Mobile Companion HTML
+	// 1. Desktop UI, Mobile Companion HTML & Modular Static Assets
+	mux.Handle("GET /assets/", s.handleWebAssets())
 	mux.HandleFunc("GET /", s.handleDesktopUI)
 	mux.HandleFunc("GET /desktop", s.handleDesktopUI)
 	mux.HandleFunc("GET /mobile", s.handleDesktopUI)
@@ -424,31 +420,6 @@ func (s *Server) Shutdown(ctx context.Context) error {
 // ---------------------------------------------------------------------------
 // Route Handlers
 // ---------------------------------------------------------------------------
-
-func (s *Server) handleDesktopUI(w http.ResponseWriter, r *http.Request) {
-	// First check if index.html exists on disk (for live dev hot-reloading)
-	path := findDesktopHTML()
-	if path != "" {
-		if data, err := os.ReadFile(path); err == nil {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-store")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write(data)
-			return
-		}
-	}
-
-	// Fallback to embedded index.html when deployed standalone without external files
-	if len(embeddedDesktopHTML) > 0 {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(embeddedDesktopHTML)
-		return
-	}
-
-	http.Error(w, "Unjess Desktop UI static files not found.", http.StatusNotFound)
-}
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	uptime := time.Since(s.StartTime).Seconds()
@@ -2160,70 +2131,6 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]any{"error": msg})
-}
-
-func findDesktopHTML() string {
-	candidates := []string{
-		"src/unjess/desktop/index.html",
-		"../src/unjess/desktop/index.html",
-		"../../src/unjess/desktop/index.html",
-		"src/unjess/openclaw/index.html",
-		"../src/unjess/openclaw/index.html",
-	}
-
-	if exe, err := os.Executable(); err == nil {
-		exeDir := filepath.Dir(exe)
-		candidates = append(candidates,
-			filepath.Join(exeDir, "src", "unjess", "desktop", "index.html"),
-			filepath.Join(exeDir, "..", "src", "unjess", "desktop", "index.html"),
-			filepath.Join(exeDir, "..", "..", "src", "unjess", "desktop", "index.html"),
-			filepath.Join(exeDir, "src", "unjess", "openclaw", "index.html"),
-			filepath.Join(exeDir, "..", "src", "unjess", "openclaw", "index.html"),
-		)
-	}
-
-	for _, p := range candidates {
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			if abs, err := filepath.Abs(p); err == nil {
-				return abs
-			}
-			return p
-		}
-	}
-	return ""
-}
-
-func getMimeType(filePath string, data []byte) string {
-	ext := strings.ToLower(filepath.Ext(filePath))
-	switch ext {
-	case ".html", ".htm":
-		return "text/html; charset=utf-8"
-	case ".js", ".mjs":
-		return "application/javascript; charset=utf-8"
-	case ".css":
-		return "text/css; charset=utf-8"
-	case ".json":
-		return "application/json; charset=utf-8"
-	case ".svg":
-		return "image/svg+xml"
-	case ".png":
-		return "image/png"
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".gif":
-		return "image/gif"
-	case ".webp":
-		return "image/webp"
-	case ".md", ".txt":
-		return "text/plain; charset=utf-8"
-	}
-	if t := mime.TypeByExtension(ext); t != "" {
-		return t
-	}
-	if len(data) > 0 {
-		return http.DetectContentType(data)
-	}
-	return "application/octet-stream"
 }
 
 // -----------------------------------------------------------------------------

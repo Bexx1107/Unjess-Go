@@ -6,7 +6,7 @@ This is **Unjess (`v3.2.10`)**, a native autonomous AI coding and security engin
 - Core Rust crate: `crates/unjess-core`
 - Backend daemon: `daemon/cmd/unjessd` (`unjessd.exe`, Go 1.22+)
 - Terminal CLI: `daemon/cmd/unjess-cli` (`unjess.exe` / `unjess`, Go 1.22+)
-- Embedded Desktop UI: `src/unjess/desktop/index.html` (synced to `daemon/internal/api/embedded_index.html`)
+- Embedded Desktop UI: `daemon/internal/api/web/` (`index.html`, `assets/css/*`, `assets/js/*` embedded via `//go:embed all:web`)
 
 ## Build & Test Rules
 - Build pipeline: `.\build-all.ps1` (compiles Go daemon, Go CLI, Rust desktop shell, native installer/uninstaller, and updates `version.json` SHA-256 hashes).

@@ -1,0 +1,148 @@
+/* ==========================================================================
+   04 · COMPOSER DOCK, MILLED SEGMENTED MODE & PRIMARY SEND PAD
+   ========================================================================== */
+/* Coding / Chat Mode Selector -> Authentic Pack 04 .c-segment Milled Well */
+#chat-mode-selector {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border: 0 !important;
+  padding: 4px !important;
+  border-radius: 14px !important;
+  gap: 3px !important;
+}
+#chat-mode-selector .agent-mode-pill {
+  border: 0 !important;
+  border-radius: 10px !important;
+  padding: 5px 13px !important;
+  font-family: 'Plus Jakarta Sans', sans-serif !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  background-color: transparent !important;
+  color: var(--fg-secondary) !important;
+  box-shadow: none !important;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease !important;
+}
+/* Active Mode Segment rises as a Sculpted Ceramic Pad (NOT stark #fff!) */
+#chat-mode-selector .agent-mode-pill.bg-white,
+#chat-mode-selector .agent-mode-pill.bg-zinc-100,
+#chat-mode-selector .agent-mode-pill.text-black,
+#chat-mode-selector .agent-mode-pill.text-zinc-950,
+#chat-mode-selector .agent-mode-pill.text-white {
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  font-weight: 600 !important;
+  box-shadow: var(--raise-sm) !important;
+}
+
+/* Caveman / Ponytail / Compact Ceramic Mini-Pads (with unmistakable Active ON state!) */
+#btn-dock-caveman,
+#btn-dock-ponytail,
+#btn-dock-compact {
+  border: 0 !important;
+  background-color: var(--pad) !important;
+  color: var(--fg-secondary) !important;
+  box-shadow: var(--raise-sm) !important;
+  border-radius: 10px !important;
+  padding: 5px 10px !important;
+  font-family: 'Plus Jakarta Sans', sans-serif !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 110ms ease !important;
+}
+#btn-dock-caveman:hover,
+#btn-dock-ponytail:hover,
+#btn-dock-compact:hover {
+  background-color: var(--pad-hover) !important;
+  color: var(--fg) !important;
+}
+/* Active / Pressed ON state for Caveman & Ponytail — unmistakable Monochrome Primary Ceramic */
+#btn-dock-caveman.bg-zinc-100,
+#btn-dock-ponytail.bg-zinc-100,
+#btn-dock-caveman.font-semibold,
+#btn-dock-ponytail.font-semibold {
+  background-color: var(--primary-bg) !important;
+  color: var(--primary-fg) !important;
+  box-shadow: var(--primary-raise) !important;
+  font-weight: 600 !important;
+}
+#btn-dock-caveman.bg-zinc-100 *,
+#btn-dock-ponytail.bg-zinc-100 *,
+#btn-dock-caveman.font-semibold *,
+#btn-dock-ponytail.font-semibold * {
+  color: var(--primary-fg) !important;
+}
+
+/* Sculpted Raised Ceramic Composer Tray */
+#chat-input-box {
+  background-color: var(--pad) !important;
+  border: 0 !important;
+  border-radius: 22px !important;
+  padding: 12px 14px !important;
+  box-shadow: var(--raise) !important;
+}
+#chat-input-box > div.border-t {
+  border-top: 1px solid var(--divider) !important;
+  margin-top: 10px;
+  padding-top: 10px !important;
+}
+/* Milled Recessed Textarea Well (generous min-height so 2-line placeholder never clips) */
+#chat-input-textarea {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border: 0 !important;
+  border-radius: 14px !important;
+  padding: 11px 14px !important;
+  min-height: 54px !important;
+  line-height: 1.5 !important;
+  color: var(--fg) !important;
+  font-size: 13px !important;
+}
+/* Composer Left Icon Pads & Model Selector Pad */
+#btn-dock-file, #btn-dock-attach, #btn-dock-search, #btn-dock-terminal {
+  width: 32px;
+  height: 32px;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px !important;
+  background-color: var(--bg) !important;
+  color: var(--fg-secondary) !important;
+  box-shadow: var(--raise-sm) !important;
+  border: 0 !important;
+}
+#btn-dock-file:hover, #btn-dock-attach:hover, #btn-dock-search:hover, #btn-dock-terminal:hover {
+  background-color: var(--pad-hover) !important;
+  color: var(--fg) !important;
+}
+#model-pill-btn {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border: 0 !important;
+  border-radius: 11px !important;
+  padding: 6px 11px !important;
+  color: var(--fg) !important;
+}
+#active-effort-badge {
+  background-color: var(--pad) !important;
+  color: var(--fg-secondary) !important;
+  border: 1px solid var(--divider) !important;
+  box-shadow: var(--raise-sm) !important;
+  border-radius: 6px !important;
+}
+/* Monochrome Ceramic Primary Send Button */
+#send-btn,
+#btn-send-chat,
+#btn-subagent-send {
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 12px !important;
+  background-color: var(--primary-bg) !important;
+  color: var(--primary-fg) !important;
+  box-shadow: var(--primary-raise) !important;
+  border: 0 !important;
+}
+#send-btn:active {
+  transform: scale(0.95);
+}
+

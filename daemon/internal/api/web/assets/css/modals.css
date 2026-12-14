@@ -1,0 +1,61 @@
+/* ==========================================================================
+   05 · APPROVAL MODALS & DIALOG SHEETS (Zero Borders, Sculpted Ceramic)
+   ========================================================================== */
+#command-approval-modal,
+#question-approval-modal,
+#plan-approval-modal,
+#subagent-approval-modal,
+#new-chat-modal > div,
+#delete-project-modal > div,
+#file-viewer-modal > div,
+#usage-context-modal > div,
+#agent-modal > div,
+#workflow-modal > div,
+#schedule-modal > div,
+#mcp-modal > div,
+#skill-modal > div,
+#modal-spawn-subagent > div,
+#model-menu,
+#at-mention-popover,
+#slash-command-popover {
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  border: 0 !important;
+  border-radius: 22px !important;
+  box-shadow: var(--raise) !important;
+}
+#command-approval-modal,
+#question-approval-modal,
+#plan-approval-modal,
+#subagent-approval-modal {
+  padding: 20px 22px !important;
+}
+#command-approval-modal pre,
+#command-approval-modal code,
+#plan-approval-modal #plan-card-scroll-body {
+  background-color: var(--well) !important;
+  box-shadow: var(--recess) !important;
+  border: 0 !important;
+  border-radius: 14px !important;
+}
+/* Destructive Ceramic Buttons (Matte Terracotta-Crimson Restraint) */
+#command-approval-modal button[onclick*="deny"],
+#command-approval-modal button[class*="red"],
+#ag-modal-delete-btn,
+#wf-modal-delete-btn,
+#schedule-modal-delete-btn,
+#mcp-modal-delete-btn,
+#skill-modal-delete-btn,
+#btn-subagent-stop,
+#btn-abort-chat {
+  background-color: var(--danger-bg) !important;
+  color: var(--danger-fg) !important;
+  box-shadow: var(--raise-sm) !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+}
+#command-approval-modal button[onclick*="deny"]:hover,
+#command-approval-modal button[class*="red"]:hover {
+  background-color: var(--danger-bg-hover) !important;
+}
+
