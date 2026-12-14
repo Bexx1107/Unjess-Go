@@ -65,10 +65,21 @@ function renderChangelog(changelog) {
   if (!Array.isArray(changelog) || changelog.length === 0) {
     changelog = [
       {
+        version: "3.3.0",
+        date: "2026-12-14",
+        title: "Unjess v3.3.0 - Modular Architecture Refactoring",
+        tag: "LATEST",
+        changes: [
+          "Split the monolithic 17,900-line embedded_index.html into modular HTML, CSS (9 stylesheets), and classic JS (24 modules) served via go:embed all:web",
+          "Modularized the Rust desktop shell (crates/unjess-desktop) into focused modules (types, daemon, cdp, bridge, main)",
+          "Refactored Go daemon monoliths (agent.go, tools.go, server.go, cli/commands.go, and frontier/security/skills/config/codeintel/mcp) into cohesive domain files with zero behavioral regressions"
+        ]
+      },
+      {
         version: "3.2.10",
         date: "2026-12-13",
         title: "Unjess v3.2.10 - Running Background Tasks Pill, Chat Links in Sidebar Browser & Browser Awareness",
-        tag: "LATEST",
+        tag: "UPDATE",
         changes: [
           "Added a live Running Background Tasks pill & popover (with 1-click Cancel Task / Stop button) in the composer whenever background servers or processes are active",
           "Clicking any http:// or https:// link inside chat messages now opens directly in Unjess's built-in Sidebar Browser",
@@ -668,7 +679,7 @@ async function checkForUpdates(silent = false) {
     if (resp && resp.ok) {
       const data = await resp.json();
       state.updates = data;
-      const currentVer = data.current_version || '3.2.10';
+      const currentVer = data.current_version || '3.3.0';
       const latestVer = data.latest_version || currentVer;
       const isAvailable = Boolean(data.update_available);
       state.updateAvailable = isAvailable;

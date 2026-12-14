@@ -698,6 +698,7 @@ const _showAllHistoryMap = new Set();
 function showAllConversationHistory(convId) {
   if (convId) {
     _showAllHistoryMap.add(convId);
+    lastRenderedTurnsFingerprint = '';
     renderMessages(false);
   }
 }
