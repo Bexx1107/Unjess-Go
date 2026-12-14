@@ -65,10 +65,19 @@ function renderChangelog(changelog) {
   if (!Array.isArray(changelog) || changelog.length === 0) {
     changelog = [
       {
+        version: "3.3.4",
+        date: "2026-12-15",
+        title: "Unjess v3.3.4 - Token-Based Between-Turn Auto-Compaction Fix",
+        tag: "LATEST",
+        changes: [
+          "Fixed auto-compaction not firing between turns when the composer context ring reached 100% on heavy multi-tool conversations (<25 turns): turn startup now triggers CompactConversation() whenever uncompacted conversation tokens reach the model's safe auto-compact budget and logs the compaction step in the turn timeline"
+        ]
+      },
+      {
         version: "3.3.3",
         date: "2026-12-14",
         title: "Unjess v3.3.3 - Zero Hardcoded Skills & MCP Server Presets",
-        tag: "LATEST",
+        tag: "UPDATE",
         changes: [
           "Removed hardcoded builtin/preinstalled skills (reverse-engineer-anything, browser-use) and seeding logic so only user-installed skills in ~/.unjess/skills/ and .agents/skills/ are discovered",
           "Removed hardcoded MCP server presets (rea, filesystem, github, fetch) from Go daemon, CLI, and Desktop UI while preserving full custom server configuration in ~/.unjess/mcp.json",
@@ -712,7 +721,7 @@ async function checkForUpdates(silent = false) {
     if (resp && resp.ok) {
       const data = await resp.json();
       state.updates = data;
-      const currentVer = data.current_version || '3.3.3';
+      const currentVer = data.current_version || '3.3.4';
       const latestVer = data.latest_version || currentVer;
       const isAvailable = Boolean(data.update_available);
       state.updateAvailable = isAvailable;

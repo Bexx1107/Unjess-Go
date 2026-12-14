@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -145,6 +146,49 @@ func computeCompactionBudgets(model string, contextOverride int) (autoCompactTok
 		stage2Chars = 600000
 	}
 	return autoCompactTokens, stage1Chars, stage2Chars
+}
+
+// estimateConversationUncompactedTokens mirrors the frontend composer context meter by estimating
+// tokens across conv["turns"][compacted_up_to:] (plus compacted_summary and base system overhead).
+func estimateConversationUncompactedTokens(conv map[string]any) int {
+	tokens := 4780
+	if conv == nil {
+		return tokens
+	}
+	turns, _ := conv["turns"].([]any)
+	startIdx := 0
+	switch v := conv["compacted_up_to"].(type) {
+	case int:
+		startIdx = v
+	case int64:
+		startIdx = int(v)
+	case float64:
+		startIdx = int(v)
+	}
+	if startIdx < 0 || startIdx > len(turns) {
+		startIdx = 0
+	}
+	if summary, _ := conv["compacted_summary"].(string); summary != "" {
+		tokens += len(summary) / 4
+	}
+	for i := startIdx; i < len(turns); i++ {
+		tm, ok := turns[i].(map[string]any)
+		if !ok {
+			continue
+		}
+		if txt, _ := tm["text"].(string); txt != "" {
+			tokens += len(txt) / 4
+		}
+		if imgs, ok := tm["images"].([]any); ok && len(imgs) > 0 {
+			tokens += len(imgs) * 1024
+		}
+		if tcs, ok := tm["toolCalls"].([]any); ok && len(tcs) > 0 {
+			if raw, err := json.Marshal(tcs); err == nil {
+				tokens += len(raw) / 4
+			}
+		}
+	}
+	return tokens
 }
 
 // estimateMessagesTokens approximates total input tokens for systemPrompt + messages (~4 chars/token + images).

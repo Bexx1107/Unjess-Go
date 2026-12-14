@@ -90,10 +90,19 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.3.4",
+			Date:    "2026-12-15",
+			Title:   "Unjess v3.3.4 - Token-Based Between-Turn Auto-Compaction Fix",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Fixed auto-compaction not firing between turns when the composer context ring reached 100% on heavy multi-tool conversations (<25 turns): turn startup now triggers CompactConversation() whenever uncompacted conversation tokens reach the model's safe auto-compact budget and logs the compaction step in the turn timeline",
+			},
+		},
+		{
 			Version: "3.3.3",
 			Date:    "2026-12-14",
 			Title:   "Unjess v3.3.3 - Zero Hardcoded Skills & MCP Server Presets",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Removed hardcoded builtin/preinstalled skills (reverse-engineer-anything, browser-use) and seeding logic so only user-installed skills in ~/.unjess/skills/ and .agents/skills/ are discovered",
 				"Removed hardcoded MCP server presets (rea, filesystem, github, fetch) from Go daemon, CLI, and Desktop UI while preserving full custom server configuration in ~/.unjess/mcp.json",

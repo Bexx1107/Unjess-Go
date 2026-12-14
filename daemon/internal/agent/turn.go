@@ -200,15 +200,30 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	}
 	uncompactedTurns := turnCountNow - compactedUpToNow
 	enableAutoHistoryCompact := hm.settings != nil && hm.settings.EnableCompaction
+	preModel := req.Model
+	if preModel == "" && hm.settings != nil {
+		preModel = hm.settings.Model
+	}
+	preCtxOverride := 0
+	if hm.settings != nil {
+		preCtxOverride = hm.settings.ContextWindowOverride
+	}
+	preAutoCompactBudget, _, _ := computeCompactionBudgets(preModel, preCtxOverride)
+	estHistoryTokens := estimateConversationUncompactedTokens(conv)
 	hm.mu.Unlock()
 
-	if enableAutoHistoryCompact && uncompactedTurns > 25 {
+	var preTurnCompactNotice string
+	if enableAutoHistoryCompact && (uncompactedTurns > 25 || (uncompactedTurns >= 2 && estHistoryTokens >= preAutoCompactBudget)) {
 		if _, cErr := hm.CompactConversation(convID); cErr == nil {
 			hm.mu.RLock()
 			if refreshed := hm.findConversationLocked(convID); refreshed != nil {
 				conv = refreshed
 			}
+			afterTok := estimateConversationUncompactedTokens(conv)
 			hm.mu.RUnlock()
+			if afterTok < estHistoryTokens {
+				preTurnCompactNotice = fmt.Sprintf("Auto-compacted conversation history (~%dk → ~%dk tokens, budget %dk)", estHistoryTokens/1000, afterTok/1000, preAutoCompactBudget/1000)
+			}
 		}
 	}
 
@@ -317,6 +332,14 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	}
 
 	hm.liveMu.Lock()
+	if preTurnCompactNotice != "" {
+		live.PlanningSteps = append(live.PlanningSteps, map[string]any{
+			"id":     "step_autocompact_" + generateID(6),
+			"type":   "compaction",
+			"text":   preTurnCompactNotice,
+			"status": "completed",
+		})
+	}
 	hm.liveTurn = live
 	hm.liveMu.Unlock()
 
