@@ -194,7 +194,6 @@ func (s *Server) handleRefreshMCP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListSkills(w http.ResponseWriter, r *http.Request) {
-	_ = skills.EnsureBuiltinSkillsSeeded()
 	ws := r.URL.Query().Get("workspace")
 	if strings.TrimSpace(ws) == "" {
 		ws = s.Harness.ActiveWorkspace()

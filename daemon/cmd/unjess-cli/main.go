@@ -12,7 +12,6 @@ import (
 	"unjess-daemon/internal/agent"
 	"unjess-daemon/internal/cli"
 	"unjess-daemon/internal/config"
-	"unjess-daemon/internal/skills"
 	"unjess-daemon/internal/updater"
 )
 
@@ -122,7 +121,6 @@ func main() {
 
 	// 6. Initialize core configuration and subsystem components
 	settings := config.LoadConfig()
-	_ = skills.EnsureBuiltinSkillsSeeded()
 	hm := agent.NewHarnessManager(settings)
 
 	ctx, cancel := context.WithCancel(context.Background())

@@ -447,11 +447,10 @@ func printHelp() {
 
 	printCat("Integrations, Memory & Security:")
 	printCmd("/mcp", "List configured MCP servers")
-	printCmd("/mcp presets", "List built-in MCP server presets (rea, github, etc.)")
 	printCmd("/mcp add <name> <cmd>", "Add a new Model Context Protocol server")
 	printCmd("/mcp remove <name>", "Remove an MCP server")
 	printCmd("/mcp refresh", "Refresh and reconnect all MCP tools")
-	printCmd("/skills", "List preinstalled and workspace skills")
+	printCmd("/skills", "List installed global and workspace skills")
 	printCmd("/skills install <url>", "Install skill package from GitHub")
 	printCmd("/skills delete <name>", "Delete an installed skill")
 	printCmd("/memory [query]", "Search persistent cross-session memories")

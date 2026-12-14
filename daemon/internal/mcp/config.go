@@ -29,37 +29,8 @@ type MCPPreset struct {
 	AuthTokenField string            `json:"auth_token_field,omitempty"`
 }
 
-// MCPPresets defines the 4 built-in presets in exact order.
-var MCPPresets = []MCPPreset{
-	{
-		Name:        "rea",
-		Command:     "npx",
-		Args:        []string{"-y", "rea-agents@latest", "mcp"},
-		Env:         map[string]string{},
-		Description: "Reverse-engineer any website, web app, or GitHub repo into structured architecture, design system & PRD docs.",
-	},
-	{
-		Name:        "filesystem",
-		Command:     "npx",
-		Args:        []string{"-y", "@modelcontextprotocol/server-filesystem", "."},
-		Env:         map[string]string{},
-		Description: "Standard Model Context Protocol filesystem operations.",
-	},
-	{
-		Name:        "github",
-		Command:     "npx",
-		Args:        []string{"-y", "@modelcontextprotocol/server-github"},
-		Env:         map[string]string{"GITHUB_PERSONAL_ACCESS_TOKEN": ""},
-		Description: "Query GitHub repositories, issues, PRs, and code search.",
-	},
-	{
-		Name:        "fetch",
-		Command:     "npx",
-		Args:        []string{"-y", "@modelcontextprotocol/server-fetch"},
-		Env:         map[string]string{},
-		Description: "Fetch web pages and convert HTML to markdown for LLM consumption.",
-	},
-}
+// MCPPresets intentionally starts empty so no third-party MCP servers are hardcoded.
+var MCPPresets = []MCPPreset{}
 
 // ---------------------------------------------------------------------------
 // Server Configuration & Storage

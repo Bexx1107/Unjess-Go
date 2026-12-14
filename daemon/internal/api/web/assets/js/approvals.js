@@ -348,7 +348,7 @@ function cycleAgentMode() {
 }
 
 // -------------------------------------------------------------------------
-// 8d. PROMPT MODIFIERS (CAVEMAN & PONYTAIL MODES) & SKILL PRESET SHORTCUTS
+// 8d. PROMPT MODIFIERS (CAVEMAN & PONYTAIL MODES)
 // -------------------------------------------------------------------------
 function syncPromptModifiersUI(syncBackend = false) {
   const btnCaveman = document.getElementById('btn-dock-caveman');
@@ -418,14 +418,6 @@ function togglePonytailMode() {
   }
 }
 
-function installPresetSkill(url) {
-  const input = document.getElementById('skill-github-url-input') || document.getElementById('input-install-github-skill');
-  if (input) {
-    input.value = url;
-  }
-  installGithubSkillFromInput();
-}
-
 window.setAgentMode = setAgentMode;
 window.applyAgentModeUI = applyAgentModeUI;
 window.syncAgentModeUI = syncAgentModeUI;
@@ -433,7 +425,6 @@ window.cycleAgentMode = cycleAgentMode;
 window.toggleCavemanMode = toggleCavemanMode;
 window.togglePonytailMode = togglePonytailMode;
 window.syncPromptModifiersUI = syncPromptModifiersUI;
-window.installPresetSkill = installPresetSkill;
 
 let activeCommandApprovalId = null;
 let activeCommandApprovalData = null;

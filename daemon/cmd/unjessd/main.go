@@ -15,7 +15,6 @@ import (
 	"unjess-daemon/internal/agent"
 	"unjess-daemon/internal/api"
 	"unjess-daemon/internal/config"
-	"unjess-daemon/internal/skills"
 	"unjess-daemon/internal/updater"
 )
 
@@ -32,12 +31,7 @@ func main() {
 	// 1. Load configuration and merge saved keys/env vars
 	settings := config.LoadConfig()
 
-	// 2. Ensure builtin skills are seeded in ~/.unjess/skills
-	if err := skills.EnsureBuiltinSkillsSeeded(); err != nil {
-		log.Printf("Warning: failed seeding builtin skills: %v", err)
-	}
-
-	// 3. Initialize Agent Harness Manager
+	// 2. Initialize Agent Harness Manager
 	hm := agent.NewHarnessManager(settings)
 
 	// 4. Create API Server

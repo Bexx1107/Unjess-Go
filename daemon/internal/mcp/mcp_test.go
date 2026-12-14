@@ -10,15 +10,8 @@ import (
 )
 
 func TestMCPPresets(t *testing.T) {
-	if len(MCPPresets) != 4 {
-		t.Fatalf("expected 4 presets, got %d", len(MCPPresets))
-	}
-
-	expectedOrder := []string{"rea", "filesystem", "github", "fetch"}
-	for i, name := range expectedOrder {
-		if MCPPresets[i].Name != name {
-			t.Errorf("preset %d: expected name %q, got %q", i, name, MCPPresets[i].Name)
-		}
+	if len(MCPPresets) != 0 {
+		t.Fatalf("expected 0 hardcoded presets, got %d", len(MCPPresets))
 	}
 }
 

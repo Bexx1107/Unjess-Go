@@ -25,7 +25,7 @@ type SkillInfo struct {
 	Description  string         `json:"description"`
 	Triggers     []string       `json:"triggers"`
 	Path         string         `json:"path"`
-	Scope        string         `json:"scope"` // "preinstalled", "global", "workspace"
+	Scope        string         `json:"scope"` // "global", "workspace"
 	Instructions string         `json:"instructions"`
 	RepoURL      string         `json:"repo_url"`
 	Folder       string         `json:"folder,omitempty"`
@@ -343,18 +343,12 @@ func loadStandaloneJSONSkill(jsonPath string) *SkillInfo {
 	}
 }
 
-// DiscoverSkills scans builtin, global (~/.unjess/skills), and workspace (.agents/skills) roots,
-// placing reverse-engineer-anything first with scope: "preinstalled" and repo_url: "https://github.com/morluto/rea".
+// DiscoverSkills scans global (~/.unjess/skills) and workspace (.agents/skills) roots,
+// returning installed skills sorted alphabetically.
 func DiscoverSkills(workspacePath string) []SkillInfo {
-	_ = EnsureBuiltinSkillsSeeded()
-
 	home, _ := os.UserHomeDir()
-	builtinDir := findBuiltinSkillsDir()
 
 	var roots []string
-	if builtinDir != "" {
-		roots = append(roots, builtinDir)
-	}
 	if home != "" {
 		globalDir := filepath.Join(home, ".unjess", "skills")
 		roots = append(roots, globalDir)
@@ -395,15 +389,9 @@ func DiscoverSkills(workspacePath string) []SkillInfo {
 			}
 
 			pNorm := filepath.ToSlash(strings.ToLower(fullPath))
-			bNorm := filepath.ToSlash(strings.ToLower(builtinDir))
 			wsNorm := filepath.ToSlash(strings.ToLower(wsSkillsDir))
 
-			if skill.Name == "reverse-engineer-anything" || (bNorm != "" && strings.HasPrefix(pNorm, bNorm)) {
-				skill.Scope = "preinstalled"
-				if skill.RepoURL == "" {
-					skill.RepoURL = "https://github.com/morluto/rea"
-				}
-			} else if wsNorm != "" && strings.HasPrefix(pNorm, wsNorm) {
+			if wsNorm != "" && strings.HasPrefix(pNorm, wsNorm) {
 				skill.Scope = "workspace"
 			} else {
 				skill.Scope = "global"
@@ -413,51 +401,13 @@ func DiscoverSkills(workspacePath string) []SkillInfo {
 		}
 	}
 
-	// Ensure reverse-engineer-anything is always present
-	if _, ok := skillsByName["reverse-engineer-anything"]; !ok {
-		meta, body := parseYAMLFrontmatter(FallbackREASkillMD)
-		skillsByName["reverse-engineer-anything"] = SkillInfo{
-			Name:         "reverse-engineer-anything",
-			Description:  "Inspect and analyze compiled native, managed, Electron/JavaScript, packaged, firmware, and browser artifacts with REA (morluto/rea).",
-			Triggers:     []string{"reverse engineer", "rea", "decompile", "binary analysis"},
-			Path:         filepath.Join(home, ".unjess", "skills", "reverse-engineer-anything"),
-			Scope:        "preinstalled",
-			Instructions: body,
-			RepoURL:      "https://github.com/morluto/rea",
-			Metadata:     meta,
-		}
-	}
-
-	// Ensure browser-use is always present
-	if _, ok := skillsByName["browser-use"]; !ok {
-		meta, body := parseYAMLFrontmatter(FallbackBrowserUseSkillMD)
-		skillsByName["browser-use"] = SkillInfo{
-			Name:         "browser-use",
-			Description:  "Interactive web browsing, DOM element indexing ([1], [2]...), form filling, clicking, scraping, and live Set-of-Mark visual verification using the browser_use tool",
-			Triggers:     []string{"auto", "browser", "web", "navigate", "som", "click"},
-			Path:         filepath.Join(home, ".unjess", "skills", "browser-use"),
-			Scope:        "preinstalled",
-			Instructions: body,
-			Metadata:     meta,
-		}
-	}
-
 	result := make([]SkillInfo, 0, len(skillsByName))
 	for _, s := range skillsByName {
 		result = append(result, s)
 	}
 
-	// Sort: reverse-engineer-anything first, then alphabetical by name lower
 	sort.Slice(result, func(i, j int) bool {
-		iName := result[i].Name
-		jName := result[j].Name
-		if iName == "reverse-engineer-anything" {
-			return true
-		}
-		if jName == "reverse-engineer-anything" {
-			return false
-		}
-		return strings.ToLower(iName) < strings.ToLower(jName)
+		return strings.ToLower(result[i].Name) < strings.ToLower(result[j].Name)
 	})
 
 	return result

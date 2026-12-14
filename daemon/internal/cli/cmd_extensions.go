@@ -331,21 +331,12 @@ func handleMCP(sess *CommandSession, args string) {
 			}
 		}
 		fmt.Println()
-		PrintInfo("Commands: /mcp presets, /mcp add <name> <cmd> [args...], /mcp remove <name>, /mcp refresh")
+		PrintInfo("Commands: /mcp add <name> <cmd> [args...], /mcp remove <name>, /mcp refresh")
 		return
 	}
 
 	if sub == "presets" {
-		fmt.Println()
-		fmt.Printf("%s%sBuilt-in MCP Presets (%d):%s\n", ColorBold, ColorAccent, len(mcp.MCPPresets), ColorReset)
-		for _, p := range mcp.MCPPresets {
-			cmdLine := p.Command + " " + strings.Join(p.Args, " ")
-			fmt.Printf("  %s%s%-14s%s %s\n", ColorBold, ColorCyanBright, p.Name, ColorReset, cmdLine)
-			if p.Description != "" {
-				fmt.Printf("     %s%s%s\n", ColorDim, p.Description, ColorReset)
-			}
-		}
-		fmt.Println()
+		PrintInfo("Unjess does not hardcode MCP presets. Configure any server directly with /mcp add <name> <command> [args...].")
 		return
 	}
 
@@ -396,7 +387,7 @@ func handleMCP(sess *CommandSession, args string) {
 		return
 	}
 
-	PrintWarn("Usage: /mcp [list|presets|add <name> <command> [args...]|remove <name>|refresh]")
+	PrintWarn("Usage: /mcp [list|add <name> <command> [args...]|remove <name>|refresh]")
 }
 
 func handleSkills(sess *CommandSession, args string) {

@@ -1332,7 +1332,7 @@
                 <div class="flex space-x-2">
                   <div class="relative flex-1">
                     <i data-lucide="github" class="w-4 h-4 text-slate-500 absolute left-3 top-2.5"></i>
-                    <input id="skill-github-url-input" type="text" placeholder="https://github.com/morluto/rea or any GitHub skill repo URL..." class="w-full bg-slate-900 border border-unjessBorder rounded-lg py-2 pl-9 pr-3 text-white font-mono text-xs focus:outline-none focus:border-slate-500 select-text">
+                    <input id="skill-github-url-input" type="text" placeholder="https://github.com/owner/repo (GitHub skill repo or SKILL.md URL)..." class="w-full bg-slate-900 border border-unjessBorder rounded-lg py-2 pl-9 pr-3 text-white font-mono text-xs focus:outline-none focus:border-slate-500 select-text">
                   </div>
                   <button id="btn-install-github-skill" onclick="installGithubSkillFromInput()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-unjessBorder text-unjessCyan hover:text-white font-mono text-xs transition flex items-center space-x-1.5 flex-shrink-0">
                     <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i>
@@ -1341,48 +1341,8 @@
                 </div>
                 <div id="skill-install-status" class="text-xs font-mono text-slate-400"></div>
 
-                <!-- Curated 1-Click Recommended On-Demand Skills -->
-                <div class="space-y-2 pt-2 border-t border-white/5">
-                  <div class="flex items-center justify-between text-[11px] font-mono text-slate-400">
-                    <span class="flex items-center space-x-1.5 text-zinc-300 font-medium">
-                      <i data-lucide="sparkles" class="w-3.5 h-3.5 text-zinc-300"></i>
-                      <span>Curated 1-Click Skill Presets:</span>
-                    </span>
-                    <span class="text-[10px] text-slate-500">Click to install immediately</span>
-                  </div>
-                  <div class="flex flex-wrap gap-2">
-                    <button type="button" onclick="installPresetSkill('https://github.com/github/awesome-copilot/blob/main/skills/gdpr-compliant/SKILL.md')" class="px-2.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-zinc-700 hover:border-zinc-500 text-slate-300 hover:text-white text-xs font-mono transition flex items-center space-x-1.5 shadow-sm group">
-                      <i data-lucide="shield-check" class="w-3.5 h-3.5 text-sky-400 group-hover:scale-110 transition-transform"></i>
-                      <span class="font-medium text-white">GDPR &amp; EU Privacy Audit</span>
-                      <span class="text-[10px] text-slate-500">awesome-copilot</span>
-                    </button>
-                    <button type="button" onclick="installPresetSkill('https://github.com/OWASP/secure-headers-project')" class="px-2.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-zinc-700 hover:border-zinc-500 text-slate-300 hover:text-white text-xs font-mono transition flex items-center space-x-1.5 shadow-sm group">
-                      <i data-lucide="lock" class="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110 transition-transform"></i>
-                      <span class="font-medium text-white">OWASP Secure Headers</span>
-                      <span class="text-[10px] text-slate-500">OWASP/OSH</span>
-                    </button>
-                    <button type="button" onclick="installPresetSkill('https://github.com/vxcontrol/pentagi')" class="px-2.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-zinc-700 hover:border-zinc-500 text-slate-300 hover:text-white text-xs font-mono transition flex items-center space-x-1.5 shadow-sm group">
-                      <i data-lucide="swords" class="w-3.5 h-3.5 text-red-400 group-hover:scale-110 transition-transform"></i>
-                      <span class="font-medium text-white">PentAGI Autonomous Pentesting</span>
-                      <span class="text-[10px] text-slate-500">vxcontrol/pentagi</span>
-                    </button>
-                    <button type="button" onclick="installPresetSkill('https://github.com/sijunhe/apple-design-skill')" class="px-2.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-zinc-700 hover:border-zinc-500 text-slate-300 hover:text-white text-xs font-mono transition flex items-center space-x-1.5 shadow-sm group">
-                      <i data-lucide="layout" class="w-3.5 h-3.5 text-amber-400 group-hover:scale-110 transition-transform"></i>
-                      <span class="font-medium text-white">Apple HIG UI Design</span>
-                      <span class="text-[10px] text-slate-500">apple-design-skill</span>
-                    </button>
-                    <button type="button" onclick="installPresetSkill('https://github.com/nextlevelbuilder/ui-ux-pro-max-skill')" class="px-2.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-zinc-700 hover:border-zinc-500 text-slate-300 hover:text-white text-xs font-mono transition flex items-center space-x-1.5 shadow-sm group">
-                      <i data-lucide="palette" class="w-3.5 h-3.5 text-purple-400 group-hover:scale-110 transition-transform"></i>
-                      <span class="font-medium text-white">UI/UX Pro Max</span>
-                      <span class="text-[10px] text-slate-500">ui-ux-pro-max</span>
-                    </button>
-                    <button type="button" onclick="installPresetSkill('https://github.com/morluto/rea')" class="px-2.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-zinc-700 hover:border-zinc-500 text-slate-300 hover:text-white text-xs font-mono transition flex items-center space-x-1.5 shadow-sm group">
-                      <i data-lucide="zap" class="w-3.5 h-3.5 text-yellow-400 group-hover:scale-110 transition-transform"></i>
-                      <span class="font-medium text-white">Reverse Engineer Anything (REA)</span>
-                      <span class="text-[10px] text-slate-500">morluto/rea</span>
-                    </button>
-                  </div>
-                  <p class="text-[11px] text-slate-400 leading-relaxed font-sans pt-1 flex items-start space-x-1.5">
+                <div class="pt-2 border-t border-white/5">
+                  <p class="text-[11px] text-slate-400 leading-relaxed font-sans flex items-start space-x-1.5">
                     <i data-lucide="info" class="w-3.5 h-3.5 text-slate-500 flex-shrink-0 mt-0.5"></i>
                     <span><strong>On-Demand Injection:</strong> Installed skills are never sent in full on every turn — Unjess only injects a skill's <code class="text-slate-300 font-mono text-[10px] bg-slate-800 px-1 py-0.5 rounded">SKILL.md</code> when your prompt matches its name, trigger keywords, or <code class="text-slate-300 font-mono text-[10px] bg-slate-800 px-1 py-0.5 rounded">/skill &lt;name&gt;</code>.</span>
                   </p>
@@ -1416,7 +1376,6 @@
                       <option value="all">All Scopes</option>
                       <option value="workspace">Workspace</option>
                       <option value="global">Global</option>
-                      <option value="preinstalled">Preinstalled</option>
                     </select>
                     <select id="skills-sort-select" onchange="renderSkillsGrid()" class="bg-slate-900 border border-unjessBorder rounded-lg px-2.5 py-1.5 text-white text-xs font-mono focus:outline-none focus:border-slate-500">
                       <option value="name-asc">Sort: Name (A → Z)</option>
@@ -1435,15 +1394,14 @@
 
             <!-- SUB-TAB 4: MCP SERVERS -->
             <div id="settings-subtab-mcp" class="hidden space-y-6">
-              <!-- 1-Click Presets Banner -->
               <div class="bg-unjessCard border border-unjessBorder rounded-xl p-5 space-y-3">
                 <div class="flex items-center justify-between">
                   <div>
                     <h3 class="text-xs font-semibold text-white uppercase tracking-wider flex items-center space-x-2">
-                      <i data-lucide="zap" class="w-4 h-4 text-zinc-400"></i>
-                      <span>1-Click Preinstalled MCP Server Presets</span>
+                      <i data-lucide="server" class="w-4 h-4 text-zinc-400"></i>
+                      <span>Model Context Protocol (MCP) Servers</span>
                     </h3>
-                    <p class="text-xs text-slate-400 mt-1">Add production-ready Model Context Protocol servers to your agent with a single click.</p>
+                    <p class="text-xs text-slate-400 mt-1">Connect external stdio or HTTP/SSE MCP servers configured in ~/.unjess/mcp.json.</p>
                   </div>
                   <div class="flex items-center space-x-2">
                     <button id="btn-refresh-mcp" onclick="refreshMcpTools()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-unjessBorder text-unjessCyan hover:text-white text-xs font-mono transition flex items-center space-x-1.5">
@@ -1452,73 +1410,7 @@
                     </button>
                     <button id="btn-new-mcp" onclick="openMcpModal()" class="px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold transition flex items-center space-x-1.5 shadow">
                       <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                      <span>Add Custom Server</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
-                  <!-- REA Preset -->
-                  <div class="bg-slate-900/90 border border-zinc-700 hover:border-zinc-500 rounded-xl p-3.5 space-y-2 flex flex-col justify-between transition">
-                    <div>
-                      <div class="flex items-center justify-between">
-                        <span class="font-bold text-white text-xs">REA MCP</span>
-                        <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-600">Featured</span>
-                      </div>
-                      <p class="text-[11px] text-slate-400 mt-1 line-clamp-2">Reverse Engineer Anything (morluto/rea). Inspect binaries, ASAR, web apps & PRDs.</p>
-                      <code class="text-[10px] text-slate-500 font-mono block mt-1">npx rea-agents@latest mcp</code>
-                    </div>
-                    <button onclick="addMcpPreset('rea')" class="w-full py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-600 text-xs font-semibold transition flex items-center justify-center space-x-1">
-                      <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
-                      <span>Add / Enable REA</span>
-                    </button>
-                  </div>
-
-                  <!-- Filesystem Preset -->
-                  <div class="bg-slate-900/90 border border-unjessBorder hover:border-slate-600 rounded-xl p-3.5 space-y-2 flex flex-col justify-between transition">
-                    <div>
-                      <div class="flex items-center justify-between">
-                        <span class="font-bold text-white text-xs">Filesystem MCP</span>
-                        <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">Official</span>
-                      </div>
-                      <p class="text-[11px] text-slate-400 mt-1 line-clamp-2">Standard Model Context Protocol secure filesystem operations.</p>
-                      <code class="text-[10px] text-slate-500 font-mono block mt-1">@modelcontextprotocol/server-filesystem</code>
-                    </div>
-                    <button onclick="addMcpPreset('filesystem')" class="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition flex items-center justify-center space-x-1">
-                      <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                      <span>Add Preset</span>
-                    </button>
-                  </div>
-
-                  <!-- GitHub Preset -->
-                  <div class="bg-slate-900/90 border border-unjessBorder hover:border-slate-600 rounded-xl p-3.5 space-y-2 flex flex-col justify-between transition">
-                    <div>
-                      <div class="flex items-center justify-between">
-                        <span class="font-bold text-white text-xs">GitHub MCP</span>
-                        <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">Official</span>
-                      </div>
-                      <p class="text-[11px] text-slate-400 mt-1 line-clamp-2">Query GitHub repositories, issues, pull requests, and search.</p>
-                      <code class="text-[10px] text-slate-500 font-mono block mt-1">@modelcontextprotocol/server-github</code>
-                    </div>
-                    <button onclick="addMcpPreset('github')" class="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition flex items-center justify-center space-x-1">
-                      <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                      <span>Add Preset</span>
-                    </button>
-                  </div>
-
-                  <!-- Web Fetch Preset -->
-                  <div class="bg-slate-900/90 border border-unjessBorder hover:border-slate-600 rounded-xl p-3.5 space-y-2 flex flex-col justify-between transition">
-                    <div>
-                      <div class="flex items-center justify-between">
-                        <span class="font-bold text-white text-xs">Web Fetch MCP</span>
-                        <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">Official</span>
-                      </div>
-                      <p class="text-[11px] text-slate-400 mt-1 line-clamp-2">Fetch web pages and convert HTML to markdown for LLM context.</p>
-                      <code class="text-[10px] text-slate-500 font-mono block mt-1">@modelcontextprotocol/server-fetch</code>
-                    </div>
-                    <button onclick="addMcpPreset('fetch')" class="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition flex items-center justify-center space-x-1">
-                      <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                      <span>Add Preset</span>
+                      <span>Add MCP Server</span>
                     </button>
                   </div>
                 </div>
@@ -2208,11 +2100,11 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block text-slate-400 mb-1">Trigger Keywords (comma-separated)</label>
-            <input id="skill-input-triggers" type="text" placeholder="reverse engineer, rea, decompile" class="w-full bg-slate-900 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500 select-text">
+            <input id="skill-input-triggers" type="text" placeholder="e.g. deploy, docker, release" class="w-full bg-slate-900 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500 select-text">
           </div>
           <div>
             <label class="block text-slate-400 mb-1">Repository URL (Optional)</label>
-            <input id="skill-input-repo" type="text" placeholder="https://github.com/morluto/rea" class="w-full bg-slate-900 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500 select-text">
+            <input id="skill-input-repo" type="text" placeholder="https://github.com/owner/repo" class="w-full bg-slate-900 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500 select-text">
           </div>
         </div>
 
@@ -2257,7 +2149,7 @@
       <div class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
         <div>
           <label class="block text-slate-400 mb-1">Server Name (Unique identifier key)</label>
-          <input id="mcp-input-name" type="text" placeholder="e.g. rea, filesystem, github, fetch" class="w-full bg-slate-900 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500 select-text">
+          <input id="mcp-input-name" type="text" placeholder="e.g. my-mcp-server" class="w-full bg-slate-900 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500 select-text">
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2267,7 +2159,7 @@
           </div>
           <div class="sm:col-span-2">
             <label class="block text-slate-400 mb-1">Command Arguments</label>
-            <input id="mcp-input-args" type="text" placeholder="-y rea-agents@latest mcp" class="w-full bg-slate-900 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500 select-text">
+            <input id="mcp-input-args" type="text" placeholder="-y your-mcp-package@latest" class="w-full bg-slate-900 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500 select-text">
           </div>
         </div>
 

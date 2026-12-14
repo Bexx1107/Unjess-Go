@@ -42,15 +42,9 @@ function renderSkillsGrid() {
   const clearBtn = document.getElementById('skills-search-clear');
   if (clearBtn) clearBtn.classList.toggle('hidden', !query);
 
-  const isPreinstalledSkill = (sk) =>
-    sk.scope === 'preinstalled' ||
-    sk.name === 'reverse-engineer-anything' ||
-    (Array.isArray(sk.triggers) && sk.triggers.includes('reverse engineer'));
-
   const filtered = allSkills.filter(skill => {
     if (!skill) return false;
-    const pre = isPreinstalledSkill(skill);
-    const scopeVal = pre ? 'preinstalled' : String(skill.scope || 'global').toLowerCase();
+    const scopeVal = String(skill.scope || 'global').toLowerCase();
     if (scopeFilter !== 'all' && scopeVal !== scopeFilter) return false;
     if (!query) return true;
     const triggersStr = Array.isArray(skill.triggers) ? skill.triggers.join(' ') : '';
@@ -60,8 +54,7 @@ function renderSkillsGrid() {
 
   const scopeRank = (sk) => {
     if (String(sk.scope || '').toLowerCase() === 'workspace') return 0;
-    if (isPreinstalledSkill(sk)) return 1;
-    return 2;
+    return 1;
   };
 
   filtered.sort((a, b) => {
@@ -92,7 +85,7 @@ function renderSkillsGrid() {
       <div class="col-span-full p-8 text-center bg-slate-900/40 border border-unjessBorder rounded-xl space-y-2">
         <i data-lucide="sparkles" class="w-8 h-8 text-slate-500 mx-auto"></i>
         <div class="text-sm font-semibold text-slate-300">No skills found</div>
-        <p class="text-xs text-slate-500">Create a new skill or install from GitHub (e.g. https://github.com/morluto/rea)</p>
+        <p class="text-xs text-slate-500">Create a custom skill or install one from any GitHub skill repository URL above.</p>
       </div>
     `;
     lucide.createIcons({ root: container });
@@ -114,33 +107,27 @@ function renderSkillsGrid() {
   container.innerHTML = '';
   const frag = document.createDocumentFragment();
   filtered.forEach(skill => {
-    const isREA = skill.name === 'reverse-engineer-anything' || (skill.triggers && skill.triggers.includes('reverse engineer'));
     const triggers = Array.isArray(skill.triggers) ? skill.triggers : [];
 
     const card = document.createElement('div');
-    card.className = `bg-slate-900/60 border rounded-xl p-4 flex flex-col justify-between space-y-3 transition group ${
-      isREA
-        ? 'border-cyan-500/50 bg-gradient-to-b from-cyan-950/20 to-slate-900/80 hover:border-cyan-400 shadow-lg shadow-cyan-950/20'
-        : 'border-unjessBorder hover:border-slate-600'
-    }`;
+    card.className = 'bg-slate-900/60 border border-unjessBorder hover:border-slate-600 rounded-xl p-4 flex flex-col justify-between space-y-3 transition group';
 
     card.innerHTML = `
       <div class="space-y-2.5">
         <div class="flex items-start justify-between">
           <div class="flex items-center space-x-2.5 min-w-0 pr-2">
-            <div class="w-8 h-8 rounded-lg ${isREA ? 'bg-cyan-500/20 border border-cyan-400/50 text-cyan-300' : 'bg-slate-800 border border-white/5 text-unjessEmerald'} flex items-center justify-center flex-shrink-0">
-              <i data-lucide="${isREA ? 'cpu' : 'sparkles'}" class="w-4 h-4"></i>
+            <div class="w-8 h-8 rounded-lg bg-slate-800 border border-white/5 text-unjessEmerald flex items-center justify-center flex-shrink-0">
+              <i data-lucide="sparkles" class="w-4 h-4"></i>
             </div>
             <div class="min-w-0">
               <div class="flex items-center space-x-2">
                 <h4 class="font-bold text-white text-xs truncate font-mono">${escapeHtml(skill.name)}</h4>
-                ${isREA ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-cyan-900/60 text-cyan-300 border border-cyan-500/50 tracking-wider">PREINSTALLED</span>' : ''}
               </div>
               <div class="text-[10px] text-slate-400 truncate">${escapeHtml(skill.scope || 'global')} scope</div>
             </div>
           </div>
-          <span class="px-2 py-0.5 rounded-full text-[10px] font-mono ${isREA ? 'bg-cyan-950 text-cyan-400 border border-cyan-800' : 'bg-slate-800 text-slate-400'} flex-shrink-0">
-            ${isREA ? 'morluto/rea' : (skill.scope === 'workspace' ? 'Workspace' : 'Global')}
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-800 text-slate-400 flex-shrink-0">
+            ${skill.scope === 'workspace' ? 'Workspace' : 'Global'}
           </span>
         </div>
 
@@ -236,7 +223,7 @@ function openSkillModal(skill = null) {
   if (origNameInput) origNameInput.value = skill ? skill.name : '';
   if (nameInput) {
     nameInput.value = skill ? skill.name : '';
-    nameInput.readOnly = Boolean(skill && skill.name === 'reverse-engineer-anything');
+    nameInput.readOnly = false;
   }
   if (scopeSelect) scopeSelect.value = skill ? (skill.scope || 'global') : 'global';
   if (descInput) descInput.value = skill ? (skill.description || '') : '';
@@ -264,7 +251,7 @@ async function saveSkillFromModal() {
   const instructions = document.getElementById('skill-input-instructions')?.value.trim();
 
   if (!name) {
-    alert('Please specify a skill name (e.g. reverse-engineer-anything).');
+    alert('Please specify a skill name (e.g. my-custom-skill).');
     return;
   }
 
@@ -324,7 +311,16 @@ async function deleteSkillByName(name) {
 async function installGithubSkillFromInput() {
   const input = document.getElementById('skill-github-url-input') || document.getElementById('input-install-github-skill');
   const btn = document.getElementById('btn-install-github-skill');
-  const repoUrl = (input?.value || '').trim() || 'https://github.com/morluto/rea';
+  const repoUrl = (input?.value || '').trim();
+  if (!repoUrl) {
+    if (typeof showToast === 'function') {
+      showToast('Please enter a GitHub repository or SKILL.md URL.', 'info');
+    } else {
+      alert('Please enter a GitHub repository or SKILL.md URL.');
+    }
+    input?.focus();
+    return;
+  }
 
   if (btn) {
     btn.disabled = true;
@@ -398,7 +394,7 @@ async function loadMcpServers() {
       <div class="p-8 text-center bg-slate-900/40 border border-unjessBorder rounded-xl space-y-2">
         <i data-lucide="server" class="w-8 h-8 text-slate-500 mx-auto"></i>
         <div class="text-sm font-semibold text-slate-300">No MCP Servers Configured</div>
-        <p class="text-xs text-slate-500">Use one of the 1-click presets above (REA, Filesystem, GitHub, Fetch) or add a custom server.</p>
+        <p class="text-xs text-slate-500">Click "Add MCP Server" above or add server entries to ~/.unjess/mcp.json.</p>
       </div>
     `;
     lucide.createIcons();
@@ -407,7 +403,6 @@ async function loadMcpServers() {
 
   container.innerHTML = '';
   state.mcpServers.forEach(srv => {
-    const isREA = srv.name === 'rea';
     const isHttp = Boolean(srv.url || (srv.command && (srv.command.startsWith('http://') || srv.command.startsWith('https://'))));
     const endpointUrl = srv.url || (isHttp ? srv.command : '');
     const isEnabled = srv.enabled !== false;
@@ -419,23 +414,19 @@ async function loadMcpServers() {
     );
 
     const card = document.createElement('div');
-    card.className = `bg-slate-900/60 border rounded-xl p-4 flex flex-col justify-between space-y-3 transition group ${
-      isREA
-        ? 'border-zinc-700 bg-slate-900/80 hover:border-zinc-500'
-        : 'border-unjessBorder hover:border-slate-600'
-    }`;
+    card.className = 'bg-slate-900/60 border border-unjessBorder hover:border-slate-600 rounded-xl p-4 flex flex-col justify-between space-y-3 transition group';
 
     card.innerHTML = `
       <div class="space-y-3">
         <div class="flex items-start justify-between">
           <div class="flex items-center space-x-2.5 min-w-0 pr-2">
-            <div class="w-9 h-9 rounded-xl ${isREA ? 'bg-zinc-800 border border-zinc-700 text-zinc-200' : 'bg-slate-800 border border-white/5 text-slate-300'} flex items-center justify-center flex-shrink-0">
+            <div class="w-9 h-9 rounded-xl bg-slate-800 border border-white/5 text-slate-300 flex items-center justify-center flex-shrink-0">
               <i data-lucide="server" class="w-4 h-4"></i>
             </div>
             <div class="min-w-0">
               <div class="flex items-center space-x-2">
                 <h4 class="font-bold text-white text-sm font-mono truncate">${escapeHtml(srv.name)}</h4>
-                ${isHttp ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-zinc-800 text-zinc-200 border border-zinc-600 tracking-wider">HTTP MCP</span>' : isREA ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-zinc-800 text-zinc-200 border border-zinc-600 tracking-wider">REA MCP</span>' : ''}
+                ${isHttp ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-zinc-800 text-zinc-200 border border-zinc-600 tracking-wider">HTTP MCP</span>' : ''}
               </div>
               <p class="text-[11px] text-slate-400 font-mono truncate">${isHttp ? escapeHtml(endpointUrl) : `${escapeHtml(srv.command)} ${escapeHtml(argsStr)}`}</p>
             </div>
@@ -531,48 +522,6 @@ async function toggleMcpServer(name, enabled) {
   } catch (e) {}
 }
 
-function addMcpPreset(key) {
-  const presets = {
-    rea: {
-      name: 'rea',
-      command: 'npx',
-      args: ['-y', 'rea-agents@latest', 'mcp'],
-      enabled: true,
-      env: {},
-      cwd: ''
-    },
-    filesystem: {
-      name: 'filesystem',
-      command: 'npx',
-      args: ['-y', '@modelcontextprotocol/server-filesystem', '${workspaceRoot}'],
-      enabled: true,
-      env: {},
-      cwd: ''
-    },
-    github: {
-      name: 'github',
-      command: 'npx',
-      args: ['-y', '@modelcontextprotocol/server-github'],
-      enabled: true,
-      env: { GITHUB_PERSONAL_ACCESS_TOKEN: '' },
-      cwd: ''
-    },
-    fetch: {
-      name: 'fetch',
-      command: 'uvx',
-      args: ['mcp-server-fetch'],
-      enabled: true,
-      env: {},
-      cwd: ''
-    }
-  };
-
-  const preset = presets[key];
-  if (!preset) return;
-
-  openMcpModal(preset);
-}
-
 function openMcpModal(srv = null) {
   const header = document.getElementById('mcp-modal-header-title');
   const nameInput = document.getElementById('mcp-input-name');
@@ -586,7 +535,7 @@ function openMcpModal(srv = null) {
   if (header) header.textContent = srv ? `Configure MCP Server: ${srv.name}` : 'Add New MCP Server';
   if (nameInput) {
     nameInput.value = srv ? srv.name : '';
-    nameInput.readOnly = Boolean(srv && srv.name === 'rea');
+    nameInput.readOnly = false;
   }
   if (cmdInput) cmdInput.value = srv ? (srv.url || srv.command || 'npx') : 'npx';
   if (argsInput) {

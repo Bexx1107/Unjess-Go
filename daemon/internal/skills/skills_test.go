@@ -40,24 +40,36 @@ These are the instructions for my test skill.
 	}
 }
 
-func TestEnsureBuiltinSkillsSeeded(t *testing.T) {
-	if err := EnsureBuiltinSkillsSeeded(); err != nil {
-		t.Fatalf("EnsureBuiltinSkillsSeeded failed: %v", err)
-	}
-
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatalf("UserHomeDir failed: %v", err)
-	}
-
-	reaPath := filepath.Join(home, ".unjess", "skills", "reverse-engineer-anything", "SKILL.md")
-	if _, err := os.Stat(reaPath); err != nil {
-		t.Fatalf("expected seeded file at %s, got error: %v", reaPath, err)
-	}
-}
-
 func TestDiscoverSkills(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
+
 	tmpWs := t.TempDir()
+
+	// Empty global and workspace roots must return 0 skills (nothing hardcoded)
+	if initial := DiscoverSkills(tmpWs); len(initial) != 0 {
+		t.Fatalf("expected 0 skills when none are installed, got %d (%+v)", len(initial), initial)
+	}
+
+	// Install a global user skill under ~/.unjess/skills
+	globalSkillDir := filepath.Join(tmpHome, ".unjess", "skills", "global-skill")
+	if err := os.MkdirAll(globalSkillDir, 0755); err != nil {
+		t.Fatalf("failed creating global dir: %v", err)
+	}
+	globalSkillContent := `---
+name: global-skill
+description: User-installed global skill
+triggers:
+  - global test
+---
+
+Global skill instructions.
+`
+	if err := os.WriteFile(filepath.Join(globalSkillDir, "SKILL.md"), []byte(globalSkillContent), 0644); err != nil {
+		t.Fatalf("failed writing global skill: %v", err)
+	}
+
 	wsSkillDir := filepath.Join(tmpWs, ".agents", "skills", "ws-skill")
 	if err := os.MkdirAll(wsSkillDir, 0755); err != nil {
 		t.Fatalf("failed creating ws dir: %v", err)
@@ -77,33 +89,15 @@ Workspace skill instructions.
 	}
 
 	skills := DiscoverSkills(tmpWs)
-	if len(skills) == 0 {
-		t.Fatalf("expected discovered skills, got 0")
+	if len(skills) != 2 {
+		t.Fatalf("expected exactly 2 user-installed skills, got %d (%+v)", len(skills), skills)
 	}
 
-	// 1. First skill MUST be reverse-engineer-anything
-	if skills[0].Name != "reverse-engineer-anything" {
-		t.Errorf("expected first skill to be 'reverse-engineer-anything', got %q", skills[0].Name)
+	if skills[0].Name != "global-skill" || skills[0].Scope != "global" {
+		t.Errorf("expected first skill global-skill (global), got %q (%q)", skills[0].Name, skills[0].Scope)
 	}
-	if skills[0].Scope != "preinstalled" {
-		t.Errorf("expected REA scope to be 'preinstalled', got %q", skills[0].Scope)
-	}
-	if skills[0].RepoURL != "https://github.com/morluto/rea" {
-		t.Errorf("expected REA repo_url to be 'https://github.com/morluto/rea', got %q", skills[0].RepoURL)
-	}
-
-	// 2. ws-skill should have scope "workspace"
-	foundWs := false
-	for _, s := range skills {
-		if s.Name == "ws-skill" {
-			foundWs = true
-			if s.Scope != "workspace" {
-				t.Errorf("expected ws-skill scope to be 'workspace', got %q", s.Scope)
-			}
-		}
-	}
-	if !foundWs {
-		t.Errorf("expected ws-skill to be discovered in workspace %s", tmpWs)
+	if skills[1].Name != "ws-skill" || skills[1].Scope != "workspace" {
+		t.Errorf("expected second skill ws-skill (workspace), got %q (%q)", skills[1].Name, skills[1].Scope)
 	}
 }
 
@@ -150,22 +144,6 @@ func TestSaveAndDeleteSkill(t *testing.T) {
 	// Verify it's gone
 	if _, err := os.Stat(info.Path); !os.IsNotExist(err) {
 		t.Errorf("expected %s to be deleted", info.Path)
-	}
-}
-
-func TestInstallFromGitHubREA(t *testing.T) {
-	res, err := InstallFromGitHub("https://github.com/morluto/rea")
-	if err != nil {
-		t.Fatalf("InstallFromGitHub failed: %v", err)
-	}
-
-	if res["status"] != "ok" {
-		t.Errorf("expected status 'ok', got %v", res["status"])
-	}
-
-	installed, ok := res["installed"].([]string)
-	if !ok || len(installed) != 1 || installed[0] != "reverse-engineer-anything" {
-		t.Errorf("expected installed ['reverse-engineer-anything'], got %v", res["installed"])
 	}
 }
 

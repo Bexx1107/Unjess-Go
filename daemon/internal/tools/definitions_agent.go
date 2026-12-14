@@ -278,10 +278,10 @@ func coreAgentAndWebToolDefinitions() []map[string]any {
 		{
 			"type":        "function",
 			"name":        "mcp_status",
-			"description": "Check the live connection status, configured servers, and available tools of all Model Context Protocol (MCP) servers (e.g. rea, filesystem, github, fetch).",
+			"description": "Check the live connection status, configured servers, and available tools of all configured Model Context Protocol (MCP) servers.",
 			"function": map[string]any{
 				"name":        "mcp_status",
-				"description": "Check the live connection status, configured servers, and available tools of all Model Context Protocol (MCP) servers (e.g. rea, filesystem, github, fetch).",
+				"description": "Check the live connection status, configured servers, and available tools of all configured Model Context Protocol (MCP) servers.",
 				"parameters": map[string]any{
 					"type":       "object",
 					"properties": map[string]any{},
