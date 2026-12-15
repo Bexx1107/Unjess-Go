@@ -146,6 +146,50 @@
   transform: scale(0.95);
 }
 
+/* Always keep composer footer controls inside the box even when Desktop Browser panel is dragged wide */
+#composer-footer-row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#composer-footer-left {
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+#composer-footer-left > * {
+  margin-left: 0 !important;
+}
+#composer-footer-right {
+  flex: 1 1 240px;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: 0 !important;
+}
+#composer-footer-right > * {
+  margin-left: 0 !important;
+}
+#composer-footer-right > div:has(> #model-pill-btn) {
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+#model-pill-btn {
+  max-width: 100%;
+  min-width: 0;
+}
+#active-model-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#btn-exec-policy,
+#send-btn {
+  flex-shrink: 0;
+}
+
 /* ==========================================================================
    MOBILE RESPONSIVE LAYOUT (iPhone / Narrow Viewports <= 640px)
    ========================================================================== */

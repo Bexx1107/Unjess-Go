@@ -90,10 +90,20 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.3.11",
+			Date:    "2026-12-16",
+			Title:   "Unjess v3.3.11 - Native Browser Visibility Hotfix & Narrow-Column Composer Wrap",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Fixed native Sidebar Browser WebView2 viewport staying hidden in v3.3.10 due to [id$=\"-modal\"] matching the visible quick-spawn button: overlay detection now checks .fixed.inset-0, #unjess-ceramic-dialog-backdrop, #unjess-pin-unlock-overlay, and composer popovers",
+				"Fixed composer Send button and long model names overflowing when dragging the Browser panel wide: #composer-footer-row now wraps cleanly with flexible model truncation and a 440px minimum chat column width",
+			},
+		},
+		{
 			Version: "3.3.10",
 			Date:    "2026-12-15",
 			Title:   "Unjess v3.3.10 - Full-Width Resizable Browser & Inspector Panel",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Removed the hardcoded 960px max-width cap on the right Browser/Inspector panel: you can now drag it up to 85% of the window width (leaving a 300px minimum for chat)",
 				"Switched the right inspector resizer to pointer capture so fast dragging over the embedded WebView2 browser never drops",

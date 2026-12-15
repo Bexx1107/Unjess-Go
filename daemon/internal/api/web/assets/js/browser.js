@@ -79,21 +79,23 @@ state.nativeBrowserUrl = state.nativeBrowserUrl || '';
 state.nativeBrowserInitialized = false;
 
 function hasBlockingOverlayOpen() {
-  const popoverIds = [
+  const overlayIds = [
+    'unjess-ceramic-dialog-backdrop',
+    'unjess-pin-unlock-overlay',
     'inspector-model-menu',
     'model-menu',
     'exec-policy-popover',
     'composer-context-popover',
     'bg-tasks-popover'
   ];
-  for (const id of popoverIds) {
+  for (const id of overlayIds) {
     const el = document.getElementById(id);
     if (el && !el.classList.contains('hidden')) {
       return true;
     }
   }
-  // Automatically detect ANY visible full-screen modal/confirm dialog (static or dynamically created)
-  const overlays = document.querySelectorAll('.fixed.inset-0, [id$="-modal"], [id$="-overlay"]');
+  // Automatically detect ANY visible full-screen modal backdrop (.fixed.inset-0)
+  const overlays = document.querySelectorAll('.fixed.inset-0');
   for (const el of overlays) {
     if (!el || el.id === 'mobile-sidebar-backdrop' || el.id === 'toast-container') continue;
     if (el.classList.contains('hidden')) continue;

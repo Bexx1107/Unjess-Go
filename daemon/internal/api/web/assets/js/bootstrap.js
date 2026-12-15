@@ -482,7 +482,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('resize', () => syncNativeBrowserBounds());
   if (typeof MutationObserver !== 'undefined') {
     const mo = new MutationObserver(() => syncNativeBrowserBounds());
-    document.querySelectorAll('.fixed.inset-0, [id$="-modal"], [id$="-overlay"], #inspector-model-menu, #model-menu, #exec-policy-popover, #composer-context-popover, #bg-tasks-popover').forEach(el => {
+    document.querySelectorAll('.fixed.inset-0, #inspector-model-menu, #model-menu, #exec-policy-popover, #composer-context-popover, #bg-tasks-popover').forEach(el => {
       if (el && el.id !== 'mobile-sidebar-backdrop') {
         mo.observe(el, { attributes: true, attributeFilter: ['class', 'style'] });
       }

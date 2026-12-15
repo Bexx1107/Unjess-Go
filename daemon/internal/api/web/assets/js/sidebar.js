@@ -120,7 +120,7 @@ function syncResponsiveSidebars() {
       } else {
         rightInspector.className = 'bg-unjessSidebar border-l border-unjessBorder flex flex-col flex-shrink-0 overflow-hidden text-xs';
         const leftW = state.leftSidebarOpen ? (state.leftSidebarWidth || 245) : 0;
-        const maxRightWidth = Math.max(550, Math.min(window.innerWidth - leftW - 300, Math.floor(window.innerWidth * 0.85)));
+        const maxRightWidth = Math.max(550, Math.min(window.innerWidth - leftW - 440, Math.floor(window.innerWidth * 0.80)));
         const clampedRight = Math.max(220, Math.min(state.rightInspectorWidth || 340, maxRightWidth));
         rightInspector.style.width = clampedRight + 'px';
       }
@@ -238,7 +238,7 @@ function initSidepanelResizers() {
       const deltaX = e.clientX - startX;
       let newWidth = Math.round(startWidth - deltaX);
       const leftW = (state.leftSidebarOpen && leftSidebar) ? leftSidebar.getBoundingClientRect().width : 0;
-      const maxRightWidth = Math.max(550, Math.min(window.innerWidth - leftW - 300, Math.floor(window.innerWidth * 0.85)));
+      const maxRightWidth = Math.max(550, Math.min(window.innerWidth - leftW - 440, Math.floor(window.innerWidth * 0.80)));
       if (newWidth < 220) newWidth = 220;
       if (newWidth > maxRightWidth) newWidth = maxRightWidth;
       state.rightInspectorWidth = newWidth;
