@@ -164,11 +164,18 @@ func startBrowserSession(headless bool) (*BrowserUseSession, error) {
 		"--hide-scrollbars",
 	}
 	if headless {
-		args = append(args, "--disable-gpu", "--headless=new")
+		args = append(args,
+			"--disable-gpu",
+			"--headless=new",
+			"--disable-extensions",
+			"--disable-background-networking",
+			"--disable-default-apps",
+			"--disable-sync",
+		)
 		if runtime.GOOS == "linux" {
 			// Ubuntu 24.04+ AppArmor restricts unprivileged user namespaces, causing
 			// headless Chrome to fail launching without --no-sandbox on Linux CI.
-			args = append(args, "--no-sandbox", "--disable-dev-shm-usage")
+			args = append(args, "--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage")
 		}
 	}
 
@@ -178,7 +185,8 @@ func startBrowserSession(headless bool) (*BrowserUseSession, error) {
 		return nil, fmt.Errorf("failed to start browser process: %w", err)
 	}
 
-	deadline := time.Now().Add(12 * time.Second)
+	const cdpStartupTimeout = 25 * time.Second
+	deadline := time.Now().Add(cdpStartupTimeout)
 	var wsURL string
 	httpClient := http.Client{Timeout: 600 * time.Millisecond}
 
@@ -231,7 +239,7 @@ func startBrowserSession(headless bool) (*BrowserUseSession, error) {
 			_ = cmd.Wait()
 		}
 		_ = os.RemoveAll(profileDir)
-		return nil, fmt.Errorf("browser launched on port %d but failed to return webSocketDebuggerUrl within 12s", port)
+		return nil, fmt.Errorf("browser launched on port %d but failed to return webSocketDebuggerUrl within %s", port, cdpStartupTimeout)
 	}
 
 	conn, err := dialCDP(wsURL, 5*time.Second)

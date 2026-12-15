@@ -40,7 +40,7 @@ func TestExecuteBrowserUse_Live(t *testing.T) {
 	defer server.Close()
 
 	tmpDir := t.TempDir()
-	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
 	// 1. Navigate
