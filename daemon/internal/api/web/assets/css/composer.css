@@ -146,3 +146,96 @@
   transform: scale(0.95);
 }
 
+/* ==========================================================================
+   MOBILE RESPONSIVE LAYOUT (iPhone / Narrow Viewports <= 640px)
+   ========================================================================== */
+@media (max-width: 640px) {
+  #chat-input-box {
+    padding: 10px 10px !important;
+    border-radius: 18px !important;
+  }
+  #chat-input-textarea {
+    font-size: 16px !important;
+    min-height: 46px !important;
+    padding: 9px 12px !important;
+  }
+  #composer-footer-row {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    padding-top: 8px !important;
+  }
+  #composer-footer-left {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  #composer-footer-left > * {
+    margin-left: 0 !important;
+  }
+  #composer-footer-right {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+    margin-left: 0 !important;
+  }
+  #composer-footer-right > * {
+    margin-left: 0 !important;
+  }
+  #composer-footer-right > div:has(> #model-pill-btn) {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  #model-pill-btn {
+    width: 100%;
+    min-width: 0;
+    justify-content: space-between;
+    padding: 6px 9px !important;
+  }
+  #active-model-text {
+    max-width: none !important;
+    min-width: 0;
+    flex: 1 1 auto;
+    text-align: left;
+  }
+  #btn-exec-policy,
+  #send-btn {
+    flex-shrink: 0;
+  }
+  #exec-policy-popover {
+    left: 0 !important;
+    right: auto !important;
+    max-width: calc(100vw - 32px);
+  }
+  #composer-context-popover {
+    max-width: calc(100vw - 32px);
+  }
+  #model-menu {
+    position: fixed !important;
+    left: 12px !important;
+    right: 12px !important;
+    bottom: 84px !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: 62vh !important;
+  }
+}
+
+@media (max-width: 520px) {
+  #btn-header-version {
+    display: none !important;
+  }
+  #app-top-header {
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+  }
+  #app-top-header > div:last-child {
+    gap: 2px;
+  }
+  #app-top-header > div:last-child > button {
+    padding-left: 6px !important;
+    padding-right: 6px !important;
+    margin-left: 0 !important;
+  }
+}
+
+

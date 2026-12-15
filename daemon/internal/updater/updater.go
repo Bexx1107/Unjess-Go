@@ -90,10 +90,22 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.3.6",
+			Date:    "2026-12-15",
+			Title:   "Unjess v3.3.6 - Mobile Companion iPhone/Narrow-Screen UI Fix",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Fixed Mobile Companion composer overflow on narrow phone screens (iPhone): composer footer now wraps cleanly into 2 rows with full-width Select Model pill and pinned Send button",
+				"Fixed mobile popovers (#model-menu, #exec-policy-popover, #composer-context-popover) staying cleanly inside viewport bounds and prevented iOS Safari auto-zoom on textarea focus",
+				"Fixed top header clipping the Unjess brand title on narrow mobile viewports (<= 520px) by hiding the version pill and tightening icon spacing",
+				"Hardened headless Chrome startup flags and timeout for Linux CI stability",
+			},
+		},
+		{
 			Version: "3.3.5",
 			Date:    "2026-12-15",
 			Title:   "Unjess v3.3.5 - Mobile Companion Wi-Fi Fix & Native Sidebar Browser Routing",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Fixed Mobile Companion & Remote Access not reachable over Wi-Fi/LAN: unjessd now automatically binds to 0.0.0.0 when mobile_enabled is true and exempts /assets/ from PIN auth so modular UI CSS/JS loads cleanly on mobile",
 				"Fixed browser_use spawning standalone headless Chrome (~50% of runs when LLMs pass headless:true/false) instead of using Unjess Desktop's built-in Sidebar WebView2 browser",
