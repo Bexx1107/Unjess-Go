@@ -482,20 +482,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('resize', () => syncNativeBrowserBounds());
   if (typeof MutationObserver !== 'undefined') {
     const mo = new MutationObserver(() => syncNativeBrowserBounds());
-    [
-      'new-chat-modal',
-      'delete-project-modal',
-      'file-viewer-modal',
-      'workflow-modal',
-      'agent-modal',
-      'schedule-modal',
-      'spawn-subagent-modal',
-      'inspector-model-menu',
-      'model-menu'
-    ].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) mo.observe(el, { attributes: true, attributeFilter: ['class'] });
+    document.querySelectorAll('.fixed.inset-0, [id$="-modal"], [id$="-overlay"], #inspector-model-menu, #model-menu, #exec-policy-popover, #composer-context-popover, #bg-tasks-popover').forEach(el => {
+      if (el && el.id !== 'mobile-sidebar-backdrop') {
+        mo.observe(el, { attributes: true, attributeFilter: ['class', 'style'] });
+      }
     });
+    if (document.body) {
+      mo.observe(document.body, { childList: true });
+    }
   }
   setBrowserEngineMode(state.browserEngineMode);
 

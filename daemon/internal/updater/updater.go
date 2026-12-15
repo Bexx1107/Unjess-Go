@@ -90,10 +90,21 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.3.10",
+			Date:    "2026-12-15",
+			Title:   "Unjess v3.3.10 - Full-Width Resizable Browser & Inspector Panel",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Removed the hardcoded 960px max-width cap on the right Browser/Inspector panel: you can now drag it up to 85% of the window width (leaving a 300px minimum for chat)",
+				"Switched the right inspector resizer to pointer capture so fast dragging over the embedded WebView2 browser never drops",
+				"Fixed Delete Conversation and other confirmation/modal dialogs rendering underneath the native Sidebar Browser WebView2 window by automatically hiding the native browser child HWND whenever any modal or overlay is open",
+			},
+		},
+		{
 			Version: "3.3.9",
 			Date:    "2026-12-15",
 			Title:   "Unjess v3.3.9 - Huge User Message Collapse & Chat Paint Containment",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Fixed WebView2 layout/rasterizer glitches when pasting huge multi-megabyte user messages: messages over 4 KB now render a fast 1,200-char preview with overflow-wrap: anywhere and a scrollable Show more toggle (while Copy still copies the full text)",
 				"Enforced overflow-x: hidden and CSS paint containment on #messages-container so chat bubbles can never bleed over the top header bar",
