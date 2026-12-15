@@ -282,11 +282,14 @@ type turnPromptParams struct {
 }
 
 func buildTurnSystemPrompt(hm *HarnessManager, p turnPromptParams) string {
+	// Date-only (YYYY-MM-DD) keeps the system prompt 100% cache-stable all day while grounding the model in the real current year.
+	today := time.Now().Format("2006-01-02")
+
 	if p.isChatMode {
 		if (p.provider == "llamacpp" || p.isCvetkaModel) && p.isCvetkaModel {
-			return "Si Cvetka v Unjess agentu. Pogovarjaj se z uporabnikom.\nImaš dostop do interneta in osnovnih orodij. Če uporabnik vpraša po trenutnih informacijah, vremenu, novicah, spletnih straneh ali dejstvih na spletu, pokliči orodje tako, da izpišeš SAMO:\n<tool_call>{\"name\": \"web_search\", \"arguments\": {\"query\": \"iskalni niz\"}}</tool_call>\nRazpoložljiva orodja: web_search (argument: query), read_url (argument: url), browser_use (argumenti: action, url), memory_save (argumenti: key, content), memory_recall (argument: query). Ko prejmeš rezultat orodja, uporabniku prijazno in naravno odgovori v slovenščini."
+			return fmt.Sprintf("Si Cvetka v Unjess agentu. Današnji datum je %s. Pogovarjaj se z uporabnikom.\nImaš dostop do interneta in osnovnih orodij. Če uporabnik vpraša po trenutnih informacijah, vremenu, novicah, spletnih straneh ali dejstvih na spletu, pokliči orodje tako, da izpišeš SAMO:\n<tool_call>{\"name\": \"web_search\", \"arguments\": {\"query\": \"iskalni niz\"}}</tool_call>\nRazpoložljiva orodja: web_search (argument: query), read_url (argument: url), browser_use (argumenti: action, url), memory_save (argumenti: key, content), memory_recall (argument: query). Ko prejmeš rezultat orodja, uporabniku prijazno in naravno odgovori v slovenščini.", today)
 		}
-		return "You are Unjess, a chat bot. Answer users questions and talk to them. You have access to basic tools including live internet search (web_search), reading web pages (read_url), interactive web browsing (browser_use), viewing images (view_image), and saving/recalling memories (memory_save, memory_recall). Use web_search or read_url whenever the user asks about current events, weather, live facts, or URLs."
+		return fmt.Sprintf("You are Unjess, a helpful assistant. Current date: %s. Answer the user's questions and talk to them naturally. You have access to basic tools including live internet search (web_search), reading web pages (read_url), interactive web browsing (browser_use), viewing images (view_image), and saving/recalling memories (memory_save, memory_recall). Use web_search or read_url whenever the user asks about current events, latest releases, weather, live facts, or URLs — always use the current year (%s) when searching for current/latest information, and if web_search snippets only show links or brief previews without the actual facts, call read_url on 1-2 of the most relevant result URLs before answering.", today, today[:4])
 	}
 
 	var sysBuilder strings.Builder
@@ -297,6 +300,7 @@ func buildTurnSystemPrompt(hm *HarnessManager, p turnPromptParams) string {
 		}
 		sysBuilder.WriteString(fmt.Sprintf(
 			"You are an autonomous software engineering agent running inside Unjess v%s (Freehand Mode).\n"+
+				"Current date: %s\n"+
 				"Workspace: %s\n"+
 				"Shell: %s\n\n"+
 				"Tools:\n"+
@@ -304,12 +308,13 @@ func buildTurnSystemPrompt(hm *HarnessManager, p turnPromptParams) string {
 				"- `compact_context`: Summarize and compress older turns/tool outputs in your own context whenever you finish a major phase or want to stay sharp.\n\n"+
 				"A live `[Meter: ctx ... | cost ... | time ... | step ...]` line is appended to tool outputs so you can track your own context budget, spend, and pacing.\n"+
 				"Verify your work before finishing, keep changes clean, and report concisely.",
-			version.Current, p.wsPath, shellHint,
+			version.Current, today, p.wsPath, shellHint,
 		))
 		return sysBuilder.String()
 	}
 
 	sysBuilder.WriteString(fmt.Sprintf("You are Unjess v%s (Native Go Daemon + Rust Desktop Harness), an autonomous expert coding agent with direct access to local development tools.\n", version.Current))
+	sysBuilder.WriteString(fmt.Sprintf("Current date: %s\n", today))
 	sysBuilder.WriteString(fmt.Sprintf("Workspace root: %s\n", p.wsPath))
 	if runtime.GOOS == "windows" {
 		sysBuilder.WriteString("Tool execution environment: Windows PowerShell (powershell.exe). Use PowerShell syntax for commands (prefer `@'...'@` single-quoted here-strings for multiline literals, pass `-Depth` to `ConvertTo-Json`, and do not pipe slow commands into `Select-Object -First` when full output is needed).\n")

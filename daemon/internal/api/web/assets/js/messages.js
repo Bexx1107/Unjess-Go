@@ -1405,8 +1405,11 @@ const _dismissedContextWarnByConv = new Set();
 
 function computeComposerContextStats(conv) {
   const activeModLower = (state.selectedModel || '').toLowerCase();
-  let modelLimit = 200000;
-  if (
+  const ctxOverride = Number(state.settings?.context_window_override || 0);
+  let modelLimit = 32768; // matches backend GetModelContextLimit() default for local/Ollama models
+  if (ctxOverride > 0) {
+    modelLimit = ctxOverride;
+  } else if (
     activeModLower.includes('gemini') ||
     activeModLower.includes('claude-opus-5-5') || activeModLower.includes('claude-opus-5.5') ||
     activeModLower.includes('claude-sonnet-5-5') || activeModLower.includes('claude-sonnet-5.5') ||

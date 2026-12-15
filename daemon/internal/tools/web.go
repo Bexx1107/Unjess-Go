@@ -300,6 +300,7 @@ func (t *ToolExecutor) executeWebSearch(ctx context.Context, args map[string]any
 			sb.WriteString("\n")
 		}
 	}
+	sb.WriteString("_Note: Search snippets are brief previews. If they do not contain the exact answer or details needed, call `read_url` on 1-2 of the most relevant URLs above before answering._\n")
 
 	return strings.TrimSpace(sb.String()), true
 }

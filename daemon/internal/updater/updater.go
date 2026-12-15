@@ -90,10 +90,21 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.3.8",
+			Date:    "2026-12-15",
+			Title:   "Unjess v3.3.8 - Local Model Context Limit, Live Date Grounding & Deeper Web Search",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Fixed composer context window popover showing 200k for local Ollama models (e.g. nemotron-3.5-bolt, lfm3, ornith): frontend now defaults to 32k matching the Go backend and respects context_window_override",
+				"Injected dynamic daily Current date (YYYY-MM-DD, cache-stable all day) into Chat, Freehand, and Coding system prompts so models stop searching outdated years like 2024",
+				"Improved web_search tool results and guidance so models follow up with read_url on top result pages whenever search snippets lack the actual facts",
+			},
+		},
+		{
 			Version: "3.3.7",
 			Date:    "2026-12-15",
 			Title:   "Unjess v3.3.7 - Mobile Companion Same-Origin API & Security PIN Unlock",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Fixed Mobile Companion blank Projects/Chats/Models when accessed over non-9757 ports, Tailscale Serve, or reverse proxies: API_BASE now uses same-origin relative /api/* requests for all HTTP/HTTPS origins",
 				"Wired up end-to-end Mobile Security PIN protection: saving a PIN in Settings enables PIN auth for remote/proxied clients while keeping local Desktop loopback exempt, and mobile browsers now show a Security PIN unlock prompt that stores and sends X-Pin automatically",

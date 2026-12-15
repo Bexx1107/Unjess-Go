@@ -212,10 +212,10 @@ func coreAgentAndWebToolDefinitions() []map[string]any {
 		{
 			"type":        "function",
 			"name":        "web_search",
-			"description": "Search the live web (via DuckDuckGo) for up-to-date information, documentation, libraries, or answers. Returns titles, URLs, and text snippets.",
+			"description": "Search the live web (via DuckDuckGo) for up-to-date information, documentation, libraries, or answers. Returns titles, URLs, and short snippets — follow up with read_url on the most relevant URL(s) whenever the snippets alone do not contain the actual facts.",
 			"function": map[string]any{
 				"name":        "web_search",
-				"description": "Search the live web (via DuckDuckGo) for up-to-date information, documentation, libraries, or answers. Returns titles, URLs, and text snippets.",
+				"description": "Search the live web (via DuckDuckGo) for up-to-date information, documentation, libraries, or answers. Returns titles, URLs, and short snippets — follow up with read_url on the most relevant URL(s) whenever the snippets alone do not contain the actual facts.",
 				"parameters": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
