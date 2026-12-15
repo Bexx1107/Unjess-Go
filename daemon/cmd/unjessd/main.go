@@ -24,6 +24,13 @@ func main() {
 	parentExeFlag := flag.String("parent-exe", "", "Path to parent desktop executable (Unjess.exe)")
 	flag.Parse()
 
+	hostExplicit := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "host" {
+			hostExplicit = true
+		}
+	})
+
 	if *parentExeFlag != "" {
 		updater.SetParentExecutable(*parentExeFlag)
 	}
@@ -31,15 +38,20 @@ func main() {
 	// 1. Load configuration and merge saved keys/env vars
 	settings := config.LoadConfig()
 
+	bindHost := *hostFlag
+	if !hostExplicit && settings != nil && settings.MobileEnabled {
+		bindHost = "0.0.0.0"
+	}
+
 	// 2. Initialize Agent Harness Manager
 	hm := agent.NewHarnessManager(settings)
 
 	// 4. Create API Server
-	server := api.NewServer(*portFlag, *hostFlag, settings, hm)
+	server := api.NewServer(*portFlag, bindHost, settings, hm)
 
 	// 6. Print startup banner
-	fmt.Printf("Unjess Go Daemon (unjessd) listening on http://%s:%d\n", *hostFlag, *portFlag)
-	if *hostFlag == "0.0.0.0" {
+	fmt.Printf("Unjess Go Daemon (unjessd) listening on http://%s:%d\n", bindHost, *portFlag)
+	if bindHost == "0.0.0.0" {
 		netInfo := config.GetNetworkInfo(settings, *portFlag)
 		if lanIP, ok := netInfo["lan_ip"].(string); ok && lanIP != "127.0.0.1" && lanIP != "" {
 			fmt.Printf("Mobile Companion available on http://%s:%d\n", lanIP, *portFlag)

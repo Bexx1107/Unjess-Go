@@ -65,10 +65,21 @@ function renderChangelog(changelog) {
   if (!Array.isArray(changelog) || changelog.length === 0) {
     changelog = [
       {
+        version: "3.3.5",
+        date: "2026-12-15",
+        title: "Unjess v3.3.5 - Mobile Companion Wi-Fi Fix & Native Sidebar Browser Routing",
+        tag: "LATEST",
+        changes: [
+          "Fixed Mobile Companion & Remote Access not reachable over Wi-Fi/LAN: unjessd now automatically binds to 0.0.0.0 when mobile_enabled is true and exempts /assets/ from PIN auth so modular UI CSS/JS loads cleanly on mobile",
+          "Fixed browser_use spawning standalone headless Chrome (~50% of runs when LLMs pass headless:true/false) instead of using Unjess Desktop's built-in Sidebar WebView2 browser",
+          "Fixed Windows headless Chrome cleanup in BrowserUseSession.Close() to terminate the full child process tree (taskkill /F /T) instead of leaving orphan renderer processes"
+        ]
+      },
+      {
         version: "3.3.4",
         date: "2026-12-15",
         title: "Unjess v3.3.4 - Token-Based Between-Turn Auto-Compaction Fix",
-        tag: "LATEST",
+        tag: "UPDATE",
         changes: [
           "Fixed auto-compaction not firing between turns when the composer context ring reached 100% on heavy multi-tool conversations (<25 turns): turn startup now triggers CompactConversation() whenever uncompacted conversation tokens reach the model's safe auto-compact budget and logs the compaction step in the turn timeline"
         ]
@@ -721,7 +732,7 @@ async function checkForUpdates(silent = false) {
     if (resp && resp.ok) {
       const data = await resp.json();
       state.updates = data;
-      const currentVer = data.current_version || '3.3.4';
+      const currentVer = data.current_version || '3.3.5';
       const latestVer = data.latest_version || currentVer;
       const isAvailable = Boolean(data.update_available);
       state.updateAvailable = isAvailable;

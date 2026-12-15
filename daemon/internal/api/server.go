@@ -116,9 +116,10 @@ func isLocalReferer(referer string) bool {
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		// Exempt UI, health, and iframe endpoints that cannot pass custom headers
+		// Exempt UI, static assets, health, and iframe endpoints that cannot pass custom headers
 		if path == "/" || path == "/desktop" || path == "/mobile" ||
 			path == "/app" || path == "/openclaw" || path == "/studio" ||
+			strings.HasPrefix(path, "/assets/") ||
 			path == "/api/health" || path == "/api/status" ||
 			path == "/api/harness/raw" || path == "/api/harness/web-proxy" {
 			next.ServeHTTP(w, r)

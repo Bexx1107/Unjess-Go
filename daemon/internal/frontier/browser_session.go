@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +47,9 @@ func (s *BrowserUseSession) Close() error {
 		_ = s.conn.conn.Close()
 	}
 	if s.cmd != nil && s.cmd.Process != nil {
+		if runtime.GOOS == "windows" {
+			_ = exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(s.cmd.Process.Pid)).Run()
+		}
 		_ = s.cmd.Process.Kill()
 		_ = s.cmd.Wait()
 	}

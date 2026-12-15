@@ -191,9 +191,11 @@ func ExecuteBrowserUse(ctx context.Context, wsPath string, opts BrowserUseOption
 		opts.URL = targetURL
 	}
 
-	// 3. Route to Desktop Native Sidebar WebView2 Browser whenever active (unless engine=="cdp" or explicit headless override).
+	// 3. Always prefer Desktop Native Sidebar WebView2 Browser whenever active (unless engine=="cdp" is explicitly requested).
+	// Ignore opts.Headless when the native sidebar browser is connected so LLM calls passing headless:true/false
+	// don't accidentally spawn separate standalone Chrome processes eating CPU in Task Manager.
 	enginePref := strings.ToLower(strings.TrimSpace(opts.Engine))
-	if enginePref != "cdp" && opts.Headless == nil {
+	if enginePref != "cdp" {
 		if nativeRes, handled, nativeErr := executeViaNativeBridge(ctx, wsPath, opts); handled {
 			return nativeRes, nativeErr
 		} else if enginePref == "native" {
