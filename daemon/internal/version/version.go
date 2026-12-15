@@ -2,4 +2,4 @@
 package version
 
 // Current is the canonical semver string for the active release of Unjess.
-const Current = "3.3.8"
+const Current = "3.3.9"

@@ -90,10 +90,20 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.3.9",
+			Date:    "2026-12-15",
+			Title:   "Unjess v3.3.9 - Huge User Message Collapse & Chat Paint Containment",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Fixed WebView2 layout/rasterizer glitches when pasting huge multi-megabyte user messages: messages over 4 KB now render a fast 1,200-char preview with overflow-wrap: anywhere and a scrollable Show more toggle (while Copy still copies the full text)",
+				"Enforced overflow-x: hidden and CSS paint containment on #messages-container so chat bubbles can never bleed over the top header bar",
+			},
+		},
+		{
 			Version: "3.3.8",
 			Date:    "2026-12-15",
 			Title:   "Unjess v3.3.8 - Local Model Context Limit, Live Date Grounding & Deeper Web Search",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Fixed composer context window popover showing 200k for local Ollama models (e.g. nemotron-3.5-bolt, lfm3, ornith): frontend now defaults to 32k matching the Go backend and respects context_window_override",
 				"Injected dynamic daily Current date (YYYY-MM-DD, cache-stable all day) into Chat, Freehand, and Coding system prompts so models stop searching outdated years like 2024",
