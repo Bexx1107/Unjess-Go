@@ -928,10 +928,22 @@ function renderMessages(forceScroll = false) {
       }
 
       const userTimeLabel = turn.timestamp ? formatRelativeTime(turn.timestamp) : 'just now';
+      const rawUserText = String(turn.text || '');
+      const USER_PREVIEW_LIMIT = 4000;
+      const USER_EXPAND_MAX = 60000;
+      const isHugeUserMsg = rawUserText.length > USER_PREVIEW_LIMIT;
+      const previewText = isHugeUserMsg ? rawUserText.slice(0, 1200) : rawUserText;
+      const sizeLabel = rawUserText.length >= 1024
+        ? `${(rawUserText.length / 1024).toFixed(1)} KB`
+        : `${rawUserText.length} chars`;
       userBubble.innerHTML = `
-        <div class="max-w-2xl bg-unjessCard border border-unjessBorder rounded-2xl p-4 text-slate-100 text-xs leading-relaxed shadow-lg">
+        <div class="max-w-2xl w-full sm:w-auto bg-unjessCard border border-unjessBorder rounded-2xl p-4 text-slate-100 text-xs leading-relaxed shadow-lg overflow-hidden">
           ${attachmentsHtml}
-          <div class="whitespace-pre-wrap select-text">${escapeHtml(turn.text)}</div>
+          <div class="user-msg-body whitespace-pre-wrap break-words select-text" style="overflow-wrap:anywhere;">${escapeHtml(previewText)}${isHugeUserMsg ? '…' : ''}</div>
+          ${isHugeUserMsg ? `<div class="mt-2 pt-2 border-t flex items-center justify-between gap-2 text-[11px]" style="border-color:var(--divider);color:var(--fg-secondary);">
+            <span class="font-mono">Large message (${escapeHtml(sizeLabel)})</span>
+            <button type="button" class="btn-toggle-huge-user-msg px-2 py-0.5 text-[11px] font-mono cursor-pointer">Show more</button>
+          </div>` : ''}
         </div>
         <div class="user-msg-actions flex items-center space-x-1.5 mt-1.5 pr-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150 select-none">
           <span class="text-[11px] mr-0.5" style="color:var(--fg-muted);">${escapeHtml(userTimeLabel)}</span>
@@ -943,6 +955,30 @@ function renderMessages(forceScroll = false) {
           </button>
         </div>
       `;
+      if (isHugeUserMsg) {
+        const toggleHugeBtn = userBubble.querySelector('.btn-toggle-huge-user-msg');
+        const bodyEl = userBubble.querySelector('.user-msg-body');
+        if (toggleHugeBtn && bodyEl) {
+          let expanded = false;
+          toggleHugeBtn.addEventListener('click', () => {
+            expanded = !expanded;
+            if (expanded) {
+              const clipped = rawUserText.length > USER_EXPAND_MAX
+                ? rawUserText.slice(0, USER_EXPAND_MAX) + `\n\n… (truncated display at 60 KB — use Copy for full ${sizeLabel})`
+                : rawUserText;
+              bodyEl.textContent = clipped;
+              bodyEl.style.maxHeight = '24rem';
+              bodyEl.style.overflowY = 'auto';
+              toggleHugeBtn.textContent = 'Show less';
+            } else {
+              bodyEl.textContent = previewText + '…';
+              bodyEl.style.maxHeight = '';
+              bodyEl.style.overflowY = '';
+              toggleHugeBtn.textContent = 'Show more';
+            }
+          });
+        }
+      }
       const copyBtn = userBubble.querySelector('.btn-copy-user-msg');
       if (copyBtn) {
         copyBtn.addEventListener('click', () => {

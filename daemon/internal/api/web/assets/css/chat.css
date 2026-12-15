@@ -13,6 +13,10 @@
 #chat-input-dock {
   background-color: transparent !important;
 }
+#messages-container {
+  overflow-x: hidden !important;
+  contain: layout paint;
+}
 #chat-input-dock {
   border-top: 0 !important;
   padding-top: 8px !important;
