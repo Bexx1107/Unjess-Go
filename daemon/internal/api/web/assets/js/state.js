@@ -1,7 +1,120 @@
-// Always connect to port 9757 even if WebView2 falls back to embedded HTML
-const API_BASE = (window.location.protocol === 'http:' || window.location.protocol === 'https:') && window.location.host.includes('9757')
+// Use same-origin relative API calls whenever served over HTTP/HTTPS (any port, LAN IP, Tailscale, or reverse proxy).
+// Only fall back to http://127.0.0.1:9757 if loaded from file:// or embedded WebView2 fallback.
+const API_BASE = (window.location.protocol === 'http:' || window.location.protocol === 'https:')
   ? ''
   : 'http://127.0.0.1:9757';
+
+// Mobile Companion Security PIN support: attach X-Pin automatically & prompt cleanly on 401
+(function initMobilePinAuth() {
+  const PIN_KEY = 'unjess_mobile_pin';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const urlPin = params.get('pin');
+    if (urlPin && urlPin.trim()) {
+      localStorage.setItem(PIN_KEY, urlPin.trim());
+      params.delete('pin');
+      const cleanUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '') + window.location.hash;
+      window.history.replaceState({}, '', cleanUrl);
+    }
+  } catch (e) {}
+
+  let pinModalShown = false;
+  function showMobilePinUnlockModal(errorMsg) {
+    if (pinModalShown && document.getElementById('unjess-pin-unlock-overlay')) {
+      const errEl = document.getElementById('unjess-pin-error');
+      if (errEl && errorMsg) {
+        errEl.textContent = errorMsg;
+        errEl.style.display = 'block';
+      }
+      return;
+    }
+    pinModalShown = true;
+    const render = () => {
+      if (document.getElementById('unjess-pin-unlock-overlay')) return;
+      const overlay = document.createElement('div');
+      overlay.id = 'unjess-pin-unlock-overlay';
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(9,9,11,0.88);display:flex;align-items:center;justify-content:center;padding:16px;';
+      overlay.innerHTML = `
+        <div style="width:100%;max-width:340px;background:var(--pad,#18181b);color:var(--fg,#f4f4f5);border-radius:18px;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,0.6);border:1px solid var(--divider,rgba(255,255,255,0.08));font-family:inherit;">
+          <div style="font-size:15px;font-weight:600;margin-bottom:6px;">Security PIN Required</div>
+          <div style="font-size:12px;color:var(--fg-secondary,#a1a1aa);margin-bottom:14px;line-height:1.45;">Enter the Mobile Companion PIN configured in Unjess Settings on your host machine.</div>
+          <form id="unjess-pin-form" style="display:flex;flex-direction:column;gap:10px;">
+            <input id="unjess-pin-input" type="password" inputmode="numeric" autocomplete="off" placeholder="Enter Security PIN" style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:11px;border:1px solid var(--divider,rgba(255,255,255,0.12));background:var(--well,#0f0f12);color:var(--fg,#f4f4f5);font-size:16px;outline:none;" />
+            <div id="unjess-pin-error" style="display:none;font-size:11.5px;color:#f87171;"></div>
+            <button id="unjess-pin-submit" type="submit" style="width:100%;padding:10px 14px;border-radius:11px;border:0;background:var(--primary-bg,#f4f4f5);color:var(--primary-fg,#09090b);font-size:13px;font-weight:600;cursor:pointer;">Unlock</button>
+          </form>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+      const input = document.getElementById('unjess-pin-input');
+      const errEl = document.getElementById('unjess-pin-error');
+      const form = document.getElementById('unjess-pin-form');
+      if (errorMsg && errEl) {
+        errEl.textContent = errorMsg;
+        errEl.style.display = 'block';
+      }
+      if (input) setTimeout(() => input.focus(), 50);
+      if (form) {
+        form.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const candidate = (input?.value || '').trim();
+          if (!candidate) return;
+          if (errEl) errEl.style.display = 'none';
+          try {
+            const check = await origFetch(`${API_BASE}/api/harness/state`, {
+              headers: { 'X-Pin': candidate }
+            });
+            if (check.ok) {
+              try { localStorage.setItem(PIN_KEY, candidate); } catch (e) {}
+              overlay.remove();
+              pinModalShown = false;
+              window.location.reload();
+            } else {
+              if (errEl) {
+                errEl.textContent = 'Incorrect PIN — please try again.';
+                errEl.style.display = 'block';
+              }
+              if (input) { input.select(); input.focus(); }
+            }
+          } catch (e) {
+            if (errEl) {
+              errEl.textContent = 'Could not reach Unjess daemon.';
+              errEl.style.display = 'block';
+            }
+          }
+        });
+      }
+    };
+    if (document.body) render();
+    else document.addEventListener('DOMContentLoaded', render, { once: true });
+  }
+
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async function patchedFetch(input, init) {
+    let urlStr = '';
+    if (typeof input === 'string') urlStr = input;
+    else if (input && typeof input.url === 'string') urlStr = input.url;
+
+    const isApiCall = urlStr.startsWith('/api/') || (API_BASE && urlStr.startsWith(API_BASE + '/api/')) || urlStr.includes('/api/');
+    let nextInit = init;
+    if (isApiCall) {
+      let savedPin = '';
+      try { savedPin = localStorage.getItem(PIN_KEY) || ''; } catch (e) {}
+      if (savedPin) {
+        const headers = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined));
+        if (!headers.has('X-Pin')) headers.set('X-Pin', savedPin);
+        nextInit = Object.assign({}, init, { headers });
+      }
+    }
+
+    const resp = await origFetch(input, nextInit);
+    if (isApiCall && resp.status === 401) {
+      try { localStorage.removeItem(PIN_KEY); } catch (e) {}
+      showMobilePinUnlockModal();
+    }
+    return resp;
+  };
+})();
 
 // Apply cached accent color immediately to avoid flash
 try {

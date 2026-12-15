@@ -147,7 +147,7 @@ func TestHealthAndStatus(t *testing.T) {
 	srv, tempDir := setupTestServer(t)
 	defer os.RemoveAll(tempDir)
 
-	handler := srv.Routes()
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
 
 	// GET /api/status
 	req := httptest.NewRequest("GET", "/api/status", nil)
@@ -172,7 +172,7 @@ func TestDesktopUIServing(t *testing.T) {
 	srv, tempDir := setupTestServer(t)
 	defer os.RemoveAll(tempDir)
 
-	handler := srv.Routes()
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
 
 	for _, path := range []string{"/", "/desktop", "/mobile", "/app", "/openclaw", "/studio"} {
 		req := httptest.NewRequest("GET", path, nil)
@@ -193,7 +193,7 @@ func TestSettingsEndpoints(t *testing.T) {
 	srv, tempDir := setupTestServer(t)
 	defer os.RemoveAll(tempDir)
 
-	handler := srv.Routes()
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
 
 	// 1. GET /api/studio/settings
 	req := httptest.NewRequest("GET", "/api/studio/settings", nil)
@@ -230,7 +230,7 @@ func TestWorkspacesAndFiles(t *testing.T) {
 	srv, tempDir := setupTestServer(t)
 	defer os.RemoveAll(tempDir)
 
-	handler := srv.Routes()
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
 
 	// 1. Select Workspace
 	selPayload := map[string]any{
@@ -319,7 +319,7 @@ func TestExecCommand(t *testing.T) {
 	srv, tempDir := setupTestServer(t)
 	defer os.RemoveAll(tempDir)
 
-	handler := srv.Routes()
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
 
 	execPayload := map[string]any{
 		"workspace": tempDir,
@@ -348,7 +348,7 @@ func TestConversationsRoutes(t *testing.T) {
 	srv, tempDir := setupTestServer(t)
 	defer os.RemoveAll(tempDir)
 
-	handler := srv.Routes()
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
 
 	// 1. Create conversation
 	createPayload := map[string]any{
@@ -418,7 +418,7 @@ func TestWorkflowsAndAgentsCRUD(t *testing.T) {
 	srv, tempDir := setupTestServer(t)
 	defer os.RemoveAll(tempDir)
 
-	handler := srv.Routes()
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
 
 	// 1. List workflows
 	reqWfList := httptest.NewRequest("GET", "/api/harness/workflows", nil)
@@ -485,7 +485,7 @@ func TestMCPAndSkillsEndpoints(t *testing.T) {
 	srv, tempDir := setupTestServer(t)
 	defer os.RemoveAll(tempDir)
 
-	handler := srv.Routes()
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
 
 	// 1. GET /api/harness/mcp
 	reqMcp := httptest.NewRequest("GET", "/api/harness/mcp", nil)
@@ -532,7 +532,7 @@ func TestSubagentEndpoints(t *testing.T) {
 	srv, tempDir := setupTestServer(t)
 	defer os.RemoveAll(tempDir)
 
-	handler := srv.Routes()
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
 
 	// 1. GET /api/harness/subagents initially empty
 	reqList := httptest.NewRequest("GET", "/api/harness/subagents", nil)
@@ -610,7 +610,7 @@ func TestUpdatesEndpoints(t *testing.T) {
 	srv, tempDir := setupTestServer(t)
 	defer os.RemoveAll(tempDir)
 
-	handler := srv.Routes()
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
 
 	// 1. GET /api/harness/updates
 	reqGet := httptest.NewRequest("GET", "/api/harness/updates", nil)
@@ -684,7 +684,7 @@ func TestMemoriesAPI(t *testing.T) {
 	tempMem := filepath.Join(tempDir, "api_memories.json")
 	t.Setenv("UNJESS_MEMORY_PATH", tempMem)
 
-	handler := srv.Routes()
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
 
 	// 1. GET /api/harness/memories (empty)
 	req1 := httptest.NewRequest("GET", "/api/harness/memories", nil)
@@ -818,7 +818,7 @@ func TestQuestionAndPlanEndpoints(t *testing.T) {
 func TestUsageAndContextEndpoints(t *testing.T) {
 	srv, tempDir := setupTestServer(t)
 	defer os.RemoveAll(tempDir)
-	handler := srv.Routes()
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
 
 	// 1. GET /api/harness/usage
 	reqUsage := httptest.NewRequest("GET", "/api/harness/usage", nil)
@@ -1041,5 +1041,59 @@ func TestScheduleEndpoints(t *testing.T) {
 	handler.ServeHTTP(wDelete, reqDelete)
 	if wDelete.Code != http.StatusOK {
 		t.Fatalf("expected 200 from DELETE, got %d", wDelete.Code)
+	}
+}
+
+func TestMobilePinAuthMiddleware(t *testing.T) {
+	srv, _ := setupTestServer(t)
+	srv.Settings.EnablePinAuth = true
+	srv.Settings.MobilePin = "4242"
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
+
+	// 1. Remote client without PIN gets 401 on /api/*
+	reqNoPin := httptest.NewRequest("GET", "/api/harness/state", nil)
+	reqNoPin.RemoteAddr = "192.168.50.47:51234"
+	wNoPin := httptest.NewRecorder()
+	handler.ServeHTTP(wNoPin, reqNoPin)
+	if wNoPin.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for remote request without PIN, got %d", wNoPin.Code)
+	}
+
+	// 2. Remote client with correct X-Pin gets 200
+	reqWithPin := httptest.NewRequest("GET", "/api/harness/state", nil)
+	reqWithPin.RemoteAddr = "192.168.50.47:51234"
+	reqWithPin.Header.Set("X-Pin", "4242")
+	wWithPin := httptest.NewRecorder()
+	handler.ServeHTTP(wWithPin, reqWithPin)
+	if wWithPin.Code != http.StatusOK {
+		t.Fatalf("expected 200 for remote request with valid X-Pin, got %d", wWithPin.Code)
+	}
+
+	// 3. Local Desktop loopback client is exempted even without X-Pin
+	reqLocal := httptest.NewRequest("GET", "/api/harness/state", nil)
+	reqLocal.RemoteAddr = "127.0.0.1:51234"
+	wLocal := httptest.NewRecorder()
+	handler.ServeHTTP(wLocal, reqLocal)
+	if wLocal.Code != http.StatusOK {
+		t.Fatalf("expected 200 for local loopback request without PIN, got %d", wLocal.Code)
+	}
+
+	// 4. Reverse-proxied request (X-Forwarded-For) still requires PIN
+	reqProxy := httptest.NewRequest("GET", "/api/harness/state", nil)
+	reqProxy.RemoteAddr = "127.0.0.1:51234"
+	reqProxy.Header.Set("X-Forwarded-For", "100.64.0.9")
+	wProxy := httptest.NewRecorder()
+	handler.ServeHTTP(wProxy, reqProxy)
+	if wProxy.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for proxied request without PIN, got %d", wProxy.Code)
+	}
+
+	// 5. Static /assets/ stays accessible for loading the PIN prompt UI
+	reqAsset := httptest.NewRequest("GET", "/assets/js/state.js", nil)
+	reqAsset.RemoteAddr = "192.168.50.47:51234"
+	wAsset := httptest.NewRecorder()
+	handler.ServeHTTP(wAsset, reqAsset)
+	if wAsset.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /assets/js/state.js without PIN, got %d", wAsset.Code)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -112,6 +113,22 @@ func isLocalReferer(referer string) bool {
 	return h == "127.0.0.1" || h == "localhost"
 }
 
+func isLoopbackRemote(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	// Never trust loopback if forwarded through a reverse proxy (e.g., Tailscale Serve / Caddy / nginx)
+	if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != "" || r.Header.Get("Forwarded") != "" {
+		return false
+	}
+	host := r.RemoteAddr
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
 // authMiddleware enforces PIN authentication if configured, exempting public UI and iframe endpoints.
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -127,6 +144,10 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 		}
 
 		if s.Settings != nil && s.Settings.EnablePinAuth && s.Settings.MobilePin != "" {
+			if isLoopbackRemote(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			pin := r.Header.Get("X-Pin")
 			if pin == "" {
 				pin = r.URL.Query().Get("pin")

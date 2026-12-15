@@ -90,10 +90,20 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.3.7",
+			Date:    "2026-12-15",
+			Title:   "Unjess v3.3.7 - Mobile Companion Same-Origin API & Security PIN Unlock",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Fixed Mobile Companion blank Projects/Chats/Models when accessed over non-9757 ports, Tailscale Serve, or reverse proxies: API_BASE now uses same-origin relative /api/* requests for all HTTP/HTTPS origins",
+				"Wired up end-to-end Mobile Security PIN protection: saving a PIN in Settings enables PIN auth for remote/proxied clients while keeping local Desktop loopback exempt, and mobile browsers now show a Security PIN unlock prompt that stores and sends X-Pin automatically",
+			},
+		},
+		{
 			Version: "3.3.6",
 			Date:    "2026-12-15",
 			Title:   "Unjess v3.3.6 - Mobile Companion iPhone/Narrow-Screen UI Fix",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Fixed Mobile Companion composer overflow on narrow phone screens (iPhone): composer footer now wraps cleanly into 2 rows with full-width Select Model pill and pinned Send button",
 				"Fixed mobile popovers (#model-menu, #exec-policy-popover, #composer-context-popover) staying cleanly inside viewport bounds and prevented iOS Safari auto-zoom on textarea focus",

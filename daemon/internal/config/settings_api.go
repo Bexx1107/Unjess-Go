@@ -452,6 +452,7 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 	}
 	if val, ok := body["mobile_pin"]; ok && val != nil {
 		s.MobilePin = strings.TrimSpace(fmt.Sprint(val))
+		s.EnablePinAuth = s.MobilePin != ""
 	}
 
 	// Budget, Free Mode & RAG
