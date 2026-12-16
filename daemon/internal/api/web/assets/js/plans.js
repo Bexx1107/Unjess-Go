@@ -650,9 +650,19 @@ async function sendUserPrompt(subagentId = '') {
             if (typeof live.text === 'string') {
               pendingTurn.text = live.text;
             }
+            if (typeof live.context_tokens === 'number' && live.context_tokens > 0) {
+              state.liveContextTokens = live.context_tokens;
+              state.liveContextConvId = live.conv_id || '';
+              if (typeof updateComposerContextIndicator === 'function') {
+                updateComposerContextIndicator(getActiveConversation());
+              }
+            }
             if (!document.hidden) {
               updateLiveTurnDOM(pendingTurn);
             }
+          } else {
+            state.liveContextTokens = 0;
+            state.liveContextConvId = '';
           }
         }
       }

@@ -1,12 +1,12 @@
 ﻿# Unjess CLI Windows PowerShell One-Line Installer
 $ErrorActionPreference = 'Stop'
 Write-Host "══════════════════════════════════════════════════" -ForegroundColor Cyan
-Write-Host "  UNJESS CLI — Universal Agentic Coding Harness v3.3.11 " -ForegroundColor White
+Write-Host "  UNJESS CLI — Universal Agentic Coding Harness v3.3.12 " -ForegroundColor White
 Write-Host "══════════════════════════════════════════════════" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "Downloading Unjess CLI from GitHub Releases..." -ForegroundColor Gray
 
-$cliUrl = "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.3.11/unjess-cli.exe"
+$cliUrl = "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.3.12/unjess-cli.exe"
 $targetDir = Join-Path $env:USERPROFILE ".unjess\bin"
 $expectedHash = "2fd5f46d78ed3c53ce41b2c156f93a984c60ce48affbc607d09f330e0e7c1a72"
 
@@ -54,7 +54,7 @@ if (($env:PATH -split ";") -notcontains $targetDir) {
 }
 
 Write-Host ""
-Write-Host "✓ Unjess CLI v3.3.11 installed successfully!" -ForegroundColor Green
+Write-Host "✓ Unjess CLI v3.3.12 installed successfully!" -ForegroundColor Green
 Write-Host "  Location : $targetExe" -ForegroundColor Gray
 Write-Host "  Commands : 'unjess' or 'njss'" -ForegroundColor Cyan
 Write-Host ""

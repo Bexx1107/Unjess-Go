@@ -90,10 +90,20 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.3.12",
+			Date:    "2026-12-16",
+			Title:   "Unjess v3.3.12 - Live Context Ring Sync & 250k DeepSeek V4.1 Flash Budget",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Raised DeepSeek V4.1 Flash auto-compact ceiling from 110k to the standard 1M-model 250k budget (400k/600k char tool pruning) so newer checkpoints like deepseek-v4.1-flash:1214 stop self-compacting prematurely at 60-70k tokens",
+				"Wired live working ContextTokens through /api/harness/live so the composer context ring immediately drops visually the moment compact_context or mid-turn auto-compaction runs",
+			},
+		},
+		{
 			Version: "3.3.11",
 			Date:    "2026-12-16",
 			Title:   "Unjess v3.3.11 - Native Browser Visibility Hotfix & Narrow-Column Composer Wrap",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Fixed native Sidebar Browser WebView2 viewport staying hidden in v3.3.10 due to [id$=\"-modal\"] matching the visible quick-spawn button: overlay detection now checks .fixed.inset-0, #unjess-ceramic-dialog-backdrop, #unjess-pin-unlock-overlay, and composer popovers",
 				"Fixed composer Send button and long model names overflowing when dragging the Browser panel wide: #composer-footer-row now wraps cleanly with flexible model truncation and a 440px minimum chat column width",

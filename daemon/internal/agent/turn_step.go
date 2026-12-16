@@ -51,6 +51,9 @@ func (hm *HarnessManager) runPreFlightCompaction(turnCtx context.Context, s *tur
 		if s.lastPromptTokens > estTokens {
 			estTokens = s.lastPromptTokens
 		}
+		hm.liveMu.Lock()
+		s.live.ContextTokens = estTokens
+		hm.liveMu.Unlock()
 		if estTokens >= s.autoCompactTokens && len(s.messages) > 4 && s.autoCompactsThisTurn < 3 {
 			compactBaseOpts := hm.buildTurnChatOptions(s, s.messages, 1800, "low")
 			compacted, summaryUsed, beforeTok, afterTok := compactLiveLoopMessages(turnCtx, compactBaseOpts, s.messages, s.systemPrompt, false)
@@ -59,6 +62,7 @@ func (hm *HarnessManager) runPreFlightCompaction(turnCtx context.Context, s *tur
 				s.autoCompactsThisTurn++
 				s.lastPromptTokens = 0
 				hm.liveMu.Lock()
+				s.live.ContextTokens = afterTok
 				s.live.PlanningSteps = append(s.live.PlanningSteps, map[string]any{
 					"id":     "step_compact_" + generateID(6),
 					"type":   "compaction",
@@ -176,6 +180,7 @@ func (hm *HarnessManager) recoverFromContextOverflow(turnCtx context.Context, s 
 	if recovered && afterTok < beforeTok {
 		s.lastPromptTokens = 0
 		hm.liveMu.Lock()
+		s.live.ContextTokens = afterTok
 		s.live.PlanningSteps = append(s.live.PlanningSteps, map[string]any{
 			"id":     "step_compact_overflow_" + generateID(6),
 			"type":   "compaction",
@@ -195,6 +200,9 @@ func (hm *HarnessManager) recordTurnStepOutcome(s *turnLoopState, thinkStepIdx i
 	s.totalCacheWriteTokens += res.CacheWriteTokens
 	if res.InputTokens > 0 {
 		s.lastPromptTokens = res.InputTokens
+		hm.liveMu.Lock()
+		s.live.ContextTokens = res.InputTokens
+		hm.liveMu.Unlock()
 	}
 
 	thoughtContent := strings.TrimSpace(res.Thinking)

@@ -103,23 +103,6 @@ func computeCompactionBudgets(model string, contextOverride int) (autoCompactTok
 		limit = 32768
 	}
 
-	lower := strings.ToLower(model)
-	// DeepSeek V4.1 Flash advertises a 1M context window, but starts experiencing context rot
-	// and hallucinations well before 250k tokens in long tool-heavy coding sessions.
-	// Compact & prune aggressively earlier so it stays sharp and reliable.
-	if strings.Contains(lower, "deepseek-v4.1-flash") || strings.Contains(lower, "dsflash") {
-		autoCompactTokens = 110000
-		if contextOverride > 0 {
-			if ov := int(float64(limit) * 0.65); ov < autoCompactTokens {
-				autoCompactTokens = ov
-			}
-		}
-		if autoCompactTokens < 16000 {
-			autoCompactTokens = 16000
-		}
-		return autoCompactTokens, 200000, 320000
-	}
-
 	autoCompactTokens = int(float64(limit) * 0.65)
 	if autoCompactTokens > 250000 {
 		autoCompactTokens = 250000

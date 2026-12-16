@@ -1469,13 +1469,14 @@ function computeComposerContextStats(conv) {
   }
 
   // Effective auto-compact ceiling mirrors backend computeCompactionBudgets()
-  let autoBudget = Math.min(250000, Math.max(16000, Math.round(modelLimit * 0.65)));
-  if (activeModLower.includes('deepseek-v4.1-flash') || activeModLower.includes('dsflash')) {
-    autoBudget = 110000;
-  }
+  const autoBudget = Math.min(250000, Math.max(16000, Math.round(modelLimit * 0.65)));
 
   let tokens = 4780; // base system prompt + tool schemas + memory
-  if (conv) {
+  const liveTok = Number(state.liveContextTokens || 0);
+  const useLiveTokens = typeof isAgentRunning !== 'undefined' && isAgentRunning && liveTok > 0 && (!state.liveContextConvId || (conv && conv.id === state.liveContextConvId));
+  if (useLiveTokens) {
+    tokens = liveTok;
+  } else if (conv) {
     const turns = Array.isArray(conv.turns) ? conv.turns : [];
     const startIdx = Math.max(0, Number(conv.compacted_up_to || 0));
     if (conv.compacted_summary) {

@@ -190,6 +190,7 @@ func (hm *HarnessManager) GetLiveTurnState() map[string]any {
 		"status":                    "ok",
 		"running":                   lt.Running,
 		"conv_id":                   lt.ConvID,
+		"context_tokens":            lt.ContextTokens,
 		"agent_mode":                agentMode,
 		"reasoning_effort":          lt.ReasoningEffort,
 		"caveman_mode":              cavemanMode,

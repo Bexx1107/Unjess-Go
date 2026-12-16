@@ -1980,11 +1980,11 @@ func TestTwoStageCompactionAndEightSectionCheckpoint(t *testing.T) {
 func TestModelAwareCompactionBudgetsAndOverflowRecovery(t *testing.T) {
 	// 1. Model-aware budgets: DeepSeek V4.1 Flash compacts earlier (110k) to prevent context-rot hallucinations
 	autoFlash, s1Flash, s2Flash := computeCompactionBudgets("deepseek-v4.1-flash:cloud", 0)
-	if autoFlash != 110000 {
-		t.Errorf("expected deepseek-v4.1-flash autoCompactTokens = 110000, got %d", autoFlash)
+	if autoFlash != 250000 {
+		t.Errorf("expected deepseek-v4.1-flash autoCompactTokens = 250000, got %d", autoFlash)
 	}
-	if s1Flash != 200000 || s2Flash != 320000 {
-		t.Errorf("expected deepseek-v4.1-flash pruning thresholds 200k/320k chars, got %d/%d", s1Flash, s2Flash)
+	if s1Flash != 400000 || s2Flash != 600000 {
+		t.Errorf("expected deepseek-v4.1-flash pruning thresholds 400k/600k chars, got %d/%d", s1Flash, s2Flash)
 	}
 
 	autoGemini, _, _ := computeCompactionBudgets("gemini-3.1-pro", 0)

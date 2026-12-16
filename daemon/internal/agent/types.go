@@ -113,6 +113,7 @@ type PendingPlanApproval struct {
 type LiveTurn struct {
 	Running                 bool                     `json:"running"`
 	ConvID                  string                   `json:"conv_id"`
+	ContextTokens           int                      `json:"context_tokens,omitempty"`
 	StartedAt               time.Time                `json:"-"`
 	Thinking                string                   `json:"thinking"`
 	Text                    string                   `json:"text"`

@@ -629,6 +629,7 @@ func (hm *HarnessManager) handleCompactContextTool(turnCtx context.Context, s *t
 				note += " — " + reason
 			}
 			hm.liveMu.Lock()
+			s.live.ContextTokens = afterTok
 			s.live.PlanningSteps = append(s.live.PlanningSteps, map[string]any{
 				"id":     "step_self_compact_" + generateID(6),
 				"type":   "compaction",
