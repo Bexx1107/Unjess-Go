@@ -574,13 +574,20 @@ func (t *ToolExecutor) truncateAndCacheOutput(command, output string) string {
 		return output
 	}
 
-	// Prepare logs directory: prefer .unjess/logs in workspace root, fallback to ~/.unjess/logs
-	logsDir := filepath.Join(t.WorkspacePath, ".unjess", "logs")
-	if err := os.MkdirAll(logsDir, 0755); err != nil {
+	// Prepare logs directory: prefer global ~/.unjess/logs in standard mode so projects stay clean
+	// (strict workspace sandbox keeps logs inside <workspace>/.unjess/logs).
+	var logsDir string
+	if !t.StrictWorkspaceSandbox {
 		if home, errH := os.UserHomeDir(); errH == nil && home != "" {
-			logsDir = filepath.Join(home, ".unjess", "logs")
-			_ = os.MkdirAll(logsDir, 0755)
+			cand := filepath.Join(home, ".unjess", "logs")
+			if err := os.MkdirAll(cand, 0755); err == nil {
+				logsDir = cand
+			}
 		}
+	}
+	if logsDir == "" {
+		logsDir = filepath.Join(t.WorkspacePath, ".unjess", "logs")
+		_ = os.MkdirAll(logsDir, 0755)
 	}
 
 	counter := atomic.AddUint64(&cmdLogCounter, 1)
@@ -592,10 +599,8 @@ func (t *ToolExecutor) truncateAndCacheOutput(command, output string) string {
 		command, time.Now().Format(time.RFC3339), len(lines), len(output))
 	_ = os.WriteFile(fullLogPath, []byte(header+output), 0644)
 
+	// Always emit the exact absolute path so models never join a relative log path onto a skill directory.
 	relLogPath := fullLogPath
-	if rel, err := filepath.Rel(t.WorkspacePath, fullLogPath); err == nil && !strings.HasPrefix(rel, "..") {
-		relLogPath = filepath.ToSlash(rel)
-	}
 
 	// Line-based head (80 lines) + pointer banner + tail (100 lines)
 	if len(lines) > 180 {

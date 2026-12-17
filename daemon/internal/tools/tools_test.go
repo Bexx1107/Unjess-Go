@@ -681,17 +681,24 @@ func TestToolExecutor_ContextTruncationAndDiskLog(t *testing.T) {
 		t.Errorf("expected tail line 360, got:\n%s", res)
 	}
 
-	// Verify logs directory has the cached file
-	logsDir := filepath.Join(tempDir, ".unjess", "logs")
-	entries, err := os.ReadDir(logsDir)
-	if err != nil || len(entries) == 0 {
-		t.Fatalf("expected log files in %s, err: %v", logsDir, err)
+	// Extract saved log path from banner (prefers global ~/.unjess/logs in standard mode so workspaces stay clean)
+	marker := "Full output saved to "
+	idx := strings.Index(res, marker)
+	if idx == -1 {
+		t.Fatalf("expected log path in banner, got:\n%s", res)
 	}
+	rest := res[idx+len(marker):]
+	endIdx := strings.Index(rest, ". Use ")
+	if endIdx == -1 {
+		t.Fatalf("unterminated log path in banner, got:\n%s", res)
+	}
+	savedLogPath := strings.TrimSpace(rest[:endIdx])
+	defer os.Remove(savedLogPath)
 
 	// Read full log and verify it has all 360 lines
-	logContent, err := os.ReadFile(filepath.Join(logsDir, entries[0].Name()))
+	logContent, err := os.ReadFile(savedLogPath)
 	if err != nil {
-		t.Fatalf("failed reading cached log: %v", err)
+		t.Fatalf("failed reading cached log %s: %v", savedLogPath, err)
 	}
 	if !strings.Contains(string(logContent), "Line 180") || !strings.Contains(string(logContent), "Line 360") {
 		t.Errorf("expected full log to contain intermediate line 180, got len %d", len(logContent))

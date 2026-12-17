@@ -81,13 +81,19 @@ func (tm *TaskManager) StartBackgroundTaskWithOptions(ctx context.Context, wsPat
 		}
 	}
 
-	// Prepare logs directory
-	logsDir := filepath.Join(wsPath, ".unjess", "logs")
-	if err := os.MkdirAll(logsDir, 0755); err != nil {
+	// Prepare logs directory: prefer global ~/.unjess/logs in standard mode so projects stay clean
+	var logsDir string
+	if !strictSandbox {
 		if home, errH := os.UserHomeDir(); errH == nil && home != "" {
-			logsDir = filepath.Join(home, ".unjess", "logs")
-			_ = os.MkdirAll(logsDir, 0755)
+			cand := filepath.Join(home, ".unjess", "logs")
+			if err := os.MkdirAll(cand, 0755); err == nil {
+				logsDir = cand
+			}
 		}
+	}
+	if logsDir == "" {
+		logsDir = filepath.Join(wsPath, ".unjess", "logs")
+		_ = os.MkdirAll(logsDir, 0755)
 	}
 
 	num := atomic.AddUint64(&taskIdCounter, 1)
