@@ -90,10 +90,20 @@ type VersionManifest struct {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.3.13",
+			Date:    "2026-12-18",
+			Title:   "Unjess v3.3.13 - Clean Workspaces (Global Command & Task Logs)",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Stored truncated command and background task logs in global ~/.unjess/logs in standard mode so Unjess no longer creates .unjess/ folders inside every new project (strict workspace sandbox still keeps logs inside the workspace)",
+				"Printed full absolute log paths in command truncation banners so models never join relative .unjess/logs paths onto skill directories",
+			},
+		},
+		{
 			Version: "3.3.12",
 			Date:    "2026-12-16",
 			Title:   "Unjess v3.3.12 - Live Context Ring Sync & 250k DeepSeek V4.1 Flash Budget",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Raised DeepSeek V4.1 Flash auto-compact ceiling from 110k to the standard 1M-model 250k budget (400k/600k char tool pruning) so newer checkpoints like deepseek-v4.1-flash:1214 stop self-compacting prematurely at 60-70k tokens",
 				"Wired live working ContextTokens through /api/harness/live so the composer context ring immediately drops visually the moment compact_context or mid-turn auto-compaction runs",
