@@ -294,7 +294,7 @@ if (Test-Path $repoManifestPath) {
             }
         }
 
-        $repoOut = (($repoManifest | ConvertTo-Json -Depth 10) -replace "\r\n", "\n") + "`n"
+        $repoOut = (($repoManifest | ConvertTo-Json -Depth 10) -replace "`r`n", "`n") + "`n"
         [System.IO.File]::WriteAllText($repoManifestPath, $repoOut, $utf8NoBom)
         Write-Host "  -> Updated version.json (v$ver, UTF-8 no BOM)" -ForegroundColor Green
 
@@ -306,7 +306,7 @@ if (Test-Path $repoManifestPath) {
                 $txt = [System.Text.RegularExpressions.Regex]::Replace($txt, $pattern, $replacements[$pattern])
             }
             if ($useLF) {
-                $txt = ($txt -replace "\r\n", "\n")
+                $txt = ($txt -replace "`r`n", "`n")
             }
             [System.IO.File]::WriteAllText($path, $txt, $utf8NoBom)
             Write-Host "  -> Updated fallback hash/version in $(Split-Path $path -Leaf)" -ForegroundColor Green

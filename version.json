@@ -1,1 +1,521 @@
-{\n    "version":  "3.4.0",\n    "published_at":  "2026-12-23",\n    "channel":  "stable",\n    "download_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/Unjess.exe",\n    "installer_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/Unjess-Setup.exe",\n    "portable_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/Unjess-Portable-win64.zip",\n    "webview2_loader_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/WebView2Loader.dll",\n    "daemon_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjessd.exe",\n    "cli_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjess-cli.exe",\n    "desktop_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjess-linux-desktop-amd64",\n    "desktop_linux_amd64_sha256":  "f416e6d8cdc45c60a6b5bc396410ee56fb99c4229f209d3eb532ce09fbe4209c",\n    "cli_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjess-linux-amd64",\n    "cli_linux_amd64_sha256":  "445e29785e9ade330086806e19a3be15213160f5bca0babefabdbbc1c848e7bf",\n    "cli_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjess-linux-arm64",\n    "cli_linux_arm64_sha256":  "313b22d3d3fcc7692a20ea3d4c6c3ea37074fd0c5223edcc3735e18876f82328",\n    "daemon_linux_amd64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjessd-linux-amd64",\n    "daemon_linux_amd64_sha256":  "d8a39a2c64bd456d0765b5a374875d84bc1cbf96f1dbe96624cb69b072fe842c",\n    "daemon_linux_arm64_url":  "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjessd-linux-arm64",\n    "daemon_linux_arm64_sha256":  "1da1895086d03734b17d72bda0eb689887268dd544386bf0ab48dfb09622327b",\n    "sha256":  "2efe3f3fb5ac895c20d6b0795b495380c9b2748b17423c6a5b28260e8a8a9455",\n    "installer_sha256":  "cb28f1aeb642cd4fc997b520873e5122b5745a9f718eaa15cc251232c2cc97ed",\n    "portable_sha256":  "cf8586b69a952baec672209b652479c0aa56c0a03e82c7361ee0dd1f5c7121d1",\n    "daemon_sha256":  "37ca15bc0f77d0e5c5caa1c625b4b557de6ffe06214e2b144ceb3d9f11b01e95",\n    "cli_sha256":  "f1aa81721f293dd82aa2c737970227e127f65ec9ffa3aead219b37843744e2bd",\n    "desktop_sha256":  "2efe3f3fb5ac895c20d6b0795b495380c9b2748b17423c6a5b28260e8a8a9455",\n    "webview2_loader_sha256":  "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5",\n    "notes":  "Unjess v3.4.0 - Lazy MCP, Dec 2026 APIs, Unified Context, Files Tab, Skill Updates, Rollback \u0026 Hardening.",\n    "changelog":  [\n                      {\n                          "version":  "3.4.0",\n                          "date":  "2026-12-23",\n                          "title":  "Unjess v3.4.0 - Lazy MCP, Dec 2026 APIs, Unified Context, Files Tab, Skill Updates, Rollback \u0026 Hardening",\n                          "tag":  "LATEST",\n                          "changes":  [\n                                          "Switched MCP tool loading to Lazy mode (mcp_search + mcp_call + compact server summaries + deterministic ordering + per-server Lazy/Eager toggle), eliminating ~300k eager schema bloat and per-turn cache busts",\n                                          "Added canonical modelreg catalog and Dec 2026 provider APIs: OpenAI POST /v1/responses + /compact + prompt_cache_options + encrypted_content (gpt-6.3-astra 220k auto-compact under 272K cliff), Anthropic 2026-10-21 adaptive thinking + StopReason + ttl:1h, Gemini x-goog-api-key + finishReason + Interactions API, Ollama think + prompt_eval_cached_count + /api/show + keep_alive, first-class DeepSeek/Z.ai/MiniMax, and no silent tool/effort stripping",\n                                          "Fixed context compaction and unified telemetry: LLM compaction (no deterministic stub) handling parallel tool batches, batch watermark immutability, MaxTokens\u003e=8192 + 120s + tool_choice=none, progress-based auto-compact, frontier CompactOldToolOutput honoring maxLen with global log offload, subagent compaction/usage recording, single Caveman/Ponytail injection, BM25 memory relevance, and matching Popover + Details modal breakdowns",\n                                          "Added Antigravity-style Files inspector tab with pre-DOMPurify local/file:// links, HTTP Range (206) media streaming, ProRes .mov external-player cards, and authenticated shell-free Reveal in Explorer / Open Externally (executable denylist)",\n                                          "Added Skills Auto-Updater (.unjess-skill.json sidecar, Check Updates, Update All, Link Repo, 409 Conflict Diff modal, strict containment \u0026 git protocol guards, slim 96-rune catalog)",\n                                          "Added Version History \u0026 Rollback (~/.unjess/rollback/\u003cver\u003e/ snapshots, GitHub native sha256: digests, downgrade rollback, pinned_version/Unpin, mandatory SHA-256 + PE/ELF update verification, Linux self-update fix, encoded Windows restart, release.yml CI)",\n                                          "Upgraded interactive CLI with zero-dep raw-mode editor, bracketed paste, UTF-8 rune safety, instant / popup + Tab cycling, cached /model autocomplete with fuzzy typo suggestions and --force, -p fix, /skills install fix, and /rollback",\n                                          "Hardened security \u0026 reliability: safe network/PIN defaults, redacted API keys with ClearKeySentinel fix, HMAC session auth on /raw /web-proxy /exec, hardened CORS, SSRF guards, rg --, EvalSymlinks containment, DebugTraceCommand sandbox, RevertHunkInFile traversal fix, AB-BA deadlock fix, scheduler inFlight + cron OR fix, and Rust Job Object + CSPRNG IPC + SmartScreen"\n                                      ]\n                      },\n                      {\n                          "version":  "3.3.13",\n                          "date":  "2026-12-18",\n                          "title":  "Unjess v3.3.13 - Clean Workspaces (Global Command \u0026 Task Logs)",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Stored truncated command and background task logs in global ~/.unjess/logs in standard mode so Unjess no longer creates .unjess/ folders inside every new project (strict workspace sandbox still keeps logs inside the workspace)",\n                                          "Printed full absolute log paths in command truncation banners so models never join relative .unjess/logs paths onto skill directories"\n                                      ]\n                      },\n                      {\n                          "version":  "3.3.12",\n                          "date":  "2026-12-16",\n                          "title":  "Unjess v3.3.12 - Live Context Ring Sync \u0026 250k DeepSeek V4.1 Flash Budget",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Raised DeepSeek V4.1 Flash auto-compact ceiling from 110k to the standard 1M-model 250k budget (400k/600k char tool pruning) so newer checkpoints like deepseek-v4.1-flash:1214 stop self-compacting prematurely at 60-70k tokens",\n                                          "Wired live working ContextTokens through /api/harness/live so the composer context ring immediately drops visually the moment compact_context or mid-turn auto-compaction runs"\n                                      ]\n                      },\n                      {\n                          "version":  "3.3.11",\n                          "date":  "2026-12-16",\n                          "title":  "Unjess v3.3.11 - Native Browser Visibility Hotfix \u0026 Narrow-Column Composer Wrap",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Fixed native Sidebar Browser WebView2 viewport staying hidden in v3.3.10 due to [id$=\"-modal\"] matching the visible quick-spawn button: overlay detection now checks .fixed.inset-0, #unjess-ceramic-dialog-backdrop, #unjess-pin-unlock-overlay, and composer popovers",\n                                          "Fixed composer Send button and long model names overflowing when dragging the Browser panel wide: #composer-footer-row now wraps cleanly with flexible model truncation and a 440px minimum chat column width"\n                                      ]\n                      },\n                      {\n                          "version":  "3.3.10",\n                          "date":  "2026-12-15",\n                          "title":  "Unjess v3.3.10 - Full-Width Resizable Browser \u0026 Inspector Panel",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Removed the hardcoded 960px max-width cap on the right Browser/Inspector panel: you can now drag it up to 85% of the window width (leaving a 300px minimum for chat)",\n                                          "Switched the right inspector resizer to pointer capture so fast dragging over the embedded WebView2 browser never drops",\n                                          "Fixed Delete Conversation and other confirmation/modal dialogs rendering underneath the native Sidebar Browser WebView2 window by automatically hiding the native browser child HWND whenever any modal or overlay is open"\n                                      ]\n                      },\n                      {\n                          "version":  "3.3.9",\n                          "date":  "2026-12-15",\n                          "title":  "Unjess v3.3.9 - Huge User Message Collapse \u0026 Chat Paint Containment",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Fixed WebView2 layout/rasterizer glitches when pasting huge multi-megabyte user messages: messages over 4 KB now render a fast 1,200-char preview with overflow-wrap: anywhere and a scrollable Show more toggle (while Copy still copies the full text)",\n                                          "Enforced overflow-x: hidden and CSS paint containment on #messages-container so chat bubbles can never bleed over the top header bar"\n                                      ]\n                      },\n                      {\n                          "version":  "3.3.8",\n                          "date":  "2026-12-15",\n                          "title":  "Unjess v3.3.8 - Local Model Context Limit, Live Date Grounding \u0026 Deeper Web Search",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Fixed composer context window popover showing 200k for local Ollama models (e.g. nemotron-3.5-bolt, lfm3, ornith): frontend now defaults to 32k matching the Go backend and respects context_window_override",\n                                          "Injected dynamic daily Current date (YYYY-MM-DD, cache-stable all day) into Chat, Freehand, and Coding system prompts so models stop searching outdated years like 2024",\n                                          "Improved web_search tool results and guidance so models follow up with read_url on top result pages whenever search snippets lack the actual facts"\n                                      ]\n                      },\n                      {\n                          "version":  "3.3.7",\n                          "date":  "2026-12-15",\n                          "title":  "Unjess v3.3.7 - Mobile Companion Same-Origin API \u0026 Security PIN Unlock",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Fixed Mobile Companion blank Projects/Chats/Models when accessed over non-9757 ports, Tailscale Serve, or reverse proxies: API_BASE now uses same-origin relative /api/* requests for all HTTP/HTTPS origins",\n                                          "Wired up end-to-end Mobile Security PIN protection: saving a PIN in Settings enables PIN auth for remote/proxied clients while keeping local Desktop loopback exempt, and mobile browsers now show a Security PIN unlock prompt that stores and sends X-Pin automatically"\n                                      ]\n                      },\n                      {\n                          "version":  "3.3.6",\n                          "date":  "2026-12-15",\n                          "title":  "Unjess v3.3.6 - Mobile Companion iPhone/Narrow-Screen UI Fix",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Fixed Mobile Companion composer overflow on narrow phone screens (iPhone): composer footer now wraps cleanly into 2 rows with full-width Select Model pill and pinned Send button",\n                                          "Fixed mobile popovers (#model-menu, #exec-policy-popover, #composer-context-popover) staying cleanly inside viewport bounds and prevented iOS Safari auto-zoom on textarea focus",\n                                          "Fixed top header clipping the Unjess brand title on narrow mobile viewports (\u003c= 520px) by hiding the version pill and tightening icon spacing",\n                                          "Hardened headless Chrome startup flags and timeout for Linux CI stability"\n                                      ]\n                      },\n                      {\n                          "version":  "3.3.5",\n                          "date":  "2026-12-15",\n                          "title":  "Unjess v3.3.5 - Mobile Companion Wi-Fi Fix \u0026 Native Sidebar Browser Routing",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Fixed Mobile Companion \u0026 Remote Access not reachable over Wi-Fi/LAN: unjessd now automatically binds to 0.0.0.0 when mobile_enabled is true and exempts /assets/ from PIN auth so modular UI CSS/JS loads cleanly on mobile",\n                                          "Fixed browser_use spawning standalone headless Chrome (~50% of runs when LLMs pass headless:true/false) instead of using Unjess Desktop\u0027s built-in Sidebar WebView2 browser",\n                                          "Fixed Windows headless Chrome cleanup in BrowserUseSession.Close() to terminate the full child process tree (taskkill /F /T) instead of leaving orphan renderer processes"\n                                      ]\n                      },\n                      {\n                          "version":  "3.3.4",\n                          "date":  "2026-12-15",\n                          "title":  "Unjess v3.3.4 - Token-Based Between-Turn Auto-Compaction Fix",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Fixed auto-compaction not firing between turns when the composer context ring reached 100% on heavy multi-tool conversations (\u003c25 turns): turn startup now triggers CompactConversation() whenever uncompacted conversation tokens reach the model\u0027s safe auto-compact budget and logs the compaction step in the turn timeline"\n                                      ]\n                      },\n                      {\n                          "version":  "3.3.3",\n                          "date":  "2026-12-14",\n                          "title":  "Unjess v3.3.3 - Zero Hardcoded Skills \u0026 MCP Server Presets",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Removed hardcoded builtin/preinstalled skills (reverse-engineer-anything, browser-use) and seeding logic so only user-installed skills in ~/.unjess/skills/ and .agents/skills/ are discovered",\n                                          "Removed hardcoded MCP server presets (rea, filesystem, github, fetch) from Go daemon, CLI, and Desktop UI while preserving full custom server configuration in ~/.unjess/mcp.json",\n                                          "Cleaned up preset UI cards, badges, and fallback prompts across index.html, skills-mcp.js, approvals.js, and tools/cli descriptions"\n                                      ]\n                      },\n                      {\n                          "version":  "3.3.2",\n                          "date":  "2026-12-14",\n                          "title":  "Unjess v3.3.2 - Complete Go Core Modularization \u0026 Linux CI Headless Fix",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Decomposed the remaining large Go production files across internal/frontier/ (5 modules), internal/config/ (3 modules), internal/tools/definitions*.go (5 modules), internal/agent/manager \u0026 subagents, and internal/agent/turn*.go",\n                                          "Extracted RunAgentTurn iteration phases and tool execution handlers into turn_step.go and turn_tools.go with new unit tests in turn_test.go",\n                                          "Added --no-sandbox and --disable-dev-shm-usage for headless Chromium on Linux CI and refreshed README architecture docs and v3.3.1 desktop UI screenshot"\n                                      ]\n                      },\n                      {\n                          "version":  "3.3.1",\n                          "date":  "2026-12-14",\n                          "title":  "Unjess v3.3.1 - 100% Offline Vendored UI, Decomposed Agent Loop \u0026 GitHub CI",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Vendored Tailwind CSS, Lucide, Marked, DOMPurify, Highlight.js, and Mermaid locally under /assets/vendor/ with zero external CDN requests on startup",\n                                          "Decomposed RunAgentTurn setup and pre-exit verification guards into turn_setup.go and turn_guards.go with dedicated unit test coverage",\n                                          "Added GitHub Actions CI (.github/workflows/ci.yml) verifying Go tests, offline Web UI / JS checks, and Rust desktop compilation on every push and PR"\n                                      ]\n                      },\n                      {\n                          "version":  "3.3.0",\n                          "date":  "2026-12-14",\n                          "title":  "Unjess v3.3.0 - Modular Architecture Refactoring",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Split the monolithic 17,900-line embedded_index.html into modular HTML, CSS (9 stylesheets), and classic JS (24 modules) served via go:embed all:web",\n                                          "Modularized the Rust desktop shell (crates/unjess-desktop) into focused modules (types, daemon, cdp, bridge, main)",\n                                          "Refactored Go daemon monoliths (agent.go, tools.go, server.go, cli/commands.go, and frontier/security/skills/config/codeintel/mcp) into cohesive domain files with zero behavioral regressions"\n                                      ]\n                      },\n                      {\n                          "version":  "3.2.10",\n                          "date":  "2026-12-13",\n                          "title":  "Unjess v3.2.10 - Running Background Tasks Pill, Chat Links in Sidebar Browser \u0026 Browser Awareness",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Added a live Running Background Tasks pill \u0026 popover (with 1-click Cancel Task / Stop button) in the composer whenever background servers or processes are active",\n                                          "Clicking any http:// or https:// link inside chat messages now opens directly in Unjess\u0027s built-in Sidebar Browser",\n                                          "Made browser_use always available in Coding mode with a natural, non-nagging system prompt note so the agent knows it can open/screenshot live previews when helpful without spamming on routine edits"\n                                      ]\n                      },\n                      {\n                          "version":  "3.2.9",\n                          "date":  "2026-12-13",\n                          "title":  "Unjess v3.2.9 - Composer Turbo / Review Execution Permission Selector",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Added a sleek Turbo / Review permission selector right next to the model picker in the composer (Turbo runs commands automatically by default; Review asks for your approval before executing shell commands across Coding and Freehand modes)"\n                                      ]\n                      },\n                      {\n                          "version":  "3.2.8",\n                          "date":  "2026-12-13",\n                          "title":  "Unjess v3.2.8 - Compact Heavy Turns Fix, Live Thinking Stream \u0026 Cleaner Composer",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Fixed Compact button doing nothing on 2-3 turn chats containing a giant tool-heavy turn (\u003e32 KB) by advancing the compaction cutoff past completed heavy turns",\n                                          "Fixed live Thinking stream not displaying while running (always renders .thinking-stream-pre, auto-opens active thinking block, and updates its live timer)",\n                                          "Removed the stacked Freehand and Context-full banners above the composer so the UI stays clean (Freehand tooltip + red context ring are sufficient)"\n                                      ]\n                      },\n                      {\n                          "version":  "3.2.7",\n                          "date":  "2026-12-13",\n                          "title":  "Unjess v3.2.7 - Freehand Mode (Frontier), Live Resource Meter \u0026 Self-Compaction Tool",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Added Freehand Mode (pill next to Coding/Chat + /freehand) with a frontier-models-only advisory notice, ultra-lean ~200-word runtime prompt, and just 2 tools (run_command + compact_context)",\n                                          "Added a live resource meter ([Meter: ctx | cost | time | step]) appended to tool results across all modes without busting the KV prompt cache",\n                                          "Added model-callable compact_context tool across Coding and Freehand modes so the agent can proactively compact its own context after major research phases"\n                                      ]\n                      },\n                      {\n                          "version":  "3.2.6",\n                          "date":  "2026-12-13",\n                          "title":  "Unjess v3.2.6 - Prompt Caching, Cache-Hit Tracking \u0026 Prefix Stability",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Enabled Anthropic prompt caching (cache_control: ephemeral on system prompt, tool definitions, and rolling message history) for up to 90-95% input cost savings on long agent loops",\n                                          "Parsed real cache hit/write tokens across Anthropic, OpenAI/OpenRouter/Qwen/Kimi, DeepSeek, and Google Gemini, with cache-adjusted cost and savings tracking",\n                                          "Reordered dynamic workspace/git overview after the static system prompt prefix so KV prompt caches stay hot across turns, and added Cache Hit % \u0026 Savings to the Usage \u0026 Cost dashboard"\n                                      ]\n                      },\n                      {\n                          "version":  "3.2.5",\n                          "date":  "2026-12-13",\n                          "title":  "Unjess v3.2.5 - December 2026 Model Catalog, 1M Context Limits \u0026 Popover Details Fix",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Updated cloud model catalog, context windows, and pricing for December 2026 releases: Gemini 4 Carbon \u0026 Neon (1M), Claude 5.5 Opus/Sonnet/Haiku (1M), GPT-6.3 Astra (1M), Qwen 4 Max \u0026 35B-A3B (1M), DeepSeek V4/V4.1 (1M), Kimi K3.1 Pro (1M), GLM-5.3 (1M), Mistral Large 4 (1M), and Grok 4.7 (500k) / 4.3 (1M)",\n                                          "Fixed the Details button inside the composer Context Window popover so it opens the full Usage \u0026 Context modal",\n                                          "Wired model switching (setModel) to immediately refresh the composer context ring and auto-compact budget"\n                                      ]\n                      },\n                      {\n                          "version":  "3.2.4",\n                          "date":  "2026-12-13",\n                          "title":  "Unjess v3.2.4 - Disk-Saved Pasted Images, DeepSeek Flash Compaction \u0026 Composer Context Ring",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Saved all Ctrl+V pasted and attached images to .unjess_attachments/ on disk with exact original bytes and injected their saved_path into the agent prompt",\n                                          "Lowered DeepSeek V4.1 Flash auto-compaction ceiling to 110k tokens (and earlier 200k/320k char tool pruning) to prevent context-rot hallucinations",\n                                          "Replaced the standalone Compact button with a circular context-window ring icon \u0026 popover inside the composer (with Compact Now, New Chat, and Auto-Compact toggle) plus an inline warning bar when context gets full"\n                                      ]\n                      },\n                      {\n                          "version":  "3.2.3",\n                          "date":  "2026-12-09",\n                          "title":  "Unjess v3.2.3 - Frameless Custom Desktop Title Bar",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Replaced the native Windows title bar with a unified frameless header bar featuring integrated minimize, maximize/restore, and close controls",\n                                          "Added native window dragging across empty header space, double-click to maximize/restore, and automatic maximize icon sync with Windows Snap"\n                                      ]\n                      },\n                      {\n                          "version":  "3.2.2",\n                          "date":  "2026-12-09",\n                          "title":  "Unjess v3.2.2 - Matte Ceramic Polish (Model Dropdown \u0026 Active Chat Pill)",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Fixed overlapping/transparent sticky group headers when scrolling the Model Selector dropdown",\n                                          "Removed the curved left white edge on active sidebar conversation rows for a cleaner raised ceramic pill"\n                                      ]\n                      },\n                      {\n                          "version":  "3.2.1",\n                          "date":  "2026-12-09",\n                          "title":  "Unjess v3.2.1 - Skills Library Search, Scope Filter \u0026 Sorting",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Added instant client-side search (by name, description, #triggers, scope, or repo), scope filter (All / Workspace / Global / Preinstalled), and sorting (Name A-Z, Name Z-A, Scope, Most Triggers) to the Skills Library"\n                                      ]\n                      },\n                      {\n                          "version":  "3.2.0",\n                          "date":  "2026-12-09",\n                          "title":  "Unjess v3.2.0 - Matte Ceramic UI Redesign (Dark \u0026 Light) \u0026 Live-Streaming Performance Fix",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Complete Matte Ceramic Desktop UI redesign with Volcanic Basalt (Dark) and Kiln Porcelain (Light) themes in Settings \u003e Display, custom ceramic dialogs replacing native browser popups, and 100% feature parity",\n                                          "Fixed severe UI lag during long AI runs: fixed updateLiveTurnDOM fast path, stopped running Highlight.js/Mermaid mid-stream, added live poll in-flight guard \u0026 hidden-tab skip, and slimmed /api/harness/live payloads"\n                                      ]\n                      },\n                      {\n                          "version":  "3.1.10",\n                          "date":  "2026-12-09",\n                          "title":  "Unjess v3.1.10 - Distinct Question Notification Sound",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Added a distinct 3-note rising chime when Unjess asks you a question (separate from the completion chime), plus Test Done and Test Question buttons in Settings"\n                                      ]\n                      },\n                      {\n                          "version":  "3.1.9",\n                          "date":  "2026-12-09",\n                          "title":  "Unjess v3.1.9 - Scheduled Task Model \u0026 New-Chat Option, Plus Sidebar Drag-to-Reorder",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Added per-task Primary Model selection (with automatic provider routing) and an opt-in \u0027Create a new chat in project on each run\u0027 option for Scheduled Tasks, plus an Open Chat button on task cards",\n                                          "Added drag-to-reorder for Projects and Workspace Folders in the sidebar with glowing drop-position highlight indicators and persistent ordering"\n                                      ]\n                      },\n                      {\n                          "version":  "3.1.8",\n                          "date":  "2026-12-09",\n                          "title":  "Unjess v3.1.8 - UI Responsiveness, Optimistic Updates \u0026 Daemon State Optimization",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Made opening chats and moving/renaming projects instant via optimistic UI updates, DocumentFragment batching, and deferred syntax/Mermaid hydration",\n                                          "Scoped Lucide icon rendering and added a global \u003c0.1ms short-circuit, eliminated duplicate sidebar rebuilds, and stopped rendering hidden Files/Browser tabs on chat switches",\n                                          "Switched daemon state persistence to compact JSON (~3x faster, ~40% smaller), throttled .bak writes to 60s, and moved disk/Git/MCP scans outside hm.mu.RLock()"\n                                      ]\n                      },\n                      {\n                          "version":  "3.1.7",\n                          "date":  "2026-12-08",\n                          "title":  "Unjess v3.1.7 - Context Overflow Guard, Byte-Capped Tool Output \u0026 Universal Recovery",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Fixed prompt-too-long crashes (e.g. 1.4M+ tokens on early turns) caused by minified/base64 lines bypassing run_command and read_file truncation",\n                                          "Added hard 120 KB output budget \u0026 4,000-char line cap to read_file and enforced 30 KB byte fallback on line-truncated run_command outputs",\n                                          "Added pre-flight hard context ceiling (80% of model limit) and universal overflow recovery that trims oversized tool outputs even on step 1-2"\n                                      ]\n                      },\n                      {\n                          "version":  "3.1.6",\n                          "date":  "2026-12-08",\n                          "title":  "Unjess v3.1.6 - Non-Destructive Compaction, Workspace Folders, Project Renaming, Quick Chats \u0026 Completion Sound",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Fixed auto-compaction wiping visible chat transcripts on long conversations: all original turns now remain scrollable while LLM context compacts cleanly in the background",\n                                          "Fixed Quick Chats being treated as projects: clicking \u0027+\u0027 starts a lightweight Quick Chat immediately, uses a shared scratchpad without spawning per-chat folders, and stays isolated across reloads",\n                                          "Added default-on completion sound notification (Web Audio chime) when Unjess finishes a request, with Settings toggle and Test button",\n                                          "Added collapsible Workspace Folders (grouping related projects via drag-and-drop or move button) and custom project display renaming in the sidebar without renaming folders on disk"\n                                      ]\n                      },\n                      {\n                          "version":  "3.1.5",\n                          "date":  "2026-11-28",\n                          "title":  "Unjess v3.1.5 - Clean Minimalist Header, Gemma 4 Native Tool Call Parser \u0026 Thinking Off Control",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Removed top-bar and chat sub-header clutter (version/engine status pills, workspace dropdown, git badge, and secondary chat header bar) for a distraction-free chat view",\n                                          "Added native Gemma 4 \u003c|tool_call\u003ecall:NAME{...}\u003ctool_call|\u003e parser, chat_template_kwargs: {enable_thinking: false} when Thinking is set to Off, and automatic tool-call continuation in Chat mode"\n                                      ]\n                      },\n                      {\n                          "version":  "3.1.4",\n                          "date":  "2026-11-28",\n                          "title":  "Unjess v3.1.4 - Rich Markdown, Syntax Highlighting, Mermaid \u0026 Sandboxed HTML UI Widgets",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Upgraded chat response renderer to GFM Markdown (marked + DOMPurify) with Highlight.js syntax highlighting, Copy \u0026 Collapse buttons on code blocks, GitHub-style Callout Alerts, and Mermaid.js diagrams",\n                                          "Added render_ui_widget tool and fenced widget block renderer to display rich interactive HTML/CSS/SVG/JS cards safely inside auto-resizing sandboxed iframes"\n                                      ]\n                      },\n                      {\n                          "version":  "3.1.3",\n                          "date":  "2026-11-26",\n                          "title":  "Unjess v3.1.3 - Project Removal with Confirmation Dialog \u0026 Hidden-by-Default Right Sidebar",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Added project removal button (trash icon) on project folders in the left sidebar and workspace switcher dropdown with a dedicated confirmation modal before removing the project and its chat sessions",\n                                          "Changed the Right Inspector sidebar (Diffs | Browser | Controls) to start hidden by default on startup for a cleaner, distraction-free chat workspace (still opens on demand or when toggling Browser / Inspector)"\n                                      ]\n                      },\n                      {\n                          "version":  "3.1.2",\n                          "date":  "2026-11-26",\n                          "title":  "Unjess v3.1.2 - Automatic Update Polling, Top-Bar Restart \u0026 Update Button \u0026 Quick Chats Fix",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Added prominent one-click \u0027Restart \u0026 Update (vX.Y.Z)\u0027 button directly in the top header bar whenever a new version is available",\n                                          "Added automatic background update polling (on startup and every 15 minutes) across both unjess.si and the GitHub release manifest so new releases appear automatically",\n                                          "Fixed Quick Chats being absorbed into the Projects folder tree when given custom titles or reloaded across daemon restarts",\n                                          "Synchronized both Unjess.exe and unjess-desktop.exe sibling binaries during in-app updates with automatic .old backup cleanup on restart"\n                                      ]\n                      },\n                      {\n                          "version":  "3.1.1",\n                          "date":  "2026-11-25",\n                          "title":  "Unjess v3.1.1 - Response Clarity, Cross-Turn Memory Retention, Model Search \u0026 Starred Favorites",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Eliminated cross-turn tool history amnesia: buildConversationHistoryMessages now preserves all file-mutating tool calls and final verification steps instead of dropping calls after step 12",\n                                          "Fixed CompactConversation live-turn struct extraction, auto-attached PLAN.md into \u003cworkspace_overview\u003e, and silenced pre-exit scratch cleanup so internal checks never hijack user-facing replies",\n                                          "Added Antigravity / OpenCode communication \u0026 work-efficiency protocol (direct answer first, clear \u0027What Works vs. What Is Missing\u0027 structure, batched commands, and no unsolicited desktop GUI hijacking)",\n                                          "Added instant multi-token Model Search, Starred model pinning (persisted to config.yaml), GFM Markdown table/list/link renderer, and separate \u0027Ollama Cloud (Local)\u0027 vs. \u0027Ollama API\u0027 routing"\n                                      ]\n                      },\n                      {\n                          "version":  "3.1.0",\n                          "date":  "2026-11-24",\n                          "title":  "Unjess v3.1.0 - Native Sidebar Browser (WebView2), Persistent Sessions \u0026 Transient Retry Hardening",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Added embedded Native Sidebar Browser (child WebView2) docked in the Right Inspector (Diffs | Browser | Controls) - zero iframe restrictions, real GPU rendering, persistent logins, and no headless CDP bot flags",\n                                          "Added instant multi-token Model Search (with Arrow/Enter keyboard navigation) and Starred Favorites (Starred always pinned to the top across selectors and persisted to config.yaml)",\n                                          "Separated local Ollama Cloud (:cloud) models into \u0027Ollama Cloud (Local)\u0027 routed via local localhost:11434 vs direct \u0027Ollama API\u0027 (ollama.com)",\n                                          "Added automatic exponential backoff retries for transient upstream LLM errors (503, 429, 502, 504, 529), orphaned workspace pruning, workspace removal endpoints, and skill folder frontmatter normalization"\n                                      ]\n                      },\n                      {\n                          "version":  "3.0.9",\n                          "date":  "2026-11-20",\n                          "title":  "Unjess v3.0.9 - Workspace Context Isolation \u0026 Opt-In Strict Workspace Sandbox",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Scoped buildRecentSessionsSummary strictly to the active workspace so unrelated project sessions and snippets no longer leak into prompts",\n                                          "Changed memory_save default scope to \u0027workspace\u0027 and enforced exact normalized workspace boundaries in SearchMemories and FormatForSystemPrompt",\n                                          "Added opt-in Strict Workspace Sandbox toggle (OFF by default in Settings, Right Inspector Controls, and CLI /sandbox) locking reads, writes, searches, visual QA, and shell command paths strictly to the active workspace"\n                                      ]\n                      },\n                      {\n                          "version":  "3.0.8",\n                          "date":  "2026-11-20",\n                          "title":  "Unjess v3.0.8 - Collapsible Sidebar Folders \u0026 Sections + Finish-Reply Scroll Fix",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Made individual project folders collapsible so nested conversations under each workspace can be toggled cleanly with persistent state",\n                                          "Added collapsible Projects and Quick Chats section headers to hide sidebar clutter while preserving workspace conversation grouping",\n                                          "Fixed chat viewport jumping up to the user prompt or top of thread when AI finishes replying (removed off-layout content-visibility sizing drift, added overflow-anchor: none, and tracked user scroll intent)"\n                                      ]\n                      },\n                      {\n                          "version":  "3.0.7",\n                          "date":  "2026-11-18",\n                          "title":  "Unjess v3.0.7 - Model-Aware Auto-Compaction, 250k Context Ceiling \u0026 Overflow Recovery",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Wired model-aware auto-compaction honoring enable_compaction (~65% of model context, capped at 250k tokens on 1M+ windows like DeepSeek V4.1 Flash and Gemini)",\n                                          "Connected KV-cache-friendly warm-prefix LLM summarization (with deterministic 8-section fallback) and auto-compacts conversation history beyond 24 turns instead of dropping turns silently",\n                                          "Scaled intra-turn tool pruning thresholds proportionally per model and added automatic context_length_exceeded overflow recovery"\n                                      ]\n                      },\n                      {\n                          "version":  "3.0.6",\n                          "date":  "2026-11-18",\n                          "title":  "Unjess v3.0.6 - Bundle WebView2Loader.dll in Windows Installer \u0026 Portable ZIP",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Embedded WebView2Loader.dll inside Unjess-Setup.exe so Unjess.exe launches cleanly after installation without missing DLL errors",\n                                          "Added dynamic Windows Known-Folder Desktop shortcut resolution (supports OneDrive Desktop redirection) and explicit install path confirmation",\n                                          "Published self-contained Unjess-Portable-win64.zip with Unjess.exe, WebView2Loader.dll, unjessd.exe, and unjess-cli.exe side-by-side"\n                                      ]\n                      },\n                      {\n                          "version":  "3.0.5",\n                          "date":  "2026-11-15",\n                          "title":  "Unjess v3.0.5 - Fresh Desktop Shell Build, Resource Version \u0026 Installer Sync",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Rebuilt Unjess.exe desktop shell and embedded UI fallback from current source instead of legacy v2.9.0/v3.0.0 assets",\n                                          "Updated Windows PE resource version metadata in Unjess.exe, unjessd.exe, and unjess-cli.exe from v2.9.6/v3.0.4 to v3.0.5",\n                                          "Synchronized installer scripts, version manifests, and Caddy/unjess.si release redirects with SHA-256 verified v3.0.5 binaries"\n                                      ]\n                      },\n                      {\n                          "version":  "3.0.4",\n                          "date":  "2026-11-15",\n                          "title":  "Unjess v3.0.4 - Ollama API UI Rename \u0026 Provider Selection Persistence Fix",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Renamed \u0027Ollama Cloud\u0027 labels to \u0027Ollama API\u0027 across Settings, model selectors, and backend model discovery",\n                                          "Fixed setModel() and Save All Settings resetting Active LLM Provider from ollama-api back to local ollama when selecting hosted Ollama API models",\n                                          "Preserved ollama-api selection across syncs/saves when an Ollama API key is configured, and added automatic :cloud fallback to OllamaAPIBaseURL when local Ollama is offline"\n                                      ]\n                      },\n                      {\n                          "version":  "3.0.3",\n                          "date":  "2026-11-15",\n                          "title":  "Unjess v3.0.3 - Ollama Cloud Routing \u0026 Live Model Discovery Fix",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Preserved explicit ollama-api provider in DetectProvider so :cloud and hosted Ollama Cloud models route to OllamaAPIBaseURL instead of local Ollama or Qwen",\n                                          "Added live Ollama Cloud (/api/tags) Bearer-authenticated model discovery and normalized Ollama Cloud base URL handling",\n                                          "Added dedicated Ollama Cloud Base URL Fetch button and accurate per-endpoint model counts in Settings"\n                                      ]\n                      },\n                      {\n                          "version":  "3.0.2",\n                          "date":  "2026-11-07",\n                          "title":  "Unjess v3.0.2 - Prototype Rewrite in Go and Rust Wry",\n                          "tag":  "UPDATE",\n                          "changes":  [\n                                          "Go daemon (unjessd) and Rust Wry desktop wrapper with ~10 MB combined footprint",\n                                          "Multi-provider routing: local/cloud Ollama and direct provider APIs (Anthropic, OpenAI, Gemini)",\n                                          "ReAct agent loop with fuzzy JSON argument auto-repair for common LLM syntax slip-ups",\n                                          "Model Context Protocol (MCP) client and custom skills execution",\n                                          "Persistent file-based workspace memory and session tracking"\n                                      ]\n                      }\n                  ]\n}
+{
+    "version": "3.4.0",
+    "published_at": "2026-12-23",
+    "channel": "stable",
+    "download_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/Unjess.exe",
+    "installer_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/Unjess-Setup.exe",
+    "portable_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/Unjess-Portable-win64.zip",
+    "webview2_loader_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/WebView2Loader.dll",
+    "daemon_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjessd.exe",
+    "cli_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjess-cli.exe",
+    "desktop_linux_amd64_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjess-linux-desktop-amd64",
+    "desktop_linux_amd64_sha256": "f416e6d8cdc45c60a6b5bc396410ee56fb99c4229f209d3eb532ce09fbe4209c",
+    "cli_linux_amd64_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjess-linux-amd64",
+    "cli_linux_arm64_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjess-linux-arm64",
+    "daemon_linux_amd64_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjessd-linux-amd64",
+    "daemon_linux_arm64_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjessd-linux-arm64",
+    "sha256": "2efe3f3fb5ac895c20d6b0795b495380c9b2748b17423c6a5b28260e8a8a9455",
+    "installer_sha256": "cb28f1aeb642cd4fc997b520873e5122b5745a9f718eaa15cc251232c2cc97ed",
+    "portable_sha256": "cf8586b69a952baec672209b652479c0aa56c0a03e82c7361ee0dd1f5c7121d1",
+    "daemon_sha256": "37ca15bc0f77d0e5c5caa1c625b4b557de6ffe06214e2b144ceb3d9f11b01e95",
+    "cli_sha256": "f1aa81721f293dd82aa2c737970227e127f65ec9ffa3aead219b37843744e2bd",
+    "desktop_sha256": "2efe3f3fb5ac895c20d6b0795b495380c9b2748b17423c6a5b28260e8a8a9455",
+    "webview2_loader_sha256": "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5",
+    "notes": "Unjess v3.4.0 - Lazy MCP, Dec 2026 APIs, Unified Context, Files Tab, Skill Updates, Rollback & Hardening.",
+    "changelog": [
+        {
+            "version": "3.4.0",
+            "date": "2026-12-23",
+            "title": "Unjess v3.4.0 - Lazy MCP, Dec 2026 APIs, Unified Context, Files Tab, Skill Updates, Rollback & Hardening",
+            "tag": "LATEST",
+            "changes": [
+                "Switched MCP tool loading to Lazy mode (mcp_search + mcp_call + compact server summaries + deterministic ordering + per-server Lazy/Eager toggle), eliminating ~300k eager schema bloat and per-turn cache busts",
+                "Added canonical modelreg catalog and Dec 2026 provider APIs: OpenAI POST /v1/responses + /compact + prompt_cache_options + encrypted_content (gpt-6.3-astra 220k auto-compact under 272K cliff), Anthropic 2026-10-21 adaptive thinking + StopReason + ttl:1h, Gemini x-goog-api-key + finishReason + Interactions API, Ollama think + prompt_eval_cached_count + /api/show + keep_alive, first-class DeepSeek/Z.ai/MiniMax, and no silent tool/effort stripping",
+                "Fixed context compaction and unified telemetry: LLM compaction (no deterministic stub) handling parallel tool batches, batch watermark immutability, MaxTokens>=8192 + 120s + tool_choice=none, progress-based auto-compact, frontier CompactOldToolOutput honoring maxLen with global log offload, subagent compaction/usage recording, single Caveman/Ponytail injection, BM25 memory relevance, and matching Popover + Details modal breakdowns",
+                "Added Antigravity-style Files inspector tab with pre-DOMPurify local/file:// links, HTTP Range (206) media streaming, ProRes .mov external-player cards, and authenticated shell-free Reveal in Explorer / Open Externally (executable denylist)",
+                "Added Skills Auto-Updater (.unjess-skill.json sidecar, Check Updates, Update All, Link Repo, 409 Conflict Diff modal, strict containment & git protocol guards, slim 96-rune catalog)",
+                "Added Version History & Rollback (~/.unjess/rollback/<ver>/ snapshots, GitHub native sha256: digests, downgrade rollback, pinned_version/Unpin, mandatory SHA-256 + PE/ELF update verification, Linux self-update fix, encoded Windows restart, release.yml CI)",
+                "Upgraded interactive CLI with zero-dep raw-mode editor, bracketed paste, UTF-8 rune safety, instant / popup + Tab cycling, cached /model autocomplete with fuzzy typo suggestions and --force, -p fix, /skills install fix, and /rollback",
+                "Hardened security & reliability: safe network/PIN defaults, redacted API keys with ClearKeySentinel fix, HMAC session auth on /raw /web-proxy /exec, hardened CORS, SSRF guards, rg --, EvalSymlinks containment, DebugTraceCommand sandbox, RevertHunkInFile traversal fix, AB-BA deadlock fix, scheduler inFlight + cron OR fix, and Rust Job Object + CSPRNG IPC + SmartScreen"
+            ]
+        },
+        {
+            "version": "3.3.13",
+            "date": "2026-12-18",
+            "title": "Unjess v3.3.13 - Clean Workspaces (Global Command & Task Logs)",
+            "tag": "UPDATE",
+            "changes": [
+                "Stored truncated command and background task logs in global ~/.unjess/logs in standard mode so Unjess no longer creates .unjess/ folders inside every new project (strict workspace sandbox still keeps logs inside the workspace)",
+                "Printed full absolute log paths in command truncation banners so models never join relative .unjess/logs paths onto skill directories"
+            ]
+        },
+        {
+            "version": "3.3.12",
+            "date": "2026-12-16",
+            "title": "Unjess v3.3.12 - Live Context Ring Sync & 250k DeepSeek V4.1 Flash Budget",
+            "tag": "UPDATE",
+            "changes": [
+                "Raised DeepSeek V4.1 Flash auto-compact ceiling from 110k to the standard 1M-model 250k budget (400k/600k char tool pruning) so newer checkpoints like deepseek-v4.1-flash:1214 stop self-compacting prematurely at 60-70k tokens",
+                "Wired live working ContextTokens through /api/harness/live so the composer context ring immediately drops visually the moment compact_context or mid-turn auto-compaction runs"
+            ]
+        },
+        {
+            "version": "3.3.11",
+            "date": "2026-12-16",
+            "title": "Unjess v3.3.11 - Native Browser Visibility Hotfix & Narrow-Column Composer Wrap",
+            "tag": "UPDATE",
+            "changes": [
+                "Fixed native Sidebar Browser WebView2 viewport staying hidden in v3.3.10 due to [id$=\"-modal\"] matching the visible quick-spawn button: overlay detection now checks .fixed.inset-0, #unjess-ceramic-dialog-backdrop, #unjess-pin-unlock-overlay, and composer popovers",
+                "Fixed composer Send button and long model names overflowing when dragging the Browser panel wide: #composer-footer-row now wraps cleanly with flexible model truncation and a 440px minimum chat column width"
+            ]
+        },
+        {
+            "version": "3.3.10",
+            "date": "2026-12-15",
+            "title": "Unjess v3.3.10 - Full-Width Resizable Browser & Inspector Panel",
+            "tag": "UPDATE",
+            "changes": [
+                "Removed the hardcoded 960px max-width cap on the right Browser/Inspector panel: you can now drag it up to 85% of the window width (leaving a 300px minimum for chat)",
+                "Switched the right inspector resizer to pointer capture so fast dragging over the embedded WebView2 browser never drops",
+                "Fixed Delete Conversation and other confirmation/modal dialogs rendering underneath the native Sidebar Browser WebView2 window by automatically hiding the native browser child HWND whenever any modal or overlay is open"
+            ]
+        },
+        {
+            "version": "3.3.9",
+            "date": "2026-12-15",
+            "title": "Unjess v3.3.9 - Huge User Message Collapse & Chat Paint Containment",
+            "tag": "UPDATE",
+            "changes": [
+                "Fixed WebView2 layout/rasterizer glitches when pasting huge multi-megabyte user messages: messages over 4 KB now render a fast 1,200-char preview with overflow-wrap: anywhere and a scrollable Show more toggle (while Copy still copies the full text)",
+                "Enforced overflow-x: hidden and CSS paint containment on #messages-container so chat bubbles can never bleed over the top header bar"
+            ]
+        },
+        {
+            "version": "3.3.8",
+            "date": "2026-12-15",
+            "title": "Unjess v3.3.8 - Local Model Context Limit, Live Date Grounding & Deeper Web Search",
+            "tag": "UPDATE",
+            "changes": [
+                "Fixed composer context window popover showing 200k for local Ollama models (e.g. nemotron-3.5-bolt, lfm3, ornith): frontend now defaults to 32k matching the Go backend and respects context_window_override",
+                "Injected dynamic daily Current date (YYYY-MM-DD, cache-stable all day) into Chat, Freehand, and Coding system prompts so models stop searching outdated years like 2024",
+                "Improved web_search tool results and guidance so models follow up with read_url on top result pages whenever search snippets lack the actual facts"
+            ]
+        },
+        {
+            "version": "3.3.7",
+            "date": "2026-12-15",
+            "title": "Unjess v3.3.7 - Mobile Companion Same-Origin API & Security PIN Unlock",
+            "tag": "UPDATE",
+            "changes": [
+                "Fixed Mobile Companion blank Projects/Chats/Models when accessed over non-9757 ports, Tailscale Serve, or reverse proxies: API_BASE now uses same-origin relative /api/* requests for all HTTP/HTTPS origins",
+                "Wired up end-to-end Mobile Security PIN protection: saving a PIN in Settings enables PIN auth for remote/proxied clients while keeping local Desktop loopback exempt, and mobile browsers now show a Security PIN unlock prompt that stores and sends X-Pin automatically"
+            ]
+        },
+        {
+            "version": "3.3.6",
+            "date": "2026-12-15",
+            "title": "Unjess v3.3.6 - Mobile Companion iPhone/Narrow-Screen UI Fix",
+            "tag": "UPDATE",
+            "changes": [
+                "Fixed Mobile Companion composer overflow on narrow phone screens (iPhone): composer footer now wraps cleanly into 2 rows with full-width Select Model pill and pinned Send button",
+                "Fixed mobile popovers (#model-menu, #exec-policy-popover, #composer-context-popover) staying cleanly inside viewport bounds and prevented iOS Safari auto-zoom on textarea focus",
+                "Fixed top header clipping the Unjess brand title on narrow mobile viewports (<= 520px) by hiding the version pill and tightening icon spacing",
+                "Hardened headless Chrome startup flags and timeout for Linux CI stability"
+            ]
+        },
+        {
+            "version": "3.3.5",
+            "date": "2026-12-15",
+            "title": "Unjess v3.3.5 - Mobile Companion Wi-Fi Fix & Native Sidebar Browser Routing",
+            "tag": "UPDATE",
+            "changes": [
+                "Fixed Mobile Companion & Remote Access not reachable over Wi-Fi/LAN: unjessd now automatically binds to 0.0.0.0 when mobile_enabled is true and exempts /assets/ from PIN auth so modular UI CSS/JS loads cleanly on mobile",
+                "Fixed browser_use spawning standalone headless Chrome (~50% of runs when LLMs pass headless:true/false) instead of using Unjess Desktop's built-in Sidebar WebView2 browser",
+                "Fixed Windows headless Chrome cleanup in BrowserUseSession.Close() to terminate the full child process tree (taskkill /F /T) instead of leaving orphan renderer processes"
+            ]
+        },
+        {
+            "version": "3.3.4",
+            "date": "2026-12-15",
+            "title": "Unjess v3.3.4 - Token-Based Between-Turn Auto-Compaction Fix",
+            "tag": "UPDATE",
+            "changes": [
+                "Fixed auto-compaction not firing between turns when the composer context ring reached 100% on heavy multi-tool conversations (<25 turns): turn startup now triggers CompactConversation() whenever uncompacted conversation tokens reach the model's safe auto-compact budget and logs the compaction step in the turn timeline"
+            ]
+        },
+        {
+            "version": "3.3.3",
+            "date": "2026-12-14",
+            "title": "Unjess v3.3.3 - Zero Hardcoded Skills & MCP Server Presets",
+            "tag": "UPDATE",
+            "changes": [
+                "Removed hardcoded builtin/preinstalled skills (reverse-engineer-anything, browser-use) and seeding logic so only user-installed skills in ~/.unjess/skills/ and .agents/skills/ are discovered",
+                "Removed hardcoded MCP server presets (rea, filesystem, github, fetch) from Go daemon, CLI, and Desktop UI while preserving full custom server configuration in ~/.unjess/mcp.json",
+                "Cleaned up preset UI cards, badges, and fallback prompts across index.html, skills-mcp.js, approvals.js, and tools/cli descriptions"
+            ]
+        },
+        {
+            "version": "3.3.2",
+            "date": "2026-12-14",
+            "title": "Unjess v3.3.2 - Complete Go Core Modularization & Linux CI Headless Fix",
+            "tag": "UPDATE",
+            "changes": [
+                "Decomposed the remaining large Go production files across internal/frontier/ (5 modules), internal/config/ (3 modules), internal/tools/definitions*.go (5 modules), internal/agent/manager & subagents, and internal/agent/turn*.go",
+                "Extracted RunAgentTurn iteration phases and tool execution handlers into turn_step.go and turn_tools.go with new unit tests in turn_test.go",
+                "Added --no-sandbox and --disable-dev-shm-usage for headless Chromium on Linux CI and refreshed README architecture docs and v3.3.1 desktop UI screenshot"
+            ]
+        },
+        {
+            "version": "3.3.1",
+            "date": "2026-12-14",
+            "title": "Unjess v3.3.1 - 100% Offline Vendored UI, Decomposed Agent Loop & GitHub CI",
+            "tag": "UPDATE",
+            "changes": [
+                "Vendored Tailwind CSS, Lucide, Marked, DOMPurify, Highlight.js, and Mermaid locally under /assets/vendor/ with zero external CDN requests on startup",
+                "Decomposed RunAgentTurn setup and pre-exit verification guards into turn_setup.go and turn_guards.go with dedicated unit test coverage",
+                "Added GitHub Actions CI (.github/workflows/ci.yml) verifying Go tests, offline Web UI / JS checks, and Rust desktop compilation on every push and PR"
+            ]
+        },
+        {
+            "version": "3.3.0",
+            "date": "2026-12-14",
+            "title": "Unjess v3.3.0 - Modular Architecture Refactoring",
+            "tag": "UPDATE",
+            "changes": [
+                "Split the monolithic 17,900-line embedded_index.html into modular HTML, CSS (9 stylesheets), and classic JS (24 modules) served via go:embed all:web",
+                "Modularized the Rust desktop shell (crates/unjess-desktop) into focused modules (types, daemon, cdp, bridge, main)",
+                "Refactored Go daemon monoliths (agent.go, tools.go, server.go, cli/commands.go, and frontier/security/skills/config/codeintel/mcp) into cohesive domain files with zero behavioral regressions"
+            ]
+        },
+        {
+            "version": "3.2.10",
+            "date": "2026-12-13",
+            "title": "Unjess v3.2.10 - Running Background Tasks Pill, Chat Links in Sidebar Browser & Browser Awareness",
+            "tag": "UPDATE",
+            "changes": [
+                "Added a live Running Background Tasks pill & popover (with 1-click Cancel Task / Stop button) in the composer whenever background servers or processes are active",
+                "Clicking any http:// or https:// link inside chat messages now opens directly in Unjess's built-in Sidebar Browser",
+                "Made browser_use always available in Coding mode with a natural, non-nagging system prompt note so the agent knows it can open/screenshot live previews when helpful without spamming on routine edits"
+            ]
+        },
+        {
+            "version": "3.2.9",
+            "date": "2026-12-13",
+            "title": "Unjess v3.2.9 - Composer Turbo / Review Execution Permission Selector",
+            "tag": "UPDATE",
+            "changes": [
+                "Added a sleek Turbo / Review permission selector right next to the model picker in the composer (Turbo runs commands automatically by default; Review asks for your approval before executing shell commands across Coding and Freehand modes)"
+            ]
+        },
+        {
+            "version": "3.2.8",
+            "date": "2026-12-13",
+            "title": "Unjess v3.2.8 - Compact Heavy Turns Fix, Live Thinking Stream & Cleaner Composer",
+            "tag": "UPDATE",
+            "changes": [
+                "Fixed Compact button doing nothing on 2-3 turn chats containing a giant tool-heavy turn (>32 KB) by advancing the compaction cutoff past completed heavy turns",
+                "Fixed live Thinking stream not displaying while running (always renders .thinking-stream-pre, auto-opens active thinking block, and updates its live timer)",
+                "Removed the stacked Freehand and Context-full banners above the composer so the UI stays clean (Freehand tooltip + red context ring are sufficient)"
+            ]
+        },
+        {
+            "version": "3.2.7",
+            "date": "2026-12-13",
+            "title": "Unjess v3.2.7 - Freehand Mode (Frontier), Live Resource Meter & Self-Compaction Tool",
+            "tag": "UPDATE",
+            "changes": [
+                "Added Freehand Mode (pill next to Coding/Chat + /freehand) with a frontier-models-only advisory notice, ultra-lean ~200-word runtime prompt, and just 2 tools (run_command + compact_context)",
+                "Added a live resource meter ([Meter: ctx | cost | time | step]) appended to tool results across all modes without busting the KV prompt cache",
+                "Added model-callable compact_context tool across Coding and Freehand modes so the agent can proactively compact its own context after major research phases"
+            ]
+        },
+        {
+            "version": "3.2.6",
+            "date": "2026-12-13",
+            "title": "Unjess v3.2.6 - Prompt Caching, Cache-Hit Tracking & Prefix Stability",
+            "tag": "UPDATE",
+            "changes": [
+                "Enabled Anthropic prompt caching (cache_control: ephemeral on system prompt, tool definitions, and rolling message history) for up to 90-95% input cost savings on long agent loops",
+                "Parsed real cache hit/write tokens across Anthropic, OpenAI/OpenRouter/Qwen/Kimi, DeepSeek, and Google Gemini, with cache-adjusted cost and savings tracking",
+                "Reordered dynamic workspace/git overview after the static system prompt prefix so KV prompt caches stay hot across turns, and added Cache Hit % & Savings to the Usage & Cost dashboard"
+            ]
+        },
+        {
+            "version": "3.2.5",
+            "date": "2026-12-13",
+            "title": "Unjess v3.2.5 - December 2026 Model Catalog, 1M Context Limits & Popover Details Fix",
+            "tag": "UPDATE",
+            "changes": [
+                "Updated cloud model catalog, context windows, and pricing for December 2026 releases: Gemini 4 Carbon & Neon (1M), Claude 5.5 Opus/Sonnet/Haiku (1M), GPT-6.3 Astra (1M), Qwen 4 Max & 35B-A3B (1M), DeepSeek V4/V4.1 (1M), Kimi K3.1 Pro (1M), GLM-5.3 (1M), Mistral Large 4 (1M), and Grok 4.7 (500k) / 4.3 (1M)",
+                "Fixed the Details button inside the composer Context Window popover so it opens the full Usage & Context modal",
+                "Wired model switching (setModel) to immediately refresh the composer context ring and auto-compact budget"
+            ]
+        },
+        {
+            "version": "3.2.4",
+            "date": "2026-12-13",
+            "title": "Unjess v3.2.4 - Disk-Saved Pasted Images, DeepSeek Flash Compaction & Composer Context Ring",
+            "tag": "UPDATE",
+            "changes": [
+                "Saved all Ctrl+V pasted and attached images to .unjess_attachments/ on disk with exact original bytes and injected their saved_path into the agent prompt",
+                "Lowered DeepSeek V4.1 Flash auto-compaction ceiling to 110k tokens (and earlier 200k/320k char tool pruning) to prevent context-rot hallucinations",
+                "Replaced the standalone Compact button with a circular context-window ring icon & popover inside the composer (with Compact Now, New Chat, and Auto-Compact toggle) plus an inline warning bar when context gets full"
+            ]
+        },
+        {
+            "version": "3.2.3",
+            "date": "2026-12-09",
+            "title": "Unjess v3.2.3 - Frameless Custom Desktop Title Bar",
+            "tag": "UPDATE",
+            "changes": [
+                "Replaced the native Windows title bar with a unified frameless header bar featuring integrated minimize, maximize/restore, and close controls",
+                "Added native window dragging across empty header space, double-click to maximize/restore, and automatic maximize icon sync with Windows Snap"
+            ]
+        },
+        {
+            "version": "3.2.2",
+            "date": "2026-12-09",
+            "title": "Unjess v3.2.2 - Matte Ceramic Polish (Model Dropdown & Active Chat Pill)",
+            "tag": "UPDATE",
+            "changes": [
+                "Fixed overlapping/transparent sticky group headers when scrolling the Model Selector dropdown",
+                "Removed the curved left white edge on active sidebar conversation rows for a cleaner raised ceramic pill"
+            ]
+        },
+        {
+            "version": "3.2.1",
+            "date": "2026-12-09",
+            "title": "Unjess v3.2.1 - Skills Library Search, Scope Filter & Sorting",
+            "tag": "UPDATE",
+            "changes": [
+                "Added instant client-side search (by name, description, #triggers, scope, or repo), scope filter (All / Workspace / Global / Preinstalled), and sorting (Name A-Z, Name Z-A, Scope, Most Triggers) to the Skills Library"
+            ]
+        },
+        {
+            "version": "3.2.0",
+            "date": "2026-12-09",
+            "title": "Unjess v3.2.0 - Matte Ceramic UI Redesign (Dark & Light) & Live-Streaming Performance Fix",
+            "tag": "UPDATE",
+            "changes": [
+                "Complete Matte Ceramic Desktop UI redesign with Volcanic Basalt (Dark) and Kiln Porcelain (Light) themes in Settings > Display, custom ceramic dialogs replacing native browser popups, and 100% feature parity",
+                "Fixed severe UI lag during long AI runs: fixed updateLiveTurnDOM fast path, stopped running Highlight.js/Mermaid mid-stream, added live poll in-flight guard & hidden-tab skip, and slimmed /api/harness/live payloads"
+            ]
+        },
+        {
+            "version": "3.1.10",
+            "date": "2026-12-09",
+            "title": "Unjess v3.1.10 - Distinct Question Notification Sound",
+            "tag": "UPDATE",
+            "changes": [
+                "Added a distinct 3-note rising chime when Unjess asks you a question (separate from the completion chime), plus Test Done and Test Question buttons in Settings"
+            ]
+        },
+        {
+            "version": "3.1.9",
+            "date": "2026-12-09",
+            "title": "Unjess v3.1.9 - Scheduled Task Model & New-Chat Option, Plus Sidebar Drag-to-Reorder",
+            "tag": "UPDATE",
+            "changes": [
+                "Added per-task Primary Model selection (with automatic provider routing) and an opt-in 'Create a new chat in project on each run' option for Scheduled Tasks, plus an Open Chat button on task cards",
+                "Added drag-to-reorder for Projects and Workspace Folders in the sidebar with glowing drop-position highlight indicators and persistent ordering"
+            ]
+        },
+        {
+            "version": "3.1.8",
+            "date": "2026-12-09",
+            "title": "Unjess v3.1.8 - UI Responsiveness, Optimistic Updates & Daemon State Optimization",
+            "tag": "UPDATE",
+            "changes": [
+                "Made opening chats and moving/renaming projects instant via optimistic UI updates, DocumentFragment batching, and deferred syntax/Mermaid hydration",
+                "Scoped Lucide icon rendering and added a global <0.1ms short-circuit, eliminated duplicate sidebar rebuilds, and stopped rendering hidden Files/Browser tabs on chat switches",
+                "Switched daemon state persistence to compact JSON (~3x faster, ~40% smaller), throttled .bak writes to 60s, and moved disk/Git/MCP scans outside hm.mu.RLock()"
+            ]
+        },
+        {
+            "version": "3.1.7",
+            "date": "2026-12-08",
+            "title": "Unjess v3.1.7 - Context Overflow Guard, Byte-Capped Tool Output & Universal Recovery",
+            "tag": "UPDATE",
+            "changes": [
+                "Fixed prompt-too-long crashes (e.g. 1.4M+ tokens on early turns) caused by minified/base64 lines bypassing run_command and read_file truncation",
+                "Added hard 120 KB output budget & 4,000-char line cap to read_file and enforced 30 KB byte fallback on line-truncated run_command outputs",
+                "Added pre-flight hard context ceiling (80% of model limit) and universal overflow recovery that trims oversized tool outputs even on step 1-2"
+            ]
+        },
+        {
+            "version": "3.1.6",
+            "date": "2026-12-08",
+            "title": "Unjess v3.1.6 - Non-Destructive Compaction, Workspace Folders, Project Renaming, Quick Chats & Completion Sound",
+            "tag": "UPDATE",
+            "changes": [
+                "Fixed auto-compaction wiping visible chat transcripts on long conversations: all original turns now remain scrollable while LLM context compacts cleanly in the background",
+                "Fixed Quick Chats being treated as projects: clicking '+' starts a lightweight Quick Chat immediately, uses a shared scratchpad without spawning per-chat folders, and stays isolated across reloads",
+                "Added default-on completion sound notification (Web Audio chime) when Unjess finishes a request, with Settings toggle and Test button",
+                "Added collapsible Workspace Folders (grouping related projects via drag-and-drop or move button) and custom project display renaming in the sidebar without renaming folders on disk"
+            ]
+        },
+        {
+            "version": "3.1.5",
+            "date": "2026-11-28",
+            "title": "Unjess v3.1.5 - Clean Minimalist Header, Gemma 4 Native Tool Call Parser & Thinking Off Control",
+            "tag": "UPDATE",
+            "changes": [
+                "Removed top-bar and chat sub-header clutter (version/engine status pills, workspace dropdown, git badge, and secondary chat header bar) for a distraction-free chat view",
+                "Added native Gemma 4 <|tool_call>call:NAME{...}<tool_call|> parser, chat_template_kwargs: {enable_thinking: false} when Thinking is set to Off, and automatic tool-call continuation in Chat mode"
+            ]
+        },
+        {
+            "version": "3.1.4",
+            "date": "2026-11-28",
+            "title": "Unjess v3.1.4 - Rich Markdown, Syntax Highlighting, Mermaid & Sandboxed HTML UI Widgets",
+            "tag": "UPDATE",
+            "changes": [
+                "Upgraded chat response renderer to GFM Markdown (marked + DOMPurify) with Highlight.js syntax highlighting, Copy & Collapse buttons on code blocks, GitHub-style Callout Alerts, and Mermaid.js diagrams",
+                "Added render_ui_widget tool and fenced widget block renderer to display rich interactive HTML/CSS/SVG/JS cards safely inside auto-resizing sandboxed iframes"
+            ]
+        },
+        {
+            "version": "3.1.3",
+            "date": "2026-11-26",
+            "title": "Unjess v3.1.3 - Project Removal with Confirmation Dialog & Hidden-by-Default Right Sidebar",
+            "tag": "UPDATE",
+            "changes": [
+                "Added project removal button (trash icon) on project folders in the left sidebar and workspace switcher dropdown with a dedicated confirmation modal before removing the project and its chat sessions",
+                "Changed the Right Inspector sidebar (Diffs | Browser | Controls) to start hidden by default on startup for a cleaner, distraction-free chat workspace (still opens on demand or when toggling Browser / Inspector)"
+            ]
+        },
+        {
+            "version": "3.1.2",
+            "date": "2026-11-26",
+            "title": "Unjess v3.1.2 - Automatic Update Polling, Top-Bar Restart & Update Button & Quick Chats Fix",
+            "tag": "UPDATE",
+            "changes": [
+                "Added prominent one-click 'Restart & Update (vX.Y.Z)' button directly in the top header bar whenever a new version is available",
+                "Added automatic background update polling (on startup and every 15 minutes) across both unjess.si and the GitHub release manifest so new releases appear automatically",
+                "Fixed Quick Chats being absorbed into the Projects folder tree when given custom titles or reloaded across daemon restarts",
+                "Synchronized both Unjess.exe and unjess-desktop.exe sibling binaries during in-app updates with automatic .old backup cleanup on restart"
+            ]
+        },
+        {
+            "version": "3.1.1",
+            "date": "2026-11-25",
+            "title": "Unjess v3.1.1 - Response Clarity, Cross-Turn Memory Retention, Model Search & Starred Favorites",
+            "tag": "UPDATE",
+            "changes": [
+                "Eliminated cross-turn tool history amnesia: buildConversationHistoryMessages now preserves all file-mutating tool calls and final verification steps instead of dropping calls after step 12",
+                "Fixed CompactConversation live-turn struct extraction, auto-attached PLAN.md into <workspace_overview>, and silenced pre-exit scratch cleanup so internal checks never hijack user-facing replies",
+                "Added Antigravity / OpenCode communication & work-efficiency protocol (direct answer first, clear 'What Works vs. What Is Missing' structure, batched commands, and no unsolicited desktop GUI hijacking)",
+                "Added instant multi-token Model Search, Starred model pinning (persisted to config.yaml), GFM Markdown table/list/link renderer, and separate 'Ollama Cloud (Local)' vs. 'Ollama API' routing"
+            ]
+        },
+        {
+            "version": "3.1.0",
+            "date": "2026-11-24",
+            "title": "Unjess v3.1.0 - Native Sidebar Browser (WebView2), Persistent Sessions & Transient Retry Hardening",
+            "tag": "UPDATE",
+            "changes": [
+                "Added embedded Native Sidebar Browser (child WebView2) docked in the Right Inspector (Diffs | Browser | Controls) - zero iframe restrictions, real GPU rendering, persistent logins, and no headless CDP bot flags",
+                "Added instant multi-token Model Search (with Arrow/Enter keyboard navigation) and Starred Favorites (Starred always pinned to the top across selectors and persisted to config.yaml)",
+                "Separated local Ollama Cloud (:cloud) models into 'Ollama Cloud (Local)' routed via local localhost:11434 vs direct 'Ollama API' (ollama.com)",
+                "Added automatic exponential backoff retries for transient upstream LLM errors (503, 429, 502, 504, 529), orphaned workspace pruning, workspace removal endpoints, and skill folder frontmatter normalization"
+            ]
+        },
+        {
+            "version": "3.0.9",
+            "date": "2026-11-20",
+            "title": "Unjess v3.0.9 - Workspace Context Isolation & Opt-In Strict Workspace Sandbox",
+            "tag": "UPDATE",
+            "changes": [
+                "Scoped buildRecentSessionsSummary strictly to the active workspace so unrelated project sessions and snippets no longer leak into prompts",
+                "Changed memory_save default scope to 'workspace' and enforced exact normalized workspace boundaries in SearchMemories and FormatForSystemPrompt",
+                "Added opt-in Strict Workspace Sandbox toggle (OFF by default in Settings, Right Inspector Controls, and CLI /sandbox) locking reads, writes, searches, visual QA, and shell command paths strictly to the active workspace"
+            ]
+        },
+        {
+            "version": "3.0.8",
+            "date": "2026-11-20",
+            "title": "Unjess v3.0.8 - Collapsible Sidebar Folders & Sections + Finish-Reply Scroll Fix",
+            "tag": "UPDATE",
+            "changes": [
+                "Made individual project folders collapsible so nested conversations under each workspace can be toggled cleanly with persistent state",
+                "Added collapsible Projects and Quick Chats section headers to hide sidebar clutter while preserving workspace conversation grouping",
+                "Fixed chat viewport jumping up to the user prompt or top of thread when AI finishes replying (removed off-layout content-visibility sizing drift, added overflow-anchor: none, and tracked user scroll intent)"
+            ]
+        },
+        {
+            "version": "3.0.7",
+            "date": "2026-11-18",
+            "title": "Unjess v3.0.7 - Model-Aware Auto-Compaction, 250k Context Ceiling & Overflow Recovery",
+            "tag": "UPDATE",
+            "changes": [
+                "Wired model-aware auto-compaction honoring enable_compaction (~65% of model context, capped at 250k tokens on 1M+ windows like DeepSeek V4.1 Flash and Gemini)",
+                "Connected KV-cache-friendly warm-prefix LLM summarization (with deterministic 8-section fallback) and auto-compacts conversation history beyond 24 turns instead of dropping turns silently",
+                "Scaled intra-turn tool pruning thresholds proportionally per model and added automatic context_length_exceeded overflow recovery"
+            ]
+        },
+        {
+            "version": "3.0.6",
+            "date": "2026-11-18",
+            "title": "Unjess v3.0.6 - Bundle WebView2Loader.dll in Windows Installer & Portable ZIP",
+            "tag": "UPDATE",
+            "changes": [
+                "Embedded WebView2Loader.dll inside Unjess-Setup.exe so Unjess.exe launches cleanly after installation without missing DLL errors",
+                "Added dynamic Windows Known-Folder Desktop shortcut resolution (supports OneDrive Desktop redirection) and explicit install path confirmation",
+                "Published self-contained Unjess-Portable-win64.zip with Unjess.exe, WebView2Loader.dll, unjessd.exe, and unjess-cli.exe side-by-side"
+            ]
+        },
+        {
+            "version": "3.0.5",
+            "date": "2026-11-15",
+            "title": "Unjess v3.0.5 - Fresh Desktop Shell Build, Resource Version & Installer Sync",
+            "tag": "UPDATE",
+            "changes": [
+                "Rebuilt Unjess.exe desktop shell and embedded UI fallback from current source instead of legacy v2.9.0/v3.0.0 assets",
+                "Updated Windows PE resource version metadata in Unjess.exe, unjessd.exe, and unjess-cli.exe from v2.9.6/v3.0.4 to v3.0.5",
+                "Synchronized installer scripts, version manifests, and Caddy/unjess.si release redirects with SHA-256 verified v3.0.5 binaries"
+            ]
+        },
+        {
+            "version": "3.0.4",
+            "date": "2026-11-15",
+            "title": "Unjess v3.0.4 - Ollama API UI Rename & Provider Selection Persistence Fix",
+            "tag": "UPDATE",
+            "changes": [
+                "Renamed 'Ollama Cloud' labels to 'Ollama API' across Settings, model selectors, and backend model discovery",
+                "Fixed setModel() and Save All Settings resetting Active LLM Provider from ollama-api back to local ollama when selecting hosted Ollama API models",
+                "Preserved ollama-api selection across syncs/saves when an Ollama API key is configured, and added automatic :cloud fallback to OllamaAPIBaseURL when local Ollama is offline"
+            ]
+        },
+        {
+            "version": "3.0.3",
+            "date": "2026-11-15",
+            "title": "Unjess v3.0.3 - Ollama Cloud Routing & Live Model Discovery Fix",
+            "tag": "UPDATE",
+            "changes": [
+                "Preserved explicit ollama-api provider in DetectProvider so :cloud and hosted Ollama Cloud models route to OllamaAPIBaseURL instead of local Ollama or Qwen",
+                "Added live Ollama Cloud (/api/tags) Bearer-authenticated model discovery and normalized Ollama Cloud base URL handling",
+                "Added dedicated Ollama Cloud Base URL Fetch button and accurate per-endpoint model counts in Settings"
+            ]
+        },
+        {
+            "version": "3.0.2",
+            "date": "2026-11-07",
+            "title": "Unjess v3.0.2 - Prototype Rewrite in Go and Rust Wry",
+            "tag": "UPDATE",
+            "changes": [
+                "Go daemon (unjessd) and Rust Wry desktop wrapper with ~10 MB combined footprint",
+                "Multi-provider routing: local/cloud Ollama and direct provider APIs (Anthropic, OpenAI, Gemini)",
+                "ReAct agent loop with fuzzy JSON argument auto-repair for common LLM syntax slip-ups",
+                "Model Context Protocol (MCP) client and custom skills execution",
+                "Persistent file-based workspace memory and session tracking"
+            ]
+        }
+    ],
+    "cli_linux_amd64_sha256": "ece38a350c33d74c3948239df8625bd1999d5ac4c11f40277ffb27e8ab3c7b34",
+    "cli_linux_arm64_sha256": "23ff9800c0b5abc34c6ae67b9d911ea955d3648759fd8c25d21e52436527c223",
+    "daemon_linux_amd64_sha256": "18261a10799b1e8f11dfedd80c1235d952b5dc30afd5350cf0dc35165910124e",
+    "daemon_linux_arm64_sha256": "67a63dcc5648fd350871ef4096d7b387ee76413a16adc99468f52d5f443b24d4",
+    "cli_windows_amd64_sha256": "a51942867e3a2fd04bafeacca34ee6d0a719715611917d6d1895e7c3e1d181af",
+    "daemon_windows_amd64_sha256": "833e35a6283e3f1626dba8463e343793ff80a8f08749044e90623eb03c4ecbd8",
+    "setup_windows_amd64_sha256": "3534893fbe5861e22629456a6db6927875cc7551ef2c8dad0ec9595a8365fb1a"
+}
