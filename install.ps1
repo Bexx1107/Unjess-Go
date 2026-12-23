@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $repo = "Bexx1107/Unjess-Go"
 $assetName = "Unjess-Setup.exe"
 $fallbackVersion = "3.4.0"
-$fallbackHash = "cb28f1aeb642cd4fc997b520873e5122b5745a9f718eaa15cc251232c2cc97ed"
+$fallbackHash = "1c7ab8c16f534a3e06e0fe5ec26c4a564c18c30ffc39b84e45b6730682f111d6"
 $fallbackUrl = "https://github.com/$repo/releases/download/v$fallbackVersion/$assetName"
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13

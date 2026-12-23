@@ -9,17 +9,21 @@
     "daemon_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjessd.exe",
     "cli_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjess-cli.exe",
     "desktop_linux_amd64_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjess-linux-desktop-amd64",
-    "desktop_linux_amd64_sha256": "f416e6d8cdc45c60a6b5bc396410ee56fb99c4229f209d3eb532ce09fbe4209c",
+    "desktop_linux_amd64_sha256": "c7fe3ca35a6918bd5ed5eeb6fa354f6f670a3535c3df4930690ddc074b5e54a8",
     "cli_linux_amd64_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjess-linux-amd64",
+    "cli_linux_amd64_sha256": "5cd55b8d9993dd4017807553e7fae554f1047c16937632f3f397d9b38b583d3e",
     "cli_linux_arm64_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjess-linux-arm64",
+    "cli_linux_arm64_sha256": "0f8f8c8cd2305bff62893ce7fa62466a6cd7bf333fe75944216f29e54505b4e7",
     "daemon_linux_amd64_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjessd-linux-amd64",
+    "daemon_linux_amd64_sha256": "fcbb7bf606b64e0bb6811d6446696d6391cb88080ccca20d323386e2ebff76db",
     "daemon_linux_arm64_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/unjessd-linux-arm64",
-    "sha256": "2efe3f3fb5ac895c20d6b0795b495380c9b2748b17423c6a5b28260e8a8a9455",
-    "installer_sha256": "cb28f1aeb642cd4fc997b520873e5122b5745a9f718eaa15cc251232c2cc97ed",
-    "portable_sha256": "cf8586b69a952baec672209b652479c0aa56c0a03e82c7361ee0dd1f5c7121d1",
-    "daemon_sha256": "37ca15bc0f77d0e5c5caa1c625b4b557de6ffe06214e2b144ceb3d9f11b01e95",
-    "cli_sha256": "f1aa81721f293dd82aa2c737970227e127f65ec9ffa3aead219b37843744e2bd",
-    "desktop_sha256": "2efe3f3fb5ac895c20d6b0795b495380c9b2748b17423c6a5b28260e8a8a9455",
+    "daemon_linux_arm64_sha256": "3691743bf390ad81230cf6272d80d486f644432c792bee510ccb39f9de378ed5",
+    "sha256": "5efd5a18189802acd891a4c122454bb7833608148d14069454bae54efdb103f3",
+    "installer_sha256": "1c7ab8c16f534a3e06e0fe5ec26c4a564c18c30ffc39b84e45b6730682f111d6",
+    "portable_sha256": "4f9481fe054ac607162fd3ea4fa29b0a3aec460fd614d315d29dd05c01df5058",
+    "daemon_sha256": "0253942c24437dccc99ff1d7977921a154afded0298380b9b04ccf5b91bfd014",
+    "cli_sha256": "53d46073e33a03cbfb528e4745591489c77f1e756249fbf60538e926e13a934a",
+    "desktop_sha256": "5efd5a18189802acd891a4c122454bb7833608148d14069454bae54efdb103f3",
     "webview2_loader_sha256": "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5",
     "notes": "Unjess v3.4.0 - Lazy MCP, Dec 2026 APIs, Unified Context, Files Tab, Skill Updates, Rollback & Hardening.",
     "changelog": [
@@ -510,12 +514,5 @@
                 "Persistent file-based workspace memory and session tracking"
             ]
         }
-    ],
-    "cli_linux_amd64_sha256": "ece38a350c33d74c3948239df8625bd1999d5ac4c11f40277ffb27e8ab3c7b34",
-    "cli_linux_arm64_sha256": "23ff9800c0b5abc34c6ae67b9d911ea955d3648759fd8c25d21e52436527c223",
-    "daemon_linux_amd64_sha256": "18261a10799b1e8f11dfedd80c1235d952b5dc30afd5350cf0dc35165910124e",
-    "daemon_linux_arm64_sha256": "67a63dcc5648fd350871ef4096d7b387ee76413a16adc99468f52d5f443b24d4",
-    "cli_windows_amd64_sha256": "a51942867e3a2fd04bafeacca34ee6d0a719715611917d6d1895e7c3e1d181af",
-    "daemon_windows_amd64_sha256": "833e35a6283e3f1626dba8463e343793ff80a8f08749044e90623eb03c4ecbd8",
-    "setup_windows_amd64_sha256": "3534893fbe5861e22629456a6db6927875cc7551ef2c8dad0ec9595a8365fb1a"
+    ]
 }
