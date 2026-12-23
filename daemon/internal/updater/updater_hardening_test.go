@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -379,6 +380,9 @@ func TestRollbackFromGitHubReleaseAllowsDowngrade(t *testing.T) {
 	oldDesktop := []byte("MZ_OLD_3312_DESKTOP")
 	oldDaemon := []byte("MZ_OLD_3312_DAEMON")
 	oldCli := []byte("MZ_OLD_3312_CLI")
+	oldLinuxDesktop := []byte("\x7fELF_OLD_3312_DESKTOP")
+	oldLinuxDaemon := []byte("\x7fELF_OLD_3312_DAEMON")
+	oldLinuxCli := []byte("\x7fELF_OLD_3312_CLI")
 
 	var ts *httptest.Server
 	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -389,6 +393,12 @@ func TestRollbackFromGitHubReleaseAllowsDowngrade(t *testing.T) {
 			_, _ = w.Write(oldDaemon)
 		case "/dl/unjess-cli.exe":
 			_, _ = w.Write(oldCli)
+		case "/dl/unjess-linux-desktop-amd64":
+			_, _ = w.Write(oldLinuxDesktop)
+		case "/dl/unjessd-linux-amd64", "/dl/unjessd-linux-arm64":
+			_, _ = w.Write(oldLinuxDaemon)
+		case "/dl/unjess-linux-amd64", "/dl/unjess-linux-arm64":
+			_, _ = w.Write(oldLinuxCli)
 		default:
 			_ = json.NewEncoder(w).Encode([]map[string]any{
 				{
@@ -399,6 +409,11 @@ func TestRollbackFromGitHubReleaseAllowsDowngrade(t *testing.T) {
 						{"name": "Unjess.exe", "browser_download_url": ts.URL + "/dl/Unjess.exe", "digest": "sha256:" + CalculateSHA256(oldDesktop)},
 						{"name": "unjessd.exe", "browser_download_url": ts.URL + "/dl/unjessd.exe", "digest": "sha256:" + CalculateSHA256(oldDaemon)},
 						{"name": "unjess-cli.exe", "browser_download_url": ts.URL + "/dl/unjess-cli.exe", "digest": "sha256:" + CalculateSHA256(oldCli)},
+						{"name": "unjess-linux-desktop-amd64", "browser_download_url": ts.URL + "/dl/unjess-linux-desktop-amd64", "digest": "sha256:" + CalculateSHA256(oldLinuxDesktop)},
+						{"name": "unjessd-linux-amd64", "browser_download_url": ts.URL + "/dl/unjessd-linux-amd64", "digest": "sha256:" + CalculateSHA256(oldLinuxDaemon)},
+						{"name": "unjess-linux-amd64", "browser_download_url": ts.URL + "/dl/unjess-linux-amd64", "digest": "sha256:" + CalculateSHA256(oldLinuxCli)},
+						{"name": "unjessd-linux-arm64", "browser_download_url": ts.URL + "/dl/unjessd-linux-arm64", "digest": "sha256:" + CalculateSHA256(oldLinuxDaemon)},
+						{"name": "unjess-linux-arm64", "browser_download_url": ts.URL + "/dl/unjess-linux-arm64", "digest": "sha256:" + CalculateSHA256(oldLinuxCli)},
 					},
 				},
 			})
@@ -407,15 +422,34 @@ func TestRollbackFromGitHubReleaseAllowsDowngrade(t *testing.T) {
 	defer ts.Close()
 	SetGitHubReleasesAPIURL(ts.URL + "/releases")
 
+	targets := map[string]string{
+		"Unjess.exe":     desktopPath,
+		"unjessd.exe":    daemonPath,
+		"unjess-cli.exe": cliPath,
+	}
+	wantDesktop := oldDesktop
+	if runtime.GOOS != "windows" {
+		arch := runtime.GOARCH
+		if arch != "arm64" {
+			arch = "amd64"
+		}
+		targets = map[string]string{
+			"unjessd-linux-" + arch: daemonPath,
+			"unjess-linux-" + arch:  cliPath,
+		}
+		if arch == "amd64" {
+			targets["unjess-linux-desktop-amd64"] = desktopPath
+			wantDesktop = oldLinuxDesktop
+		} else {
+			wantDesktop = []byte("MZ_CURR_3313")
+		}
+	}
+
 	res, err := RollbackWithOptions(context.Background(), RollbackOptions{
 		Source:  "auto",
 		Version: "3.3.12",
 		Pin:     true,
-		Targets: map[string]string{
-			"Unjess.exe":     desktopPath,
-			"unjessd.exe":    daemonPath,
-			"unjess-cli.exe": cliPath,
-		},
+		Targets: targets,
 	})
 	if err != nil {
 		t.Fatalf("expected downgrade rollback to succeed, got: %v", err)
@@ -424,8 +458,8 @@ func TestRollbackFromGitHubReleaseAllowsDowngrade(t *testing.T) {
 		t.Fatalf("unexpected result: %+v", res)
 	}
 	got, _ := os.ReadFile(desktopPath)
-	if string(got) != string(oldDesktop) {
-		t.Fatalf("desktop binary not downgraded: got %q", got)
+	if string(got) != string(wantDesktop) {
+		t.Fatalf("desktop binary not downgraded: got %q, want %q", got, wantDesktop)
 	}
 	if GetPinnedVersion() != "3.3.12" {
 		t.Fatalf("expected pinned version 3.3.12, got %q", GetPinnedVersion())
