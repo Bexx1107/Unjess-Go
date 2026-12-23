@@ -45,7 +45,7 @@ func TestBuiltinChangelog(t *testing.T) {
 		t.Fatalf("expected at least 1 changelog entry, got %d", len(cl))
 	}
 
-	expectedVersions := []string{"3.3.13", "3.3.12", "3.3.11", "3.3.10", "3.3.9", "3.3.8", "3.3.7", "3.3.6", "3.3.5", "3.3.4", "3.3.3", "3.3.2", "3.3.1", "3.3.0", "3.2.10", "3.2.9", "3.2.8", "3.2.7", "3.2.6", "3.2.5", "3.2.4", "3.2.3", "3.2.2", "3.2.1", "3.2.0", "3.1.10", "3.1.9", "3.1.8", "3.1.7", "3.1.6", "3.1.5", "3.1.4", "3.1.3", "3.1.2", "3.1.1", "3.1.0", "3.0.9", "3.0.8", "3.0.7", "3.0.6", "3.0.5", "3.0.4", "3.0.3", "3.0.2"}
+	expectedVersions := []string{"3.4.0", "3.3.13", "3.3.12", "3.3.11", "3.3.10", "3.3.9", "3.3.8", "3.3.7", "3.3.6", "3.3.5", "3.3.4", "3.3.3", "3.3.2", "3.3.1", "3.3.0", "3.2.10", "3.2.9", "3.2.8", "3.2.7", "3.2.6", "3.2.5", "3.2.4", "3.2.3", "3.2.2", "3.2.1", "3.2.0", "3.1.10", "3.1.9", "3.1.8", "3.1.7", "3.1.6", "3.1.5", "3.1.4", "3.1.3", "3.1.2", "3.1.1", "3.1.0", "3.0.9", "3.0.8", "3.0.7", "3.0.6", "3.0.5", "3.0.4", "3.0.3", "3.0.2"}
 	for i, ver := range expectedVersions {
 		if cl[i].Version != ver {
 			t.Errorf("entry %d: expected version %s, got %s", i, ver, cl[i].Version)
@@ -150,13 +150,17 @@ func TestCheckForUpdatesRemote(t *testing.T) {
 
 func TestApplyUpdateToTarget(t *testing.T) {
 	tmpDir := t.TempDir()
+	SetRollbackDir(filepath.Join(tmpDir, "rollback"))
+	defer SetRollbackDir("")
+
 	targetExe := filepath.Join(tmpDir, "Unjess.exe")
-	origContent := []byte("ORIGINAL_UNJESS_V2.0.0_BINARY")
+	origContent := []byte("MZ_ORIGINAL_UNJESS_V2.0.0_BINARY")
 	if err := os.WriteFile(targetExe, origContent, 0755); err != nil {
 		t.Fatalf("failed to write original binary: %v", err)
 	}
 
-	newBinaryBytes := []byte("NEW_UNJESS_V2.1.0_BINARY_PAYLOAD")
+	newBinaryBytes := []byte("MZ_NEW_UNJESS_V2.1.0_BINARY_PAYLOAD")
+	newHash := CalculateSHA256(newBinaryBytes)
 
 	// Spin up mock server serving manifest + binary
 	var ts *httptest.Server
@@ -169,6 +173,7 @@ func TestApplyUpdateToTarget(t *testing.T) {
 		manifest := VersionManifest{
 			Version:     CurrentVersion,
 			DownloadURL: ts.URL + "/download",
+			SHA256:      newHash,
 			Notes:       "New release",
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -186,6 +191,9 @@ func TestApplyUpdateToTarget(t *testing.T) {
 	}
 	if res["updated_to"] != CurrentVersion {
 		t.Errorf("expected updated_to '%s', got %v", CurrentVersion, res["updated_to"])
+	}
+	if res["sha256_verified"] != true {
+		t.Errorf("expected sha256_verified true, got %v", res["sha256_verified"])
 	}
 	msg, _ := res["message"].(string)
 	if !strings.Contains(msg, "Update downloaded and staged") {

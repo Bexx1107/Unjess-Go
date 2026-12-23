@@ -94,6 +94,15 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleNetworkInfo(w http.ResponseWriter, r *http.Request) {
 	netInfo := config.GetNetworkInfo(s.Settings, s.Port)
+	isLoopback := isLoopbackRemote(r)
+	authed, _ := s.isRequestAuthorized(r)
+	pinEnabled := s.Settings != nil && s.Settings.EnablePinAuth && strings.TrimSpace(s.Settings.MobilePin) != ""
+	if !isLoopback && !authed {
+		delete(netInfo, "pin")
+		netInfo["pin_required"] = true
+	} else {
+		netInfo["pin_required"] = pinEnabled
+	}
 	writeJSON(w, http.StatusOK, netInfo)
 }
 
@@ -136,6 +145,18 @@ func (s *Server) handleCheckUpdates(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+func scheduleRestartIfNeeded(res map[string]any) {
+	if restarting, _ := res["restarting"].(bool); restarting {
+		targetExe, _ := res["target_exe"].(string)
+		if targetExe != "" {
+			go func(tExe string) {
+				time.Sleep(500 * time.Millisecond)
+				_ = updater.RestartProcess(tExe)
+			}(targetExe)
+		}
+	}
+}
+
 func (s *Server) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
 	updateURL := ""
 	if s.Settings != nil {
@@ -161,15 +182,132 @@ func (s *Server) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		f.Flush()
 	}
 
-	if restarting, _ := res["restarting"].(bool); restarting {
-		targetExe, _ := res["target_exe"].(string)
-		if targetExe != "" {
-			go func(tExe string) {
-				time.Sleep(500 * time.Millisecond)
-				_ = updater.RestartProcess(tExe)
-			}(targetExe)
-		}
+	scheduleRestartIfNeeded(res)
+}
+
+func (s *Server) handleListReleases(w http.ResponseWriter, r *http.Request) {
+	if refresh := strings.TrimSpace(r.URL.Query().Get("refresh")); refresh == "1" || strings.EqualFold(refresh, "true") {
+		updater.ClearReleasesCache()
 	}
+	backups, _ := updater.ListLocalBackups()
+	if backups == nil {
+		backups = []updater.RollbackManifest{}
+	}
+	pinnedVersion := updater.GetPinnedVersion()
+
+	releases, err := updater.ListReleases(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"status":          "error",
+			"error":           err.Error(),
+			"current_version": updater.CurrentVersion,
+			"pinned_version":  pinnedVersion,
+			"releases":        []updater.ReleaseInfo{},
+			"backups":         backups,
+		})
+		return
+	}
+	if releases == nil {
+		releases = []updater.ReleaseInfo{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":          "ok",
+		"current_version": updater.CurrentVersion,
+		"pinned_version":  pinnedVersion,
+		"releases":        releases,
+		"backups":         backups,
+	})
+}
+
+func (s *Server) handleListBackups(w http.ResponseWriter, r *http.Request) {
+	backups, err := updater.ListLocalBackups()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if backups == nil {
+		backups = []updater.RollbackManifest{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":          "ok",
+		"current_version": updater.CurrentVersion,
+		"pinned_version":  updater.GetPinnedVersion(),
+		"backups":         backups,
+		"rollback_dir":    updater.RollbackDir(),
+	})
+}
+
+func (s *Server) handleRollbackUpdate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Version string `json:"version"`
+		Source  string `json:"source"`
+		Pin     *bool  `json:"pin"`
+		Restart *bool  `json:"restart"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	ver := strings.TrimSpace(req.Version)
+	if ver == "" {
+		writeError(w, http.StatusBadRequest, "version is required")
+		return
+	}
+	source := strings.ToLower(strings.TrimSpace(req.Source))
+	if source == "" {
+		source = "auto"
+	}
+	if source != "auto" && source != "backup" && source != "release" {
+		writeError(w, http.StatusBadRequest, "source must be one of: auto, backup, release")
+		return
+	}
+	pin := true
+	if req.Pin != nil {
+		pin = *req.Pin
+	}
+	shouldRestart := false
+	if req.Restart != nil {
+		shouldRestart = *req.Restart
+	}
+
+	res, err := updater.RollbackWithOptions(r.Context(), updater.RollbackOptions{
+		Source:  source,
+		Version: ver,
+		Pin:     pin,
+	})
+	if err != nil {
+		msg := strings.ToLower(err.Error())
+		status := http.StatusInternalServerError
+		if strings.Contains(msg, "not found") {
+			status = http.StatusNotFound
+		} else if strings.Contains(msg, "invalid ") || strings.Contains(msg, "not compatible") || strings.Contains(msg, "missing required") {
+			status = http.StatusBadRequest
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	if !shouldRestart {
+		res["restarting"] = false
+	}
+	writeJSON(w, http.StatusOK, res)
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+	if shouldRestart {
+		scheduleRestartIfNeeded(res)
+	}
+}
+
+func (s *Server) handleUnpinUpdate(w http.ResponseWriter, r *http.Request) {
+	if err := updater.SetPinnedVersion(""); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":         "ok",
+		"pinned":         false,
+		"pinned_version": "",
+	})
 }
 
 func (s *Server) handleWatchdog(w http.ResponseWriter, r *http.Request) {

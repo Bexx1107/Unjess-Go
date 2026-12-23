@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"github.com/skip2/go-qrcode"
 	"net"
 	"net/http"
 	"os"
@@ -12,6 +11,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/skip2/go-qrcode"
+
+	"unjess-daemon/internal/modelreg"
 )
 
 // ProviderOrder defines the deterministic display order of cloud providers.
@@ -19,13 +22,16 @@ var ProviderOrder = []string{
 	"google",
 	"openai",
 	"anthropic",
-	"groq",
-	"mistral",
+	"deepseek",
 	"xai",
-	"openrouter",
-	"cerebras",
-	"kimi",
 	"qwen",
+	"zai",
+	"minimax",
+	"kimi",
+	"mistral",
+	"groq",
+	"cerebras",
+	"openrouter",
 	"ollama-api",
 }
 
@@ -34,6 +40,9 @@ var KeyEnvMap = map[string][]string{
 	"google":     {"google", "GOOGLE_API_KEY", "GEMINI_API_KEY"},
 	"anthropic":  {"anthropic", "ANTHROPIC_API_KEY"},
 	"openai":     {"openai", "OPENAI_API_KEY"},
+	"deepseek":   {"deepseek", "DEEPSEEK_API_KEY"},
+	"zai":        {"zai", "zhipu", "ZAI_API_KEY", "ZHIPU_API_KEY"},
+	"minimax":    {"minimax", "MINIMAX_API_KEY"},
 	"groq":       {"groq", "GROQ_API_KEY"},
 	"mistral":    {"mistral", "MISTRAL_API_KEY"},
 	"xai":        {"xai", "XAI_API_KEY"},
@@ -44,100 +53,130 @@ var KeyEnvMap = map[string][]string{
 	"ollama-api": {"ollama-api", "ollama", "OLLAMA_API_KEY"},
 }
 
-// CloudProviderModels contains December 2026 fallback models for each cloud provider when live API discovery is unreachable.
-var CloudProviderModels = map[string][]map[string]any{
-	"google": {
-		{"id": "gemini-4-carbon", "name": "Gemini 4 Carbon", "provider": "Google", "desc": "Google DeepMind December 2026 flagship reasoning & coding model (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "gemini-4-neon", "name": "Gemini 4 Neon", "provider": "Google", "desc": "Google DeepMind high-speed Gemini 4 model (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "gemini-4-argon", "name": "Gemini 4 Argon", "provider": "Google", "desc": "Google DeepMind Gemini 4 Argon (routes to Gemini 4 Carbon)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "gemini-3.8-flash", "name": "Gemini 3.8 Flash", "provider": "Google", "desc": "Google DeepMind high-speed hybrid reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "gemini-3.7-flash", "name": "Gemini 3.7 Flash", "provider": "Google", "desc": "Google DeepMind multimodal coding & reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "gemini-3.6-flash", "name": "Gemini 3.6 Flash", "provider": "Google", "desc": "Google DeepMind fast agentic coding model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "gemini-3.5-flash", "name": "Gemini 3.5 Flash", "provider": "Google", "desc": "Google DeepMind balanced Flash model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "gemini-3.1-pro-preview", "name": "Gemini 3.1 Pro Preview", "provider": "Google", "desc": "Google DeepMind Gemini 3.1 Pro frontier model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "antigravity-preview-latest", "name": "Antigravity Preview Latest", "provider": "Google", "desc": "Google DeepMind agentic coding preview", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "deep-research-max-preview-04-2026", "name": "Deep Research Max (04-2026)", "provider": "Google", "desc": "Google DeepMind deep research & synthesis model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "gemini-2.5-pro", "name": "Gemini 2.5 Pro", "provider": "Google", "desc": "Google DeepMind Pro reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "gemini-2.5-flash", "name": "Gemini 2.5 Flash", "provider": "Google", "desc": "Google DeepMind hybrid reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-	},
-	"anthropic": {
-		{"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "provider": "Anthropic", "desc": "Anthropic October 2026 frontier reasoning & architecture flagship", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "provider": "Anthropic", "desc": "Anthropic October 2026 coding & agentic flagship", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "claude-fable-5-1", "name": "Claude Fable 5.1", "provider": "Anthropic", "desc": "Anthropic Fable 5.1 adaptive reasoning & synthesis model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "provider": "Anthropic", "desc": "Anthropic high-speed adaptive reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "claude-opus-5", "name": "Claude Opus 5", "provider": "Anthropic", "desc": "Anthropic Claude 5 deep reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "claude-sonnet-5", "name": "Claude Sonnet 5", "provider": "Anthropic", "desc": "Anthropic Claude 5 coding & agentic model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "claude-fable-5", "name": "Claude Fable 5", "provider": "Anthropic", "desc": "Anthropic Claude Fable 5 model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "claude-opus-4-8", "name": "Claude Opus 4.8", "provider": "Anthropic", "desc": "Anthropic Opus 4.8 model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "claude-sonnet-4-6", "name": "Claude Sonnet 4.6", "provider": "Anthropic", "desc": "Anthropic Sonnet 4.6 model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-	},
-	"openai": {
-		{"id": "gpt-6.3-astra", "name": "GPT-6.3 Astra", "provider": "OpenAI", "desc": "OpenAI December 2026 frontier reasoning & coding flagship (~1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "gpt-6-astra", "name": "GPT-6 Astra", "provider": "OpenAI", "desc": "OpenAI frontier reasoning & coding flagship", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "gpt-6-sol", "name": "GPT-6 Sol", "provider": "OpenAI", "desc": "OpenAI high-speed frontier reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "gpt-6-luna", "name": "GPT-6 Luna", "provider": "OpenAI", "desc": "OpenAI lightweight agentic reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "o4-mini", "name": "o4-mini", "provider": "OpenAI", "desc": "OpenAI fast STEM & code reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-	},
-	"groq": {
-		{"id": "llama-3.3-70b-versatile", "name": "Llama 3.3 70B", "provider": "Groq", "desc": "Ultra-fast LPU inference", "has_tools": true, "has_thinking": false, "supports_effort": false, "is_cloud": true},
-		{"id": "qwen-qwq-32b", "name": "Qwen QwQ 32B", "provider": "Groq", "desc": "High-speed reasoning on Groq LPU", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "deepseek-r1-distill-llama-70b", "name": "DeepSeek R1 Distill 70B", "provider": "Groq", "desc": "Reasoning model on Groq LPU", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-	},
-	"mistral": {
-		{"id": "mistral-large-4", "name": "Mistral Large 4", "provider": "Mistral", "desc": "Mistral flagship multimodal reasoning (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "mistral-large-latest", "name": "Mistral Large", "provider": "Mistral", "desc": "Mistral flagship reasoning", "has_tools": true, "has_thinking": false, "supports_effort": false, "is_cloud": true},
-		{"id": "codestral-latest", "name": "Codestral", "provider": "Mistral", "desc": "Mistral code generation specialist", "has_tools": true, "has_thinking": false, "supports_effort": false, "is_cloud": true},
-		{"id": "mistral-medium-latest", "name": "Mistral Medium", "provider": "Mistral", "desc": "Balanced multimodal reasoning", "has_tools": true, "has_thinking": false, "supports_effort": false, "is_cloud": true},
-	},
-	"xai": {
-		{"id": "grok-4.7", "name": "Grok 4.7", "provider": "xAI", "desc": "xAI December 2026 flagship reasoning & coding model (500k context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "grok-4.3", "name": "Grok 4.3", "provider": "xAI", "desc": "xAI long-context reasoning model (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "grok-4-latest", "name": "Grok 4", "provider": "xAI", "desc": "xAI frontier reasoning & coding flagship", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "grok-3-latest", "name": "Grok 3", "provider": "xAI", "desc": "xAI flagship reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-	},
-	"openrouter": {
-		{"id": "openrouter/auto", "name": "OpenRouter Auto", "provider": "OpenRouter", "desc": "Auto-routed optimal frontier model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "anthropic/claude-opus-5-5", "name": "Claude Opus 5.5 (OpenRouter)", "provider": "OpenRouter", "desc": "Via OpenRouter API (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "anthropic/claude-sonnet-5-5", "name": "Claude Sonnet 5.5 (OpenRouter)", "provider": "OpenRouter", "desc": "Via OpenRouter API (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "google/gemini-4-carbon", "name": "Gemini 4 Carbon (OpenRouter)", "provider": "OpenRouter", "desc": "Via OpenRouter API (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "openai/gpt-6.3-astra", "name": "GPT-6.3 Astra (OpenRouter)", "provider": "OpenRouter", "desc": "Via OpenRouter API (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "deepseek/deepseek-v4-pro", "name": "DeepSeek V4 Pro (OpenRouter)", "provider": "OpenRouter", "desc": "Open-weights reasoning (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-	},
-	"cerebras": {
-		{"id": "llama-3.3-70b", "name": "Llama 3.3 70B (Cerebras)", "provider": "Cerebras", "desc": "Cerebras CS-3 wafer-scale inference", "has_tools": true, "has_thinking": false, "supports_effort": false, "is_cloud": true},
-		{"id": "qwen-3-32b", "name": "Qwen 3 32B (Cerebras)", "provider": "Cerebras", "desc": "Wafer-scale ultra-fast coding & reasoning", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-	},
-	"kimi": {
-		{"id": "kimi-k3.1-pro", "name": "Kimi K3.1 Pro", "provider": "Kimi", "desc": "Moonshot AI December 2026 flagship reasoning & coding model (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "kimi-k3.1-pro-highspeed", "name": "Kimi K3.1 Pro Highspeed", "provider": "Kimi", "desc": "Moonshot AI ultra-fast K3.1 Pro (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "kimi-k3", "name": "Kimi K3", "provider": "Kimi", "desc": "Moonshot AI flagship reasoning & coding model (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "kimi-k2.7-code", "name": "Kimi K2.7 Code", "provider": "Kimi", "desc": "Moonshot AI specialized agentic coding model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "kimi-k2.7-code-highspeed", "name": "Kimi K2.7 Code Highspeed", "provider": "Kimi", "desc": "Moonshot AI ultra-fast coding model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "kimi-k2.6", "name": "Kimi K2.6", "provider": "Kimi", "desc": "Moonshot AI multimodal reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-	},
-	"qwen": {
-		{"id": "qwen4-max", "name": "Qwen 4 Max", "provider": "Qwen", "desc": "Alibaba QwenCloud December 2026 flagship reasoning model (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "qwen4-35b-a3b", "name": "Qwen 4 35B-A3B", "provider": "Qwen", "desc": "Alibaba QwenCloud MoE open-weights model (1M context)", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "qwen3.8-max", "name": "Qwen 3.8 Max", "provider": "Qwen", "desc": "Alibaba QwenCloud flagship reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "qwen3.8-2.4t-a95b", "name": "Qwen 3.8 2.4T-A95B", "provider": "Qwen", "desc": "Alibaba QwenCloud ultra-scale 2.4T MoE flagship", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "qwen3.8-flash", "name": "Qwen 3.8 Flash", "provider": "Qwen", "desc": "Alibaba QwenCloud high-speed hybrid reasoning model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "deepseek-v4.1-flash", "name": "DeepSeek V4.1 Flash", "provider": "Qwen", "desc": "DeepSeek V4.1 Flash on QwenCloud DashScope", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "deepseek-v4-pro", "name": "DeepSeek V4 Pro", "provider": "Qwen", "desc": "DeepSeek V4 Pro frontier reasoning on QwenCloud", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "glm-5.3-prime", "name": "GLM 5.3 Prime", "provider": "Qwen", "desc": "Zhipu GLM 5.3 Prime on QwenCloud DashScope", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "glm-5.3", "name": "GLM 5.3", "provider": "Qwen", "desc": "Zhipu GLM 5.3 on QwenCloud DashScope", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "qwen3.7-max", "name": "Qwen 3.7 Max", "provider": "Qwen", "desc": "Alibaba Qwen 3.7 Max model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-	},
-	"ollama-api": {
-		{"id": "deepseek-v4-pro:cloud", "name": "DeepSeek V4 Pro (Ollama API)", "provider": "Ollama API", "provider_id": "ollama-api", "desc": "Hosted Ollama API model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "deepseek-v4.1-flash:cloud", "name": "DeepSeek V4.1 Flash (Ollama API)", "provider": "Ollama API", "provider_id": "ollama-api", "desc": "Hosted Ollama API model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "kimi-k3:cloud", "name": "Kimi K3 (Ollama API)", "provider": "Ollama API", "provider_id": "ollama-api", "desc": "Hosted Ollama API model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "glm-5.3:cloud", "name": "GLM 5.3 (Ollama API)", "provider": "Ollama API", "provider_id": "ollama-api", "desc": "Hosted Ollama API model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-		{"id": "mistral-large-4:cloud", "name": "Mistral Large 4 (Ollama API)", "provider": "Ollama API", "provider_id": "ollama-api", "desc": "Hosted Ollama API model", "has_tools": true, "has_thinking": true, "supports_effort": true, "is_cloud": true},
-	},
+// CloudProviderModels is derived directly from modelreg so there is a single source of truth
+// for fallback models when live API discovery is unreachable.
+var CloudProviderModels = buildCloudProviderModels()
+
+func modelSpecToMap(spec modelreg.ModelSpec) map[string]any {
+	return map[string]any{
+		"id":                          spec.ID,
+		"name":                        spec.Name,
+		"provider":                    spec.ProviderLabel,
+		"provider_id":                 spec.ProviderID,
+		"desc":                        spec.Desc,
+		"has_tools":                   spec.HasTools,
+		"has_thinking":                spec.HasThinking,
+		"supports_effort":             spec.SupportsEffort,
+		"max_completion_tokens_param": spec.MaxCompletionTokensParam,
+		"is_cloud":                    spec.IsCloud,
+		"context_window":              spec.ContextWindow,
+		"max_input_tokens":            spec.MaxInputTokens,
+		"max_output_tokens":           spec.MaxOutputTokens,
+		"auto_compact_tokens":         spec.AutoCompactTokens,
+		"stage1_prune_chars":          spec.Stage1PruneChars,
+		"stage2_prune_chars":          spec.Stage2PruneChars,
+		"base_overhead_tokens":        spec.BaseOverheadTokens,
+		"chars_per_token":             spec.CharsPerToken,
+		"wire_mode":                   string(spec.WireMode),
+		"effort":                      spec.Effort,
+		"pricing":                     spec.Pricing,
+		"priority":                    spec.Priority,
+	}
 }
 
-// DiscoverModels fetches models dynamically from Ollama and appends cloud models for configured providers.
-// Replicates _make_studio_get_models_handler from src/unjess/api/routes.py.
+func buildCloudProviderModels() map[string][]map[string]any {
+	out := make(map[string][]map[string]any, len(ProviderOrder))
+	for _, prov := range ProviderOrder {
+		specs := modelreg.CatalogForProvider(prov)
+		entries := make([]map[string]any, 0, len(specs))
+		for _, spec := range specs {
+			entries = append(entries, modelSpecToMap(spec))
+		}
+		out[prov] = entries
+	}
+	return out
+}
+
+// enrichModelMap applies canonical modelreg metadata (context window, pricing, effort, wire mode)
+// onto a discovered model entry without overwriting runtime display fields (name, desc, size, etc.).
+func enrichModelMap(entry map[string]any, providerID, modelID string, ov modelreg.Overrides) modelreg.ModelSpec {
+	spec := modelreg.LookupWithOverrides(providerID, modelID, ov)
+	entry["has_tools"] = spec.HasTools
+	entry["has_thinking"] = spec.HasThinking
+	entry["supports_effort"] = spec.SupportsEffort
+	entry["max_completion_tokens_param"] = spec.MaxCompletionTokensParam
+	entry["context_window"] = spec.ContextWindow
+	entry["max_input_tokens"] = spec.MaxInputTokens
+	entry["max_output_tokens"] = spec.MaxOutputTokens
+	entry["auto_compact_tokens"] = spec.AutoCompactTokens
+	entry["stage1_prune_chars"] = spec.Stage1PruneChars
+	entry["stage2_prune_chars"] = spec.Stage2PruneChars
+	entry["base_overhead_tokens"] = spec.BaseOverheadTokens
+	entry["chars_per_token"] = spec.CharsPerToken
+	entry["wire_mode"] = string(spec.WireMode)
+	entry["effort"] = spec.Effort
+	entry["pricing"] = spec.Pricing
+	entry["priority"] = spec.Priority
+	if _, ok := entry["provider_id"]; !ok {
+		entry["provider_id"] = spec.ProviderID
+	}
+	return spec
+}
+
+// LookupModelSpec resolves canonical model metadata honoring Settings.ContextWindowOverride
+// and any matching CustomProvider.ContextSize.
+func LookupModelSpec(s *Settings, provider, model string) modelreg.ModelSpec {
+	var ov modelreg.Overrides
+	if s != nil && s.ContextWindowOverride > 0 {
+		ov.ContextWindowOverride = s.ContextWindowOverride
+	}
+	for _, cp := range LoadCustomProviders() {
+		if strings.EqualFold(cp.ID, provider) && cp.ContextSize > 0 {
+			ov.CustomContextSize = cp.ContextSize
+			break
+		}
+		for _, m := range cp.Models {
+			if strings.EqualFold(m, model) && cp.ContextSize > 0 && (provider == "" || strings.EqualFold(cp.ID, provider)) {
+				ov.CustomContextSize = cp.ContextSize
+				break
+			}
+		}
+	}
+	return modelreg.LookupWithOverrides(provider, model, ov)
+}
+
+// probeLlamaCppProps fetches active runtime n_ctx from llama-server GET /props if available.
+func probeLlamaCppProps(client *http.Client, llamaBase string) int {
+	propsURL := strings.TrimSuffix(strings.TrimRight(llamaBase, "/"), "/v1") + "/props"
+	req, err := http.NewRequest("GET", propsURL, nil)
+	if err != nil {
+		return 0
+	}
+	resp, err := client.Do(req)
+	if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		return 0
+	}
+	defer resp.Body.Close()
+	var props struct {
+		DefaultGenerationSettings struct {
+			NCtx int `json:"n_ctx"`
+		} `json:"default_generation_settings"`
+		NCtx int `json:"n_ctx"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&props); err != nil {
+		return 0
+	}
+	if props.DefaultGenerationSettings.NCtx > 0 {
+		return props.DefaultGenerationSettings.NCtx
+	}
+	return props.NCtx
+}
+
+// DiscoverModels fetches models dynamically from Ollama, llama.cpp, LM Studio, configured cloud providers,
+// and custom providers, enriching every entry with canonical modelreg metadata.
 func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey string) map[string]any {
 	if s == nil {
 		s = LoadConfig()
@@ -191,7 +230,7 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 			req.Header.Set("Authorization", "Bearer "+apiKey)
 		}
 		resp, reqErr := client.Do(req)
-		if reqErr == nil && resp.StatusCode == 200 {
+		if reqErr == nil && resp != nil && resp.StatusCode == 200 {
 			defer resp.Body.Close()
 			var data struct {
 				Models []struct {
@@ -247,32 +286,24 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 						cleanName = fmt.Sprintf("%s (%s)", cleanName, paramSize)
 					}
 
-					hasTools := true
-					if !isCloud {
-						toolsFound := false
-						for _, cap := range capabilities {
-							if cap == "tools" {
-								toolsFound = true
-								break
+					ov := modelreg.Overrides{
+						IsCloud: &isCloud,
+					}
+					if len(capabilities) > 0 {
+						hasToolsCap := false
+						hasThinkCap := false
+						for _, capStr := range capabilities {
+							if capStr == "tools" {
+								hasToolsCap = true
+							}
+							if capStr == "thinking" {
+								hasThinkCap = true
 							}
 						}
-						hasTools = toolsFound || true
-					}
-
-					hasThinking := false
-					lowerName := strings.ToLower(name)
-					for _, k := range []string{"deepseek", "kimi", "glm", "qwq", "r1"} {
-						if strings.Contains(lowerName, k) {
-							hasThinking = true
-							break
-						}
-					}
-					if !hasThinking {
-						for _, cap := range capabilities {
-							if cap == "thinking" {
-								hasThinking = true
-								break
-							}
+						// Respect actual capabilities reported by Ollama (do not force toolsFound || true).
+						ov.RuntimeHasTools = &hasToolsCap
+						if hasThinkCap {
+							ov.RuntimeHasThinking = &hasThinkCap
 						}
 					}
 
@@ -292,27 +323,29 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 						desc = "Cloud model via local Ollama daemon"
 					}
 
-					parsedModels = append(parsedModels, map[string]any{
-						"id":              name,
-						"name":            cleanName,
-						"raw_name":        name,
-						"provider":        providerName,
-						"provider_id":     providerID,
-						"is_cloud":        isCloud,
-						"size":            m.Size,
-						"parameter_size":  paramSize,
-						"quantization":    m.Details.QuantizationLevel,
-						"family":          m.Details.Family,
-						"capabilities":    capabilities,
-						"has_tools":       hasTools,
-						"has_thinking":    hasThinking,
-						"supports_effort": hasThinking || isCloud,
-						"remote_host":     m.RemoteHost,
-						"desc":            desc,
-					})
+					entry := map[string]any{
+						"id":             name,
+						"name":           cleanName,
+						"raw_name":       name,
+						"provider":       providerName,
+						"provider_id":    providerID,
+						"is_cloud":       isCloud,
+						"size":           m.Size,
+						"parameter_size": paramSize,
+						"quantization":   m.Details.QuantizationLevel,
+						"family":         m.Details.Family,
+						"capabilities":   capabilities,
+						"remote_host":    m.RemoteHost,
+						"desc":           desc,
+					}
+					enrichModelMap(entry, providerID, name, ov)
+					parsedModels = append(parsedModels, entry)
 				}
 			}
 		} else {
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
 			if reqErr != nil {
 				errorMsg = reqErr.Error()
 			}
@@ -323,7 +356,7 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 					v1Req.Header.Set("Authorization", "Bearer "+apiKey)
 				}
 				v1Resp, v1DoErr := client.Do(v1Req)
-				if v1DoErr == nil && v1Resp.StatusCode == 200 {
+				if v1DoErr == nil && v1Resp != nil && v1Resp.StatusCode == 200 {
 					defer v1Resp.Body.Close()
 					var v1Data struct {
 						Data []struct {
@@ -335,25 +368,35 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 						errorMsg = ""
 						for _, item := range v1Data.Data {
 							if item.ID != "" {
-								parsedModels = append(parsedModels, map[string]any{
+								isCloud := isDirectOllamaCom || modelreg.IsCloudModelID(item.ID)
+								provID := "ollama"
+								provLabel := "Ollama"
+								if isDirectOllamaCom {
+									provID = "ollama-api"
+									provLabel = "Ollama API"
+								}
+								entry := map[string]any{
 									"id":             item.ID,
 									"name":           item.ID,
 									"raw_name":       item.ID,
-									"provider":       "Ollama",
-									"is_cloud":       false,
+									"provider":       provLabel,
+									"provider_id":    provID,
+									"is_cloud":       isCloud,
 									"size":           int64(0),
 									"parameter_size": "",
 									"quantization":   "",
 									"family":         "",
 									"capabilities":   []string{"tools"},
-									"has_tools":      true,
-									"has_thinking":   false,
 									"remote_host":    "",
 									"desc":           "Local server model",
-								})
+								}
+								enrichModelMap(entry, provID, item.ID, modelreg.Overrides{IsCloud: &isCloud})
+								parsedModels = append(parsedModels, entry)
 							}
 						}
 					}
+				} else if v1Resp != nil {
+					_ = v1Resp.Body.Close()
 				}
 			}
 		}
@@ -381,7 +424,7 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 	lmStudioOnline := false
 
 	if lReq, lErr := http.NewRequest("GET", llamaModelsURL, nil); lErr == nil {
-		if lResp, lDoErr := probeClient.Do(lReq); lDoErr == nil && lResp.StatusCode == 200 {
+		if lResp, lDoErr := probeClient.Do(lReq); lDoErr == nil && lResp != nil && lResp.StatusCode == 200 {
 			defer lResp.Body.Close()
 			var lData struct {
 				Data []struct {
@@ -395,6 +438,7 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 			}
 			if err := json.NewDecoder(lResp.Body).Decode(&lData); err == nil && len(lData.Data) > 0 {
 				llamaOnline = true
+				propsNCtx := probeLlamaCppProps(probeClient, llamaBase)
 				for _, item := range lData.Data {
 					if item.ID != "" {
 						cleanName := filepath.Base(item.ID)
@@ -406,36 +450,51 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 						}
 						lowerID := strings.ToLower(item.ID)
 						isCvetka := strings.Contains(lowerID, "cvetka")
-						hasThinking := strings.Contains(lowerID, "r1") || strings.Contains(lowerID, "think") || strings.Contains(lowerID, "qwq") || strings.Contains(lowerID, "reason")
 						caps := []string{"tools"}
 						if isCvetka {
 							caps = []string{"completion", "vision"}
 						}
-						parsedModels = append(parsedModels, map[string]any{
-							"id":              item.ID,
-							"name":            cleanName,
-							"raw_name":        item.ID,
-							"provider":        "llama.cpp",
-							"provider_id":     "llamacpp",
-							"is_cloud":        false,
-							"size":            item.Meta.Size,
-							"parameter_size":  "",
-							"quantization":    "",
-							"family":          "llama.cpp",
-							"capabilities":    caps,
-							"has_tools":       !isCvetka,
-							"has_thinking":    hasThinking,
-							"supports_effort": false,
-							"remote_host":     "",
-							"desc":            desc,
-						})
+						// Honor runtime active n_ctx (/props) or trained context meta.n_ctx_train (never drop it!).
+						runtimeCtx := propsNCtx
+						if runtimeCtx <= 0 && item.Meta.NCtx > 0 {
+							runtimeCtx = int(item.Meta.NCtx)
+						}
+						isCloudFalse := false
+						ov := modelreg.Overrides{
+							RuntimeContextLength: runtimeCtx,
+							IsCloud:              &isCloudFalse,
+						}
+						if isCvetka {
+							toolsFalse := false
+							ov.RuntimeHasTools = &toolsFalse
+						}
+						entry := map[string]any{
+							"id":             item.ID,
+							"name":           cleanName,
+							"raw_name":       item.ID,
+							"provider":       "llama.cpp",
+							"provider_id":    "llamacpp",
+							"is_cloud":       false,
+							"size":           item.Meta.Size,
+							"parameter_size": "",
+							"quantization":   "",
+							"family":         "llama.cpp",
+							"capabilities":   caps,
+							"n_ctx_train":    item.Meta.NCtx,
+							"remote_host":    "",
+							"desc":           desc,
+						}
+						enrichModelMap(entry, "llamacpp", item.ID, ov)
+						parsedModels = append(parsedModels, entry)
 					}
 				}
 			}
+		} else if lResp != nil {
+			_ = lResp.Body.Close()
 		}
 	}
 
-	// Probe LM Studio endpoint if configured or accessible
+	// Probe LM Studio endpoint (prefer native /api/v1/models for max_context_length, fallback to /v1/models).
 	lmBase := strings.TrimRight(s.LMStudioBaseURL, "/")
 	if lmBase == "" {
 		lmBase = "http://localhost:1234"
@@ -443,45 +502,113 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 	if !strings.HasPrefix(lmBase, "http://") && !strings.HasPrefix(lmBase, "https://") {
 		lmBase = "http://" + lmBase
 	}
-	lmModelsURL := lmBase
-	if !strings.HasSuffix(lmModelsURL, "/v1") {
-		lmModelsURL += "/v1"
-	}
-	lmModelsURL += "/models"
+	lmCleanBase := strings.TrimSuffix(lmBase, "/v1")
 
-	if lmReq, lmErr := http.NewRequest("GET", lmModelsURL, nil); lmErr == nil {
-		if lmResp, lmDoErr := probeClient.Do(lmReq); lmDoErr == nil && lmResp.StatusCode == 200 {
+	if lmReq, lmErr := http.NewRequest("GET", lmCleanBase+"/api/v1/models", nil); lmErr == nil {
+		if lmResp, lmDoErr := probeClient.Do(lmReq); lmDoErr == nil && lmResp != nil && lmResp.StatusCode == 200 {
 			defer lmResp.Body.Close()
-			var lmData struct {
-				Data []struct {
-					ID string `json:"id"`
-				} `json:"data"`
+			var lmV1Data struct {
+				Models []struct {
+					Key              string `json:"key"`
+					ID               string `json:"id"`
+					DisplayName      string `json:"display_name"`
+					MaxContextLength int    `json:"max_context_length"`
+					ContextLength    int    `json:"context_length"`
+				} `json:"models"`
 			}
-			if err := json.NewDecoder(lmResp.Body).Decode(&lmData); err == nil && len(lmData.Data) > 0 {
+			if err := json.NewDecoder(lmResp.Body).Decode(&lmV1Data); err == nil && len(lmV1Data.Models) > 0 {
 				lmStudioOnline = true
-				for _, item := range lmData.Data {
-					if item.ID != "" {
-						cleanName := filepath.Base(item.ID)
-						parsedModels = append(parsedModels, map[string]any{
-							"id":              item.ID,
-							"name":            cleanName,
-							"raw_name":        item.ID,
-							"provider":        "LM Studio",
-							"provider_id":     "lmstudio",
-							"is_cloud":        false,
-							"size":            int64(0),
-							"parameter_size":  "",
-							"quantization":    "",
-							"family":          "lmstudio",
-							"capabilities":    []string{"tools"},
-							"has_tools":       true,
-							"has_thinking":    false,
-							"supports_effort": false,
-							"remote_host":     "",
-							"desc":            "Local LM Studio model",
-						})
+				for _, item := range lmV1Data.Models {
+					id := item.ID
+					if id == "" {
+						id = item.Key
+					}
+					if id == "" {
+						continue
+					}
+					cleanName := item.DisplayName
+					if cleanName == "" {
+						cleanName = filepath.Base(id)
+					}
+					runtimeCtx := item.MaxContextLength
+					if runtimeCtx <= 0 {
+						runtimeCtx = item.ContextLength
+					}
+					isCloudFalse := false
+					entry := map[string]any{
+						"id":             id,
+						"name":           cleanName,
+						"raw_name":       id,
+						"provider":       "LM Studio",
+						"provider_id":    "lmstudio",
+						"is_cloud":       false,
+						"size":           int64(0),
+						"parameter_size": "",
+						"quantization":   "",
+						"family":         "lmstudio",
+						"capabilities":   []string{"tools"},
+						"remote_host":    "",
+						"desc":           "Local LM Studio model",
+					}
+					enrichModelMap(entry, "lmstudio", id, modelreg.Overrides{
+						RuntimeContextLength: runtimeCtx,
+						IsCloud:              &isCloudFalse,
+					})
+					parsedModels = append(parsedModels, entry)
+				}
+			}
+		} else if lmResp != nil {
+			_ = lmResp.Body.Close()
+		}
+	}
+
+	if !lmStudioOnline {
+		lmModelsURL := lmCleanBase + "/v1/models"
+		if lmReq, lmErr := http.NewRequest("GET", lmModelsURL, nil); lmErr == nil {
+			if lmResp, lmDoErr := probeClient.Do(lmReq); lmDoErr == nil && lmResp != nil && lmResp.StatusCode == 200 {
+				defer lmResp.Body.Close()
+				var lmData struct {
+					Data []struct {
+						ID               string `json:"id"`
+						MaxContextLength int    `json:"max_context_length"`
+						ContextLength    int    `json:"context_length"`
+					} `json:"data"`
+				}
+				if err := json.NewDecoder(lmResp.Body).Decode(&lmData); err == nil && len(lmData.Data) > 0 {
+					lmStudioOnline = true
+					for _, item := range lmData.Data {
+						if item.ID != "" {
+							cleanName := filepath.Base(item.ID)
+							runtimeCtx := item.MaxContextLength
+							if runtimeCtx <= 0 {
+								runtimeCtx = item.ContextLength
+							}
+							isCloudFalse := false
+							entry := map[string]any{
+								"id":             item.ID,
+								"name":           cleanName,
+								"raw_name":       item.ID,
+								"provider":       "LM Studio",
+								"provider_id":    "lmstudio",
+								"is_cloud":       false,
+								"size":           int64(0),
+								"parameter_size": "",
+								"quantization":   "",
+								"family":         "lmstudio",
+								"capabilities":   []string{"tools"},
+								"remote_host":    "",
+								"desc":           "Local LM Studio model",
+							}
+							enrichModelMap(entry, "lmstudio", item.ID, modelreg.Overrides{
+								RuntimeContextLength: runtimeCtx,
+								IsCloud:              &isCloudFalse,
+							})
+							parsedModels = append(parsedModels, entry)
+						}
 					}
 				}
+			} else if lmResp != nil {
+				_ = lmResp.Body.Close()
 			}
 		}
 	}
@@ -526,7 +653,7 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 		}
 	}
 
-	// Fetch live models concurrently from configured cloud APIs (Gemini, OpenAI, Groq, Anthropic, etc.)
+	// Fetch live models concurrently from configured cloud APIs
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	liveModelsByProvider := make(map[string][]map[string]any)
@@ -534,11 +661,14 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 	baseURLs := map[string]string{
 		"kimi":       s.KimiBaseURL,
 		"qwen":       s.QwenBaseURL,
+		"deepseek":   s.DeepSeekBaseURL,
+		"zai":        s.ZaiBaseURL,
+		"minimax":    s.MiniMaxBaseURL,
 		"ollama-api": s.OllamaAPIBaseURL,
 	}
 
 	for _, prov := range configuredProviders {
-		if prov == "ollama" {
+		if prov == "ollama" || prov == "llamacpp" || prov == "lmstudio" {
 			continue
 		}
 		key := resolveProviderKey(prov, allKeys)
@@ -558,9 +688,9 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 	}
 	wg.Wait()
 
-	// Append models (preferring live discovered models from API, falling back to modern defaults)
+	// Append models (preferring live discovered models from API, falling back to canonical modelreg defaults)
 	for _, prov := range configuredProviders {
-		if prov == "ollama" {
+		if prov == "ollama" || prov == "llamacpp" || prov == "lmstudio" {
 			continue
 		}
 		modelsToUse := liveModelsByProvider[prov]
@@ -572,17 +702,20 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 			if mID == "" {
 				continue
 			}
-			candProv, _ := modelInfo["provider"].(string)
+			candProv, _ := modelInfo["provider_id"].(string)
+			if candProv == "" {
+				candProv = prov
+			}
 			exists := false
 			for _, existing := range parsedModels {
-				exProv, _ := existing["provider"].(string)
+				exProv, _ := existing["provider_id"].(string)
 				if existing["id"] == mID && strings.EqualFold(exProv, candProv) {
 					exists = true
 					break
 				}
 			}
 			if !exists {
-				copyModel := make(map[string]any)
+				copyModel := make(map[string]any, len(modelInfo))
 				for k, v := range modelInfo {
 					copyModel[k] = v
 				}
@@ -600,44 +733,37 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 		for _, mID := range cp.Models {
 			exists := false
 			for _, existing := range parsedModels {
-				if existing["id"] == mID {
+				exProv, _ := existing["provider_id"].(string)
+				if existing["id"] == mID && strings.EqualFold(exProv, cp.ID) {
 					exists = true
 					break
 				}
 			}
 			if !exists {
-				lowM := strings.ToLower(mID)
-				hasThinking := strings.Contains(lowM, "reason") || strings.Contains(lowM, "r1") || strings.Contains(lowM, "thinking") || strings.Contains(lowM, "qwq")
-				parsedModels = append(parsedModels, map[string]any{
-					"id":              mID,
-					"name":            fmt.Sprintf("%s (%s)", mID, cp.Name),
-					"raw_name":        mID,
-					"provider":        cp.Name,
-					"desc":            fmt.Sprintf("Custom provider %s (%s)", cp.Name, cp.BaseURL),
-					"has_tools":       true,
-					"has_thinking":    hasThinking,
-					"supports_effort": hasThinking,
-					"is_cloud":        true,
-				})
+				ov := modelreg.Overrides{}
+				if cp.ContextSize > 0 {
+					ov.CustomContextSize = cp.ContextSize
+				}
+				entry := map[string]any{
+					"id":          mID,
+					"name":        fmt.Sprintf("%s (%s)", mID, cp.Name),
+					"raw_name":    mID,
+					"provider":    cp.Name,
+					"provider_id": cp.ID,
+					"desc":        fmt.Sprintf("Custom provider %s (%s)", cp.Name, cp.BaseURL),
+					"is_cloud":    true,
+				}
+				enrichModelMap(entry, cp.ID, mID, ov)
+				parsedModels = append(parsedModels, entry)
 			}
 		}
 	}
 
-	// Default model selection:
-	// Strictly preserve the user's saved model preference if configured!
+	// Strictly preserve the user's saved model preference if configured.
 	savedDefault := s.Model
 	defaultModel := ""
 	if savedDefault != "" {
-		for _, m := range parsedModels {
-			if m["id"] == savedDefault {
-				defaultModel = savedDefault
-				break
-			}
-		}
-		if defaultModel == "" {
-			// User has a specific model saved in config.yaml / localStorage; preserve it!
-			defaultModel = savedDefault
-		}
+		defaultModel = savedDefault
 	}
 	if defaultModel == "" && len(parsedModels) > 0 {
 		if idStr, ok := parsedModels[0]["id"].(string); ok {
@@ -665,12 +791,14 @@ func DiscoverModels(s *Settings, overrideOllamaURL string, overrideOllamaKey str
 		"models":               parsedModels,
 		"default_model":        defaultModel,
 		"configured_providers": configuredProviders,
+		"defaults":             modelreg.DefaultsPayload(),
+		"effort_tiers":         modelreg.CanonicalEffortTiers,
+		"providers":            ProviderOrder,
 		"error":                retErr,
 	}
 }
 
 // GetNetworkInfo detects the LAN IP and generates a QR code for mobile companion connection.
-// Replicates _make_network_info_handler in src/unjess/api/routes.py.
 func GetNetworkInfo(s *Settings, port int) map[string]any {
 	if s == nil {
 		s = LoadConfig()

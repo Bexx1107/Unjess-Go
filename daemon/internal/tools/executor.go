@@ -153,7 +153,10 @@ func (t *ToolExecutor) MarkFileRead(relOrAbsPath string) {
 	clean := filepath.ToSlash(filepath.Clean(relOrAbsPath))
 	t.ReadFiles[clean] = now
 	t.ReadFiles[strings.ToLower(clean)] = now
-	t.ReadFiles[filepath.Base(clean)] = now
+	if diskClean := filepath.ToSlash(filepath.Clean(diskPath)); diskClean != "" {
+		t.ReadFiles[diskClean] = now
+		t.ReadFiles[strings.ToLower(diskClean)] = now
+	}
 	if obs.ContentHash != 0 || obs.ModTimeUnixNano != 0 {
 		t.FileObservations[clean] = obs
 		t.FileObservations[strings.ToLower(clean)] = obs
@@ -266,13 +269,29 @@ func (t *ToolExecutor) HasReadFile(relOrAbsPath string) bool {
 		if _, ok := t.ReadFiles[strings.ToLower(clean)]; ok {
 			return true
 		}
-		if _, ok := t.ReadFiles[filepath.Base(clean)]; ok {
-			return true
+		if !filepath.IsAbs(relOrAbsPath) && t.WorkspacePath != "" {
+			absCand := filepath.ToSlash(filepath.Clean(filepath.Join(t.WorkspacePath, filepath.FromSlash(relOrAbsPath))))
+			if _, ok := t.ReadFiles[absCand]; ok {
+				return true
+			}
+			if _, ok := t.ReadFiles[strings.ToLower(absCand)]; ok {
+				return true
+			}
+		} else if t.WorkspacePath != "" {
+			if rel, err := filepath.Rel(t.WorkspacePath, relOrAbsPath); err == nil && !strings.HasPrefix(rel, "..") {
+				relSlash := filepath.ToSlash(filepath.Clean(rel))
+				if _, ok := t.ReadFiles[relSlash]; ok {
+					return true
+				}
+				if _, ok := t.ReadFiles[strings.ToLower(relSlash)]; ok {
+					return true
+				}
+			}
 		}
 	}
 	for _, ft := range t.FilesTouched {
 		ftClean := filepath.ToSlash(filepath.Clean(ft.Path))
-		if ftClean == clean || strings.EqualFold(ftClean, clean) || filepath.Base(ftClean) == filepath.Base(clean) {
+		if ftClean == clean || strings.EqualFold(ftClean, clean) {
 			return true
 		}
 	}
@@ -495,7 +514,8 @@ func (t *ToolExecutor) ExecuteWithoutRecording(ctx context.Context, name string,
 		name == "start_task" || name == "cancel_task" ||
 		name == "ast_edit_symbol" || name == "ast_rename_symbol" || name == "synthesize_tool" ||
 		name == "debug_trace" || name == "sec_smart_fuzz" || name == "run_security_duel" ||
-		name == "speculative_execute" || name == "invoke_subagent" || name == "manage_unjess" || isCustomToolName(name)) {
+		name == "speculative_execute" || name == "invoke_subagent" || name == "manage_unjess" ||
+		name == "mcp_call" || isCustomToolName(name)) {
 		return "Error: Tool '" + name + "' is disabled in read-only research subagent mode.", false
 	}
 
@@ -542,6 +562,10 @@ func (t *ToolExecutor) ExecuteWithoutRecording(ctx context.Context, name string,
 		return t.executeReadURL(ctx, args)
 	case "mcp_status":
 		return t.executeMCPStatus(args)
+	case "mcp_search":
+		return "Error: mcp_search must be executed via HarnessManager with an active MCP manager.", false
+	case "mcp_call":
+		return "Error: mcp_call must be executed via HarnessManager with an active MCP manager.", false
 	case "ask_question":
 		return "Error: ask_question requires an interactive session with the user via HarnessManager.", false
 	case "propose_plan":

@@ -30,10 +30,13 @@ type CommandSession struct {
 	Reader             *bufio.Reader
 	LastTurn           map[string]any
 	CompactTrace       bool
+	Verbose            bool
+	Catalog            *ModelCatalog
+	Editor             *LineEditor
 }
 
-// NewCommandSession initializes a new CommandSession with sensible defaults,
-// resolving workspace directory, active conversation, model, and mode.
+// NewCommandSession initializes a new CommandSession with defaults aligned
+// with config.NewDefaultSettings(), resolving workspace, conversation, model, and effort.
 func NewCommandSession(hm *agent.HarnessManager, settings *config.Settings, ws string) *CommandSession {
 	resolvedWS := strings.TrimSpace(ws)
 	if resolvedWS == "" {
@@ -49,12 +52,18 @@ func NewCommandSession(hm *agent.HarnessManager, settings *config.Settings, ws s
 		_, _ = hm.SelectWorkspace(resolvedWS)
 	}
 
+	defaults := config.NewDefaultSettings()
 	model := ""
+	effort := ""
 	if settings != nil {
 		model = strings.TrimSpace(settings.Model)
+		effort = strings.TrimSpace(settings.ReasoningEffort)
 	}
 	if model == "" {
-		model = "gemini-2.5-flash"
+		model = defaults.Model
+	}
+	if effort == "" {
+		effort = defaults.ReasoningEffort
 	}
 
 	agentMode := "Autonomous"
@@ -75,14 +84,14 @@ func NewCommandSession(hm *agent.HarnessManager, settings *config.Settings, ws s
 		}
 	}
 
-	return &CommandSession{
+	sess := &CommandSession{
 		HM:                 hm,
 		Settings:           settings,
 		ConvID:             convID,
 		Workspace:          resolvedWS,
 		Model:              model,
 		AgentMode:          agentMode,
-		ReasoningEffort:    "medium",
+		ReasoningEffort:    effort,
 		CavemanMode:        false,
 		PonytailMode:       false,
 		WorkflowID:         "",
@@ -91,6 +100,27 @@ func NewCommandSession(hm *agent.HarnessManager, settings *config.Settings, ws s
 		PendingAttachments: make([]map[string]any, 0),
 		Reader:             bufio.NewReader(os.Stdin),
 	}
+
+	sess.Catalog = NewModelCatalog(func() {
+		if sess.Editor != nil {
+			sess.Editor.RefreshPopup()
+		}
+	})
+	sess.Catalog.SeedFromConfig(settings)
+
+	return sess
+}
+
+func (sess *CommandSession) ensureCatalog() *ModelCatalog {
+	if sess.Catalog == nil {
+		sess.Catalog = NewModelCatalog(func() {
+			if sess.Editor != nil {
+				sess.Editor.RefreshPopup()
+			}
+		})
+		sess.Catalog.SeedFromConfig(sess.Settings)
+	}
+	return sess.Catalog
 }
 
 // LaunchDesktopGUI locates and launches the detached Unjess Desktop application.
@@ -101,7 +131,6 @@ func LaunchDesktopGUI(ws string) error {
 		selfExe = absSelf
 	}
 
-	// Check adjacent/parent to current CLI executable
 	if selfExe != "" {
 		dir := filepath.Dir(selfExe)
 		candidates = append(candidates,
@@ -113,7 +142,6 @@ func LaunchDesktopGUI(ws string) error {
 		)
 	}
 
-	// Check standard local app data install directory
 	if localAppData := os.Getenv("LOCALAPPDATA"); localAppData != "" {
 		candidates = append(candidates,
 			filepath.Join(localAppData, "Programs", "Unjess", "Unjess.exe"),
@@ -121,7 +149,6 @@ func LaunchDesktopGUI(ws string) error {
 		)
 	}
 
-	// Check current directory and workspace
 	if cwd, err := os.Getwd(); err == nil {
 		candidates = append(candidates,
 			filepath.Join(cwd, "unjess-desktop.exe"),
@@ -145,7 +172,6 @@ func LaunchDesktopGUI(ws string) error {
 		if err != nil {
 			absC = filepath.Clean(c)
 		}
-		// Never launch ourselves (the CLI binary in bin\unjess.exe)
 		if selfExe != "" && strings.EqualFold(absC, selfExe) {
 			continue
 		}
@@ -175,8 +201,7 @@ func LaunchDesktopGUI(ws string) error {
 	return nil
 }
 
-// DispatchSlashCommand parses and dispatches slash commands starting with "/",
-// providing 100% feature parity with the GUI interface.
+// DispatchSlashCommand parses and dispatches slash commands via the unified commandSpecs registry.
 func DispatchSlashCommand(ctx context.Context, sess *CommandSession, line string) (handled bool, shouldExit bool, promptToRun string) {
 	trimmed := strings.TrimSpace(line)
 	if !strings.HasPrefix(trimmed, "/") {
@@ -194,288 +219,17 @@ func DispatchSlashCommand(ctx context.Context, sess *CommandSession, line string
 		args = ""
 	}
 
-	switch cmdName {
-	case "help", "?":
-		printHelp()
-		return true, false, ""
-
-	case "status":
-		handleStatus(sess)
-		return true, false, ""
-
-	case "model":
-		handleModels(sess, args)
-		return true, false, ""
-
-	case "models":
-		handleModels(sess, "")
-		return true, false, ""
-
-	case "effort":
-		handleEffort(sess, args)
-		return true, false, ""
-
-	case "mode":
-		handleMode(sess, args)
-		return true, false, ""
-
-	case "caveman":
-		handleCaveman(sess, args)
-		return true, false, ""
-
-	case "ponytail":
-		handlePonytail(sess, args)
-		return true, false, ""
-
-	case "sandbox":
-		handleSandbox(sess, args)
-		return true, false, ""
-
-	case "new":
-		handleNewConv(sess, args)
-		return true, false, ""
-
-	case "conversations", "convs":
-		handleConversations(sess)
-		return true, false, ""
-
-	case "switch":
-		handleSwitchConv(sess, args)
-		return true, false, ""
-
-	case "clear":
-		handleClearConv(sess)
-		return true, false, ""
-
-	case "delete":
-		handleDeleteConv(sess, args)
-		return true, false, ""
-
-	case "compact":
-		handleCompact(sess)
-		return true, false, ""
-
-	case "undo":
-		handleUndo(sess, args)
-		return true, false, ""
-
-	case "revert":
-		handleRevert(sess, args)
-		return true, false, ""
-
-	case "workspace", "ws":
-		handleWorkspace(sess, args)
-		return true, false, ""
-
-	case "files":
-		handleFiles(sess, args)
-		return true, false, ""
-
-	case "git":
-		handleGit(sess)
-		return true, false, ""
-
-	case "workflows":
-		handled, prompt := handleWorkflows(sess, "")
-		return handled, false, prompt
-
-	case "workflow":
-		handled, prompt := handleWorkflows(sess, args)
-		return handled, false, prompt
-
-	case "agents":
-		handleAgents(ctx, sess, "")
-		return true, false, ""
-
-	case "agent":
-		handleAgents(ctx, sess, args)
-		return true, false, ""
-
-	case "subagents":
-		handleSubagents(ctx, sess, "subagents", "")
-		return true, false, ""
-
-	case "spawn":
-		handleSubagents(ctx, sess, "spawn", args)
-		return true, false, ""
-
-	case "subagent":
-		handleSubagents(ctx, sess, "subagent", args)
-		return true, false, ""
-
-	case "mcp":
-		handleMCP(sess, args)
-		return true, false, ""
-
-	case "skills":
-		handleSkills(sess, args)
-		return true, false, ""
-
-	case "memory", "memories":
-		handleMemory(sess, args)
-		return true, false, ""
-
-	case "security", "duel":
-		handleSecurity(ctx, sess, args)
-		return true, false, ""
-
-	case "watchdog":
-		handleWatchdog(ctx, sess)
-		return true, false, ""
-
-	case "tools":
-		handleTools(sess, args)
-		return true, false, ""
-
-	case "browser":
-		handleBrowser(ctx, sess, args)
-		return true, false, ""
-
-	case "usage":
-		handleUsage(sess)
-		return true, false, ""
-
-	case "context":
-		handleContext(sess)
-		return true, false, ""
-
-	case "settings":
-		handleSettings(sess, "settings", "")
-		return true, false, ""
-
-	case "set":
-		handleSettings(sess, "set", args)
-		return true, false, ""
-
-	case "update":
-		handleUpdate(sess, args)
-		return true, false, ""
-
-	case "attach":
-		handleAttach(sess, false, args)
-		return true, false, ""
-
-	case "image":
-		handleAttach(sess, true, args)
-		return true, false, ""
-
-	case "exec":
-		handleExec(ctx, sess, args)
-		return true, false, ""
-
-	case "schedule", "schedules":
-		handleSchedule(ctx, sess, args)
-		return true, false, ""
-
-	case "trace":
-		handleTrace(sess, args)
-		return true, false, ""
-
-	case "gui", "desktop":
-		handleGUI(sess)
-		return true, false, ""
-
-	case "exit", "quit", "q":
-		return true, true, ""
-
-	default:
-		PrintWarn(fmt.Sprintf("Unknown command: /%s. Type /help for available commands.", cmdName))
+	spec, ok := LookupCommandSpec(cmdName)
+	if !ok {
+		suggestions := SuggestSlashCommands(cmdName, 3)
+		if len(suggestions) > 0 {
+			PrintWarn(fmt.Sprintf("Unknown command: /%s. Did you mean: %s? (Type /help for all commands)", cmdName, strings.Join(suggestions, ", ")))
+		} else {
+			PrintWarn(fmt.Sprintf("Unknown command: /%s. Type /help for available commands.", cmdName))
+		}
 		return true, false, ""
 	}
-}
 
-// ---------------------------------------------------------------------------
-// Command Handlers
-// ---------------------------------------------------------------------------
-
-func printHelp() {
-	fmt.Println()
-	fmt.Printf("%s%sUnjess Go CLI - Slash Commands & Shortcuts%s\n", ColorBold, ColorAccent, ColorReset)
-
-	printCat := func(title string) {
-		fmt.Printf("\n%s%s%s%s\n", ColorBold, ColorWhite, title, ColorReset)
-	}
-	printCmd := func(cmd, desc string) {
-		fmt.Printf("  %s%s%-30s%s %s\n", ColorBold, ColorCyanBright, cmd, ColorReset, desc)
-	}
-
-	printCat("Core & Session Management:")
-	printCmd("/help, /?", "Show this categorized help guide")
-	printCmd("/status", "Show active workspace, git branch, model, and context status")
-	printCmd("/new [title]", "Create a new conversation session")
-	printCmd("/conversations, /convs", "List all conversation sessions with turn counts")
-	printCmd("/switch <conv_id>", "Switch to conversation by ID (or prefix)")
-	printCmd("/clear", "Clear turns in current conversation")
-	printCmd("/delete <conv_id>", "Delete a conversation session")
-	printCmd("/compact", "Compact conversation context using rolling memory")
-	printCmd("/undo [turn_index]", "Undo last turn (or turn index) and restore files")
-	printCmd("/revert <file> [hunk]", "Revert a git diff hunk in file")
-	printCmd("/exit, /quit, /q", "Exit the interactive CLI")
-
-	printCat("Model & Execution Controls:")
-	printCmd("/model [name]", "Display or switch active LLM model")
-	printCmd("/models", "Discover all available cloud & local models")
-	printCmd("/effort [low|med|high]", "Set reasoning effort level")
-	printCmd("/mode [auto|super|plan]", "Set execution mode (Autonomous, Supervised, Plan)")
-	printCmd("/caveman [on|off]", "Toggle ultra-terse caveman prompt modifier")
-	printCmd("/sandbox [on|off]", "Toggle Strict Workspace Sandbox isolation (default: off)")
-	printCmd("/ponytail [on|off]", "Toggle playful ponytail prompt modifier")
-
-	printCat("Workspace & Environment:")
-	printCmd("/workspace, /ws [path]", "Show or switch active workspace directory")
-	printCmd("/files [filter]", "List files in workspace (with optional filter)")
-	printCmd("/git", "Show detailed git status, branch, and porcelain diff")
-	printCmd("/exec <command>", "Execute shell command in workspace (or use !<cmd>)")
-	printCmd("/gui, /desktop", "Launch Unjess Desktop GUI application detached")
-
-	printCat("Workflows & Automation:")
-	printCmd("/workflows", "List saved automation workflows")
-	printCmd("/workflow run <id>", "Execute a workflow prompt")
-	printCmd("/workflow delete <id>", "Delete a saved workflow")
-	printCmd("/schedule [list]", "List persistent scheduled tasks")
-	printCmd("/schedule add <cron> <p>", "Add background scheduled task (cron/interval/time)")
-	printCmd("/schedule toggle <id>", "Enable or disable a scheduled task")
-	printCmd("/schedule run <id>", "Execute a scheduled task immediately")
-	printCmd("/schedule delete <id>", "Delete a scheduled task")
-	printCmd("/agents", "List custom autonomous agents")
-	printCmd("/agent run <id> <task>", "Run custom autonomous agent on a task")
-	printCmd("/agent delete <id>", "Delete a custom autonomous agent")
-	printCmd("/subagents", "List parallel subagent runs for active conversation")
-	printCmd("/spawn <role>: <prompt>", "Spawn a concurrent parallel subagent")
-	printCmd("/subagent msg <id> <msg>", "Send a follow-up instruction to a subagent")
-	printCmd("/subagent abort <id>", "Abort a running subagent worker")
-
-	printCat("Integrations, Memory & Security:")
-	printCmd("/mcp", "List configured MCP servers")
-	printCmd("/mcp add <name> <cmd>", "Add a new Model Context Protocol server")
-	printCmd("/mcp remove <name>", "Remove an MCP server")
-	printCmd("/mcp refresh", "Refresh and reconnect all MCP tools")
-	printCmd("/skills", "List installed global and workspace skills")
-	printCmd("/skills install <url>", "Install skill package from GitHub")
-	printCmd("/skills delete <name>", "Delete an installed skill")
-	printCmd("/memory [query]", "Search persistent cross-session memories")
-	printCmd("/memory save <key> <val>", "Save a cross-session persistent memory")
-	printCmd("/memory delete <key>", "Delete a persistent memory by key")
-	printCmd("/security [target_url]", "Run Red-Team vs White-Team Security Duel")
-	printCmd("/watchdog", "Run workspace health checks and syntax diagnostics")
-	printCmd("/tools [delete <name>]", "List or delete synthesized custom tools")
-	printCmd("/browser <url>", "Navigate URL using headless Chrome & SOM vision")
-
-	printCat("Diagnostics & System:")
-	printCmd("/usage", "Display token ledger and estimated costs")
-	printCmd("/context", "Display context window usage progress bar")
-	printCmd("/trace [expand|toggle]", "Expand or toggle compact tool execution trace")
-	printCmd("/settings", "Display all runtime configuration settings")
-	printCmd("/set <key> <value>", "Update a runtime setting value")
-	printCmd("/update [apply]", "Check for or apply daemon application updates")
-	printCmd("/attach <filepath>", "Attach file to next agent turn")
-	printCmd("/image <filepath>", "Attach image to next agent turn")
-
-	printCat("Keyboard Shortcuts:")
-	fmt.Printf("  %sEnter%s                        Send prompt turn to agent\n", ColorCyanBright, ColorReset)
-	fmt.Printf("  %s\\ at line end%s                Continue typing multiline prompt\n", ColorCyanBright, ColorReset)
-	fmt.Printf("  %s!<command>%s                   Fast shell command escape (e.g. !git diff)\n", ColorCyanBright, ColorReset)
-	fmt.Printf("  %sCtrl+O%s                       Expand or toggle compact execution trace\n", ColorCyanBright, ColorReset)
-	fmt.Printf("  %sCtrl+C%s                       Abort active turn / press twice to quit\n", ColorCyanBright, ColorReset)
-	fmt.Println()
+	exit, prompt := spec.Handler(ctx, sess, args)
+	return true, exit, prompt
 }

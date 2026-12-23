@@ -69,7 +69,7 @@ func EditSymbol(wsPath, relPath, symbolName, newSymbolCode string) (oldContent s
 
 	updatedContent = strings.Join(rebuilt, lineSep)
 
-	if err := os.WriteFile(absPath, []byte(updatedContent), 0644); err != nil {
+	if err := atomicWriteFile(absPath, []byte(updatedContent), 0644); err != nil {
 		return "", "", "", err
 	}
 
@@ -88,13 +88,17 @@ func RenameSymbolAcrossRepo(wsPath, oldName, newName string) (modifiedFiles []st
 	if err != nil {
 		return nil, 0, err
 	}
+	realWs, err := evalSymlinksWithFallback(cleanWs)
+	if err != nil {
+		return nil, 0, err
+	}
 
 	wordRegex, err := regexp.Compile(`\b` + regexp.QuoteMeta(oldName) + `\b`)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	err = filepath.Walk(cleanWs, func(path string, info os.FileInfo, walkErr error) error {
+	err = filepath.Walk(realWs, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
 			return nil
 		}
@@ -104,13 +108,20 @@ func RenameSymbolAcrossRepo(wsPath, oldName, newName string) (modifiedFiles []st
 			}
 			return nil
 		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil
+		}
 
 		ext := strings.ToLower(filepath.Ext(path))
 		if !isCodeFile(ext) {
 			return nil
 		}
+		safePath, safeErr := resolveSafePath(realWs, path)
+		if safeErr != nil {
+			return nil
+		}
 
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(safePath)
 		if err != nil {
 			return nil
 		}
@@ -121,13 +132,13 @@ func RenameSymbolAcrossRepo(wsPath, oldName, newName string) (modifiedFiles []st
 		}
 
 		newData := wordRegex.ReplaceAll(data, []byte(newName))
-		if err := os.WriteFile(path, newData, info.Mode().Perm()); err != nil {
+		if err := atomicWriteFile(safePath, newData, info.Mode().Perm()); err != nil {
 			return err
 		}
 
-		rel, err := filepath.Rel(cleanWs, path)
+		rel, err := filepath.Rel(realWs, safePath)
 		if err != nil {
-			rel = path
+			rel = safePath
 		}
 		modifiedFiles = append(modifiedFiles, filepath.ToSlash(rel))
 		totalReplacements += len(matches)

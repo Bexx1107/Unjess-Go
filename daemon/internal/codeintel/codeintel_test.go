@@ -505,3 +505,109 @@ if __name__ == "__main__":
 		t.Errorf("expected '>>>' pointer on crash line:\n%s", report)
 	}
 }
+
+func TestDebugTraceCommand_SandboxBlocks(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	outsideDir := t.TempDir()
+	outsideFile := filepath.Join(outsideDir, "secret.py")
+	_ = os.WriteFile(outsideFile, []byte("print('leaked')\n"), 0644)
+
+	cases := []struct {
+		name string
+		cmd  string
+	}{
+		{"shell cmd", "cmd /c whoami"},
+		{"shell sh", "sh -c id"},
+		{"powershell", "powershell -Command Get-Date"},
+		{"disallowed curl", "curl https://example.com"},
+		{"chained and", "python a.py && whoami"},
+		{"chained semi", "python a.py; whoami"},
+		{"pipe", "python a.py | cat"},
+		{"redirect", "python a.py > out.txt"},
+		{"backtick", "python `id`"},
+		{"cmd subst", "python $(whoami)"},
+		{"multiline", "python a.py\nwhoami"},
+		{"inline eval python -c", "python -c \"print(1)\""},
+		{"inline eval python -c glued", "python -c\"print(1)\""},
+		{"inline eval node -e", "node -e \"console.log(1)\""},
+		{"traversal arg", "python ../../secret.py"},
+		{"abs path outside", "python " + outsideFile},
+		{"home path", "python ~/secret.py"},
+		{"sensitive unjess", "python .session_secret"},
+		{"sensitive mcp", "python mcp.json"},
+		{"null byte", "python a.py\x00evil"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := DebugTraceCommand(ctx, tmpDir, tc.cmd)
+			if err == nil {
+				t.Errorf("expected sandbox error for command %q, got nil", tc.cmd)
+			}
+		})
+	}
+}
+
+func TestDebugTraceCommand_TimeoutAndParseCrashFramesContainment(t *testing.T) {
+	tmpDir := t.TempDir()
+	outsideDir := t.TempDir()
+	outsideFile := filepath.Join(outsideDir, "outside.py")
+	_ = os.WriteFile(outsideFile, []byte("SECRET_TOKEN = 'topsecret123'\n"), 0644)
+
+	// parseCrashFrames must NEVER read files outside workspace even if printed to stdout.
+	fakeTrace := "File \"" + outsideFile + "\", line 1, in main\n"
+	frames := parseCrashFrames(tmpDir, fakeTrace)
+	if len(frames) != 0 {
+		t.Fatalf("expected 0 crash frames for outside file, got %+v", frames)
+	}
+
+	// Symlink escape inside workspace must also be rejected by parseCrashFrames and resolveSafePath.
+	linkPath := filepath.Join(tmpDir, "escape.py")
+	if err := os.Symlink(outsideFile, linkPath); err == nil {
+		if _, err := resolveSafePath(tmpDir, "escape.py"); err == nil {
+			t.Errorf("expected resolveSafePath to reject symlink escaping workspace")
+		}
+		linkTrace := "File \"" + linkPath + "\", line 1, in main\n"
+		if got := parseCrashFrames(tmpDir, linkTrace); len(got) != 0 {
+			t.Errorf("expected 0 crash frames for symlink escaping workspace, got %+v", got)
+		}
+	}
+
+	// Bounded output truncation must remain valid UTF-8 (Slovenian diacritics / emojis).
+	utf8Text := strings.Repeat("čšž🚀", 50)
+	truncated := truncateString(utf8Text, 10)
+	if !strings.HasPrefix(truncated, "čšž🚀čšž🚀čš") {
+		t.Errorf("unexpected rune-truncated prefix: %q", truncated)
+	}
+
+	// Context timeout must stop a slow script cleanly.
+	if pyBin := findPythonBin(); pyBin != "" {
+		slowScript := "import time\ntime.sleep(5)\n"
+		_ = os.WriteFile(filepath.Join(tmpDir, "slow.py"), []byte(slowScript), 0644)
+		ctx, cancel := context.WithTimeout(context.Background(), 200*1e6) // 200ms
+		defer cancel()
+		report, err := DebugTraceCommand(ctx, tmpDir, pyBin+" slow.py")
+		if err != nil {
+			t.Fatalf("expected timeout status in report, got err: %v", err)
+		}
+		if !strings.Contains(report, "TIMED OUT") {
+			t.Errorf("expected TIMED OUT status in report:\n%s", report)
+		}
+	}
+}
+
+func TestLimitedBufferCapsMemory(t *testing.T) {
+	lb := newLimitedBuffer(16)
+	n, err := lb.Write([]byte("0123456789abcdefghijklmnopqrstuvwxyz"))
+	if err != nil {
+		t.Fatalf("unexpected write error: %v", err)
+	}
+	if n != 36 {
+		t.Errorf("expected reported write len 36, got %d", n)
+	}
+	out := lb.String()
+	if !strings.HasPrefix(out, "0123456789abcdef") || !strings.Contains(out, "truncated") {
+		t.Errorf("unexpected limitedBuffer output: %q", out)
+	}
+}

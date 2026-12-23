@@ -63,12 +63,22 @@ function renderChangelog(changelog) {
   if (!container) return;
 
   if (!Array.isArray(changelog) || changelog.length === 0) {
+    const activeVer = state.settings?.current_version || window.UNJESS_VERSION || '';
     changelog = [
+      ...(activeVer && activeVer !== '3.3.5' ? [{
+        version: activeVer,
+        date: "2026-12-23",
+        title: `Unjess v${activeVer} — Live Release Notes Unavailable`,
+        tag: "CURRENT",
+        changes: [
+          "Connected daemon version is running locally. Click Refresh Releases or Check for Updates when online to load full GitHub release notes and rollback history."
+        ]
+      }] : []),
       {
         version: "3.3.5",
         date: "2026-12-15",
         title: "Unjess v3.3.5 - Mobile Companion Wi-Fi Fix & Native Sidebar Browser Routing",
-        tag: "LATEST",
+        tag: "UPDATE",
         changes: [
           "Fixed Mobile Companion & Remote Access not reachable over Wi-Fi/LAN: unjessd now automatically binds to 0.0.0.0 when mobile_enabled is true and exempts /assets/ from PIN auth so modular UI CSS/JS loads cleanly on mobile",
           "Fixed browser_use spawning standalone headless Chrome (~50% of runs when LLMs pass headless:true/false) instead of using Unjess Desktop's built-in Sidebar WebView2 browser",
@@ -732,9 +742,12 @@ async function checkForUpdates(silent = false) {
     if (resp && resp.ok) {
       const data = await resp.json();
       state.updates = data;
-      const currentVer = data.current_version || '3.3.5';
+      const currentVer = data.current_version || state.settings?.current_version || window.UNJESS_VERSION || 'unknown';
       const latestVer = data.latest_version || currentVer;
-      const isAvailable = Boolean(data.update_available);
+      const pinnedVer = String(data.pinned_version || '').trim();
+      const isPinned = Boolean(data.pinned || pinnedVer);
+      state.pinnedVersion = pinnedVer;
+      const isAvailable = Boolean(data.update_available) && !isPinned;
       state.updateAvailable = isAvailable;
 
       if (vTitle) vTitle.textContent = `Unjess v${currentVer}`;
@@ -742,7 +755,20 @@ async function checkForUpdates(silent = false) {
       const nowStr = data.checked_at || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       if (lastCheckedEl) lastCheckedEl.textContent = nowStr;
 
-      if (isAvailable) {
+      if (isPinned) {
+        if (badgeDot) badgeDot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400';
+        if (badgeText) badgeText.textContent = `Pinned on v${pinnedVer || currentVer}`;
+        if (badge) badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center space-x-1.5 bg-amber-950/60 border border-amber-700/60 text-amber-300';
+        if (applyBtn) applyBtn.classList.add('hidden');
+        if (headerApplyBtn) {
+          headerApplyBtn.classList.add('hidden');
+          headerApplyBtn.classList.remove('inline-flex');
+        }
+        if (headerVersionDot) headerVersionDot.classList.add('hidden');
+        if (headerVersionText) headerVersionText.textContent = `v${currentVer}`;
+        if (subtabBadge) subtabBadge.classList.add('hidden');
+        if (!silent) showToast(`Updates paused — pinned on v${pinnedVer || currentVer}`, 'info');
+      } else if (isAvailable) {
         if (badgeDot) {
           badgeDot.className = 'w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse';
         }
@@ -796,6 +822,10 @@ async function checkForUpdates(silent = false) {
         renderChangelog(data.changelog);
       } else {
         renderChangelog();
+      }
+      renderRollbackPanel();
+      if (!silent) {
+        loadReleasesHistory(false);
       }
     } else {
       throw new Error('Update server unreachable');
@@ -924,6 +954,269 @@ async function applyUpdate() {
       headerApplyBtn.innerHTML = originalHeaderHtml;
     }
     lucide.createIcons();
+  }
+}
+
+// -------------------------------------------------------------------------
+// VERSION HISTORY, PINNING & ROLLBACK PANEL
+// -------------------------------------------------------------------------
+function ensureRollbackPanel() {
+  const host = document.getElementById('settings-panel-updates');
+  if (!host) return null;
+  let panel = document.getElementById('updates-rollback-panel');
+  if (panel) return panel;
+
+  panel = document.createElement('div');
+  panel.id = 'updates-rollback-panel';
+  panel.className = 'bg-unjessCard border border-unjessBorder rounded-xl p-5 space-y-4';
+  panel.innerHTML = `
+    <div class="flex items-center justify-between gap-3 flex-wrap border-b border-unjessBorder pb-3">
+      <div class="flex items-center space-x-2">
+        <i data-lucide="rotate-ccw" class="w-4 h-4 text-zinc-300"></i>
+        <h3 class="text-xs font-semibold text-white uppercase tracking-wider">Version History &amp; Rollback</h3>
+        <span id="rollback-releases-count" class="skill-meta-pill">0 Releases</span>
+      </div>
+      <button id="btn-refresh-releases" type="button" class="skill-toolbar-btn px-2.5 py-1 rounded-lg text-[11px] font-mono flex items-center space-x-1.5 cursor-pointer">
+        <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+        <span>Refresh Releases</span>
+      </button>
+    </div>
+    <div id="rollback-pinned-banner-slot"></div>
+    <div id="rollback-releases-list" class="space-y-2 max-h-96 overflow-y-auto pr-1">
+      <div class="text-xs text-slate-400 font-mono py-2">Open Updates tab or click Refresh Releases to inspect published versions &amp; local backups.</div>
+    </div>
+  `;
+  const changelogCard = document.getElementById('updates-changelog-container')?.closest('.bg-unjessCard');
+  if (changelogCard && changelogCard.parentElement === host) {
+    host.insertBefore(panel, changelogCard);
+  } else {
+    host.appendChild(panel);
+  }
+  panel.querySelector('#btn-refresh-releases')?.addEventListener('click', () => loadReleasesHistory(true));
+  lucide.createIcons({ root: panel });
+  return panel;
+}
+
+async function loadReleasesHistory(forceRefresh = false) {
+  ensureRollbackPanel();
+  const btn = document.getElementById('btn-refresh-releases');
+  const listEl = document.getElementById('rollback-releases-list');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i data-lucide="loader-2" class="w-3 h-3 animate-spin"></i><span>Loading...</span>';
+    lucide.createIcons({ root: btn });
+  }
+  try {
+    const qs = forceRefresh ? '?refresh=1' : '';
+    const res = await apiFetch(`/api/harness/updates/releases${qs}`);
+    if (!res.ok || !res.data) {
+      if (listEl) listEl.innerHTML = `<div class="text-xs text-slate-400 py-2">Could not load release history: ${escapeHtml(res.error || 'Unavailable')}</div>`;
+      return;
+    }
+    state.availableReleases = Array.isArray(res.data.releases) ? res.data.releases : [];
+    state.rollbackBackups = Array.isArray(res.data.backups) ? res.data.backups : [];
+    state.pinnedVersion = String(res.data.pinned_version || '').trim();
+    if (res.data.current_version && state.settings) {
+      state.settings.current_version = res.data.current_version;
+    }
+    renderRollbackPanel();
+  } catch (e) {
+    if (listEl) listEl.innerHTML = `<div class="text-xs text-slate-400 py-2">Release history unavailable: ${escapeHtml(e.message)}</div>`;
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i data-lucide="refresh-cw" class="w-3 h-3"></i><span>Refresh Releases</span>';
+      lucide.createIcons({ root: btn });
+    }
+  }
+}
+window.loadReleasesHistory = loadReleasesHistory;
+
+function renderRollbackPanel() {
+  const panel = ensureRollbackPanel();
+  if (!panel) return;
+  const pinnedSlot = document.getElementById('rollback-pinned-banner-slot');
+  const listEl = document.getElementById('rollback-releases-list');
+  const countBadge = document.getElementById('rollback-releases-count');
+
+  const pinnedVer = String(state.pinnedVersion || state.updates?.pinned_version || '').trim();
+  if (pinnedSlot) {
+    if (pinnedVer) {
+      const avail = state.updates?.available_version || state.updates?.latest_version || '';
+      pinnedSlot.innerHTML = `
+        <div class="rollback-pinned-banner">
+          <div class="flex items-center space-x-2">
+            <i data-lucide="lock" class="w-4 h-4 flex-shrink-0"></i>
+            <span><strong>Pinned on v${escapeHtml(pinnedVer)}</strong> — automatic update prompts are paused${avail && avail !== pinnedVer ? ` (v${escapeHtml(avail)} available)` : ''}.</span>
+          </div>
+          <button type="button" id="btn-unpin-version" class="skill-dialog-btn-secondary">Unpin</button>
+        </div>
+      `;
+      pinnedSlot.querySelector('#btn-unpin-version')?.addEventListener('click', unpinVersion);
+      lucide.createIcons({ root: pinnedSlot });
+    } else {
+      pinnedSlot.innerHTML = '';
+    }
+  }
+
+  const releases = Array.isArray(state.availableReleases) ? state.availableReleases : [];
+  if (countBadge) {
+    countBadge.textContent = `${releases.length} ${releases.length === 1 ? 'Release' : 'Releases'}`;
+  }
+  if (!listEl) return;
+
+  if (releases.length === 0) {
+    listEl.innerHTML = `<div class="text-xs text-slate-400 py-2 font-mono">No published releases loaded yet.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  releases.forEach(rel => {
+    if (!rel) return;
+    const ver = String(rel.version || rel.tag || '').replace(/^v/i, '');
+    const isCurrent = Boolean(rel.is_current);
+    const hasBackup = Boolean(rel.has_local_backup);
+    const compatible = rel.compatible !== false;
+    const hasVerifiedSha = Boolean(rel.verified || (Array.isArray(rel.assets) && rel.assets.some(a => Boolean(a && a.sha256))));
+    const pubDate = rel.published_at ? String(rel.published_at).slice(0, 10) : '';
+    const badges = [];
+    if (isCurrent) badges.push('<span class="skill-status-pill is-ok">Current</span>');
+    if (hasBackup) badges.push('<span class="skill-status-pill is-update">Backup on disk</span>');
+    if (hasVerifiedSha) badges.push('<span class="skill-meta-pill">GitHub verified</span>');
+    if (!compatible) badges.push(`<span class="skill-status-pill is-danger" title="${escapeHtml(rel.incompatible_reason || 'Missing binaries for this platform')}">Incompatible</span>`);
+    if (rel.desktop_available) badges.push('<span class="skill-meta-pill">Desktop</span>');
+    if (rel.cli_available) badges.push('<span class="skill-meta-pill">CLI</span>');
+    if (rel.portable_zip_available) badges.push('<span class="skill-meta-pill">ZIP</span>');
+
+    const row = document.createElement('div');
+    row.className = 'rollback-release-row';
+    row.innerHTML = `
+      <div class="min-w-0 flex-1 space-y-1">
+        <div class="flex items-center flex-wrap gap-1.5">
+          <span class="font-mono text-xs font-bold" style="color:var(--fg);">v${escapeHtml(ver)}</span>
+          ${pubDate ? `<span class="text-[10.5px] font-mono" style="color:var(--fg-muted);">${escapeHtml(pubDate)}</span>` : ''}
+          ${badges.join('')}
+        </div>
+        <div class="text-[11px] truncate" style="color:var(--fg-secondary);">${escapeHtml(rel.name || rel.tag || '')}${(!compatible && rel.incompatible_reason) ? ` — ${escapeHtml(rel.incompatible_reason)}` : ''}</div>
+      </div>
+      <button type="button" class="rollback-release-btn flex-shrink-0" ${isCurrent || !compatible ? 'disabled' : ''} title="${isCurrent ? 'Currently running version' : (!compatible ? escapeHtml(rel.incompatible_reason || 'Incompatible with this platform') : `Revert to v${escapeHtml(ver)}`)}">
+        ${isCurrent ? 'Active' : `Revert to v${escapeHtml(ver)}`}
+      </button>
+    `;
+
+    if (!isCurrent && compatible) {
+      row.querySelector('.rollback-release-btn')?.addEventListener('click', () => {
+        confirmRollbackToVersion(ver, hasBackup, hasVerifiedSha);
+      });
+    }
+    frag.appendChild(row);
+  });
+  listEl.appendChild(frag);
+}
+
+async function unpinVersion() {
+  const btn = document.getElementById('btn-unpin-version');
+  if (btn) { btn.disabled = true; btn.textContent = 'Unpinning...'; }
+  try {
+    const res = await apiFetch('/api/harness/updates/unpin', { method: 'POST', body: {} });
+    if (!res.ok) {
+      showToast(`Could not unpin version: ${res.error}`, 'error');
+      return;
+    }
+    state.pinnedVersion = '';
+    if (state.updates) {
+      state.updates.pinned = false;
+      state.updates.pinned_version = '';
+    }
+    showToast('Version pin removed — tracking latest releases again.', 'success');
+    renderRollbackPanel();
+    await checkForUpdates(true);
+  } catch (e) {
+    showToast(`Unpin error: ${e.message}`, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Unpin'; }
+  }
+}
+window.unpinVersion = unpinVersion;
+
+function confirmRollbackToVersion(version, hasBackup, hasVerifiedSha) {
+  document.getElementById('rollback-confirm-modal')?.remove();
+  const backdrop = document.createElement('div');
+  backdrop.id = 'rollback-confirm-modal';
+  backdrop.className = 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75';
+  backdrop.innerHTML = `
+    <div class="skill-dialog-sheet w-full max-w-md overflow-hidden flex flex-col">
+      <div class="h-12 px-5 flex items-center justify-between border-b border-unjessBorder">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+          <span class="text-xs font-semibold">Revert to Unjess v${escapeHtml(version)}</span>
+        </div>
+        <button type="button" id="btn-rb-close" class="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-3 text-xs">
+        <p class="leading-relaxed" style="color:var(--fg-secondary);">
+          ${hasBackup
+            ? `A verified local backup for <strong>v${escapeHtml(version)}</strong> is ready on disk for an instant offline revert.`
+            : `Unjess will download <strong>v${escapeHtml(version)}</strong> from GitHub Releases${hasVerifiedSha ? ' and verify SHA-256 checksums' : ''} before replacing binaries.`}
+          A backup of your current version and config will be kept first.
+        </p>
+        <label class="flex items-start space-x-2 cursor-pointer select-none pt-1">
+          <input id="rollback-pin-checkbox" type="checkbox" checked class="mt-0.5 rounded border-slate-700 bg-slate-900">
+          <span style="color:var(--fg);">Pin to v${escapeHtml(version)} (pause update prompts until unpinned)</span>
+        </label>
+      </div>
+      <div class="px-5 py-3.5 border-t border-unjessBorder flex items-center justify-end gap-2">
+        <button type="button" id="btn-rb-cancel" class="skill-dialog-btn-secondary">Cancel</button>
+        <button type="button" id="btn-rb-confirm" class="skill-dialog-btn-primary">Revert &amp; Restart</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(backdrop);
+  const close = () => backdrop.remove();
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+  backdrop.querySelector('#btn-rb-close')?.addEventListener('click', close);
+  backdrop.querySelector('#btn-rb-cancel')?.addEventListener('click', close);
+  backdrop.querySelector('#btn-rb-confirm')?.addEventListener('click', async () => {
+    const pin = Boolean(backdrop.querySelector('#rollback-pin-checkbox')?.checked);
+    close();
+    await executeRollback(version, 'auto', pin);
+  });
+  lucide.createIcons({ root: backdrop });
+}
+
+async function executeRollback(version, source = 'auto', pin = true) {
+  showToast(`Switching to Unjess v${version}...`, 'info');
+  try {
+    const res = await apiFetch('/api/harness/updates/rollback', {
+      method: 'POST',
+      body: { version, source, pin: Boolean(pin), restart: true }
+    });
+    if (!res.ok) {
+      showToast(`Rollback failed: ${res.error}`, 'error');
+      return;
+    }
+    showToast(`Switched to v${version}. Restarting Unjess...`, 'success');
+    setTimeout(() => {
+      let attempts = 0;
+      const interval = setInterval(async () => {
+        attempts++;
+        try {
+          const healthRes = await fetch(`${API_BASE}/api/health?_t=${Date.now()}`, { cache: 'no-store' });
+          if (healthRes.ok) {
+            clearInterval(interval);
+            window.location.reload();
+            return;
+          }
+        } catch (_) {}
+        if (attempts >= 30) {
+          clearInterval(interval);
+          showToast('Rollback staged. Please restart Unjess manually to finish.', 'info');
+        }
+      }, 600);
+    }, 1200);
+  } catch (e) {
+    showToast(`Rollback error: ${e.message}`, 'error');
   }
 }
 

@@ -217,20 +217,127 @@ $destinations = @(
 $repoManifestPath = Join-Path $RepoRoot "version.json"
 if (Test-Path $repoManifestPath) {
     try {
-        $daemonSha = (Get-FileHash -Path (Join-Path $distDir "unjessd.exe") -Algorithm SHA256).Hash.ToLower()
-        $cliSha = (Get-FileHash -Path (Join-Path $distDir "unjess-cli.exe") -Algorithm SHA256).Hash.ToLower()
-        $setupSha = (Get-FileHash -Path (Join-Path $distDir "Unjess-Setup.exe") -Algorithm SHA256).Hash.ToLower()
-        $repoRaw = [System.IO.File]::ReadAllText($repoManifestPath, [System.Text.Encoding]::UTF8)
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        $daemonExeDist = Join-Path $distDir "unjessd.exe"
+        $cliExeDist = Join-Path $distDir "unjess-cli.exe"
+        $setupExeDist = Join-Path $distDir "Unjess-Setup.exe"
+        $wv2DllDist = Join-Path $distDir "WebView2Loader.dll"
+        $portableZipDist = Join-Path $distDir "Unjess-Portable-win64.zip"
+
+        $daemonSha = (Get-FileHash -Path $daemonExeDist -Algorithm SHA256).Hash.ToLower()
+        $cliSha = (Get-FileHash -Path $cliExeDist -Algorithm SHA256).Hash.ToLower()
+        $setupSha = (Get-FileHash -Path $setupExeDist -Algorithm SHA256).Hash.ToLower()
+        $wv2Sha = if (Test-Path $wv2DllDist) { (Get-FileHash -Path $wv2DllDist -Algorithm SHA256).Hash.ToLower() } else { $null }
+        $portableSha = if (Test-Path $portableZipDist) { (Get-FileHash -Path $portableZipDist -Algorithm SHA256).Hash.ToLower() } else { $null }
+
+        $repoRaw = [System.IO.File]::ReadAllText($repoManifestPath, [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF)
         $repoManifest = $repoRaw | ConvertFrom-Json
-        $repoManifest.sha256 = $sha256
-        $repoManifest.desktop_sha256 = $sha256
-        $repoManifest.daemon_sha256 = $daemonSha
-        $repoManifest.cli_sha256 = $cliSha
-        $repoManifest.installer_sha256 = $setupSha
-        $repoOut = $repoManifest | ConvertTo-Json -Depth 10
-        [System.IO.File]::WriteAllText($repoManifestPath, $repoOut, (New-Object System.Text.UTF8Encoding($false)))
+        $ver = ([string]$repoManifest.version).Trim().TrimStart('v', 'V')
+        $baseUrl = "https://github.com/Bexx1107/Unjess-Go/releases/download/v$ver"
+
+        function Set-ManifestProp($obj, [string]$name, $value) {
+            if ($null -eq $value) { return }
+            if ($obj.PSObject.Properties[$name]) {
+                $obj.PSObject.Properties[$name].Value = $value
+            } else {
+                $obj | Add-Member -NotePropertyName $name -NotePropertyValue $value -Force
+            }
+        }
+
+        function Remove-ManifestProp($obj, [string]$name) {
+            if ($obj.PSObject.Properties[$name]) {
+                $obj.PSObject.Properties.Remove($name) | Out-Null
+            }
+        }
+
+        # Remove legacy duplicate Windows SHA-256 keys
+        foreach ($staleKey in @("cli_windows_amd64_sha256", "daemon_windows_amd64_sha256", "setup_windows_amd64_sha256")) {
+            Remove-ManifestProp $repoManifest $staleKey
+        }
+
+        # Sync canonical release URLs
+        Set-ManifestProp $repoManifest "version" $ver
+        Set-ManifestProp $repoManifest "download_url" "$baseUrl/Unjess.exe"
+        Set-ManifestProp $repoManifest "installer_url" "$baseUrl/Unjess-Setup.exe"
+        Set-ManifestProp $repoManifest "portable_url" "$baseUrl/Unjess-Portable-win64.zip"
+        Set-ManifestProp $repoManifest "webview2_loader_url" "$baseUrl/WebView2Loader.dll"
+        Set-ManifestProp $repoManifest "daemon_url" "$baseUrl/unjessd.exe"
+        Set-ManifestProp $repoManifest "cli_url" "$baseUrl/unjess-cli.exe"
+        Set-ManifestProp $repoManifest "desktop_linux_amd64_url" "$baseUrl/unjess-linux-desktop-amd64"
+        Set-ManifestProp $repoManifest "cli_linux_amd64_url" "$baseUrl/unjess-linux-amd64"
+        Set-ManifestProp $repoManifest "cli_linux_arm64_url" "$baseUrl/unjess-linux-arm64"
+        Set-ManifestProp $repoManifest "daemon_linux_amd64_url" "$baseUrl/unjessd-linux-amd64"
+        Set-ManifestProp $repoManifest "daemon_linux_arm64_url" "$baseUrl/unjessd-linux-arm64"
+
+        # Sync canonical SHA-256 digests for all built Windows assets
+        Set-ManifestProp $repoManifest "sha256" $sha256
+        Set-ManifestProp $repoManifest "desktop_sha256" $sha256
+        Set-ManifestProp $repoManifest "daemon_sha256" $daemonSha
+        Set-ManifestProp $repoManifest "cli_sha256" $cliSha
+        Set-ManifestProp $repoManifest "installer_sha256" $setupSha
+        if ($wv2Sha) { Set-ManifestProp $repoManifest "webview2_loader_sha256" $wv2Sha }
+        if ($portableSha) { Set-ManifestProp $repoManifest "portable_sha256" $portableSha }
+
+        # Sync Linux SHA-256 digests if Linux artifacts are present in dist\
+        $linuxMap = @{
+            "unjess-linux-desktop-amd64" = "desktop_linux_amd64_sha256"
+            "unjess-linux-amd64"         = "cli_linux_amd64_sha256"
+            "unjess-linux-arm64"         = "cli_linux_arm64_sha256"
+            "unjessd-linux-amd64"        = "daemon_linux_amd64_sha256"
+            "unjessd-linux-arm64"        = "daemon_linux_arm64_sha256"
+        }
+        foreach ($assetName in $linuxMap.Keys) {
+            $assetPath = Join-Path $distDir $assetName
+            if (Test-Path $assetPath) {
+                $assetSha = (Get-FileHash -Path $assetPath -Algorithm SHA256).Hash.ToLower()
+                Set-ManifestProp $repoManifest $linuxMap[$assetName] $assetSha
+            }
+        }
+
+        $repoOut = (($repoManifest | ConvertTo-Json -Depth 10) -replace "\r\n", "\n") + "`n"
+        [System.IO.File]::WriteAllText($repoManifestPath, $repoOut, $utf8NoBom)
+        Write-Host "  -> Updated version.json (v$ver, UTF-8 no BOM)" -ForegroundColor Green
+
+        # Keep fallback version & SHA-256 hashes synchronized across installer scripts
+        function Update-InstallerFile([string]$path, [hashtable]$replacements, [bool]$useLF) {
+            if (-not (Test-Path $path)) { return }
+            $txt = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF)
+            foreach ($pattern in $replacements.Keys) {
+                $txt = [System.Text.RegularExpressions.Regex]::Replace($txt, $pattern, $replacements[$pattern])
+            }
+            if ($useLF) {
+                $txt = ($txt -replace "\r\n", "\n")
+            }
+            [System.IO.File]::WriteAllText($path, $txt, $utf8NoBom)
+            Write-Host "  -> Updated fallback hash/version in $(Split-Path $path -Leaf)" -ForegroundColor Green
+        }
+
+        Update-InstallerFile (Join-Path $RepoRoot "install.ps1") @{
+            '\$fallbackVersion\s*=\s*"[^"]+"' = "`$fallbackVersion = `"$ver`""
+            '\$fallbackHash\s*=\s*"[^"]+"'    = "`$fallbackHash = `"$setupSha`""
+        } $false
+
+        Update-InstallerFile (Join-Path $RepoRoot "install-cli.ps1") @{
+            '\$fallbackVersion\s*=\s*"[^"]+"' = "`$fallbackVersion = `"$ver`""
+            '\$fallbackHash\s*=\s*"[^"]+"'    = "`$fallbackHash = `"$cliSha`""
+        } $false
+
+        $shDesktopSha = if ($repoManifest.PSObject.Properties["desktop_linux_amd64_sha256"]) { [string]$repoManifest.desktop_linux_amd64_sha256 } else { $null }
+        if ($shDesktopSha) {
+            Update-InstallerFile (Join-Path $RepoRoot "install.sh") @{
+                'FALLBACK_VERSION="[^"]+"' = "FALLBACK_VERSION=`"$ver`""
+                'FALLBACK_HASH="[^"]+"'    = "FALLBACK_HASH=`"$shDesktopSha`""
+            } $true
+        }
+
+        $shCliAmd64Sha = if ($repoManifest.PSObject.Properties["cli_linux_amd64_sha256"]) { [string]$repoManifest.cli_linux_amd64_sha256 } else { $null }
+        $shCliArm64Sha = if ($repoManifest.PSObject.Properties["cli_linux_arm64_sha256"]) { [string]$repoManifest.cli_linux_arm64_sha256 } else { $null }
+        $cliShReplacements = @{ 'FALLBACK_VERSION="[^"]+"' = "FALLBACK_VERSION=`"$ver`"" }
+        if ($shCliAmd64Sha) { $cliShReplacements['FALLBACK_HASH_AMD64="[^"]+"'] = "FALLBACK_HASH_AMD64=`"$shCliAmd64Sha`"" }
+        if ($shCliArm64Sha) { $cliShReplacements['FALLBACK_HASH_ARM64="[^"]+"'] = "FALLBACK_HASH_ARM64=`"$shCliArm64Sha`"" }
+        Update-InstallerFile (Join-Path $RepoRoot "install-cli.sh") $cliShReplacements $true
     } catch {
-        Write-Warning "Failed to update repo version.json : $_"
+        Write-Warning "Failed to update repo version.json / installers : $_"
     }
 }
 

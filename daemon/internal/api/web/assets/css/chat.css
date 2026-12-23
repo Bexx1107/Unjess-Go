@@ -86,3 +86,77 @@
   transform: scale(0.975);
 }
 
+/* Safe Inline Local File / Video / Image Chips in Chat & Subagent Feeds */
+#messages-container a.unjess-file-chip,
+#subagent-transcript-feed a.unjess-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  margin: 0 1px;
+  border-radius: 7px;
+  background-color: var(--well) !important;
+  color: #7dd3fc !important;
+  box-shadow: var(--recess), inset 0 0 0 1px rgba(125, 211, 252, 0.22) !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  text-decoration: none !important;
+  vertical-align: baseline;
+  max-width: 100%;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 100ms ease;
+}
+html.light #messages-container a.unjess-file-chip,
+html.light #subagent-transcript-feed a.unjess-file-chip {
+  color: #0369a1 !important;
+  box-shadow: var(--recess), inset 0 0 0 1px rgba(3, 105, 161, 0.22) !important;
+}
+#messages-container a.unjess-file-chip:hover,
+#subagent-transcript-feed a.unjess-file-chip:hover {
+  background-color: var(--pad-hover) !important;
+  color: #bae6fd !important;
+  box-shadow: var(--raise-sm), inset 0 0 0 1px rgba(125, 211, 252, 0.4) !important;
+}
+html.light #messages-container a.unjess-file-chip:hover,
+html.light #subagent-transcript-feed a.unjess-file-chip:hover {
+  color: #0c4a6e !important;
+}
+#messages-container a.unjess-file-chip[data-file-kind="video"],
+#subagent-transcript-feed a.unjess-file-chip[data-file-kind="video"] {
+  color: #c4b5fd !important;
+  box-shadow: var(--recess), inset 0 0 0 1px rgba(196, 181, 253, 0.26) !important;
+}
+html.light #messages-container a.unjess-file-chip[data-file-kind="video"],
+html.light #subagent-transcript-feed a.unjess-file-chip[data-file-kind="video"] {
+  color: #6d28d9 !important;
+}
+#messages-container a.unjess-file-chip[data-file-kind="image"],
+#subagent-transcript-feed a.unjess-file-chip[data-file-kind="image"] {
+  color: #6ee7b7 !important;
+  box-shadow: var(--recess), inset 0 0 0 1px rgba(110, 231, 183, 0.24) !important;
+}
+html.light #messages-container a.unjess-file-chip[data-file-kind="image"],
+html.light #subagent-transcript-feed a.unjess-file-chip[data-file-kind="image"] {
+  color: #047857 !important;
+}
+#messages-container a.unjess-file-chip[data-unjess-unc="1"],
+#subagent-transcript-feed a.unjess-file-chip[data-unjess-unc="1"] {
+  color: var(--danger-fg) !important;
+  box-shadow: var(--recess), inset 0 0 0 1px rgba(238, 130, 122, 0.3) !important;
+}
+a.unjess-file-chip .unjess-file-chip-glyph {
+  font-size: 10px;
+  line-height: 1;
+  opacity: 0.88;
+  flex-shrink: 0;
+}
+a.unjess-file-chip .unjess-file-chip-label {
+  overflow-wrap: anywhere;
+}
+a.unjess-file-chip .unjess-file-chip-line {
+  font-size: 10px;
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+

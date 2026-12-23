@@ -12,6 +12,14 @@ import (
 	"time"
 )
 
+const (
+	// MaxDecodedPayloadBytes caps decoded binary attachments to prevent OOM.
+	MaxDecodedPayloadBytes = 50 << 20 // 50 MiB
+	// MaxTextPayloadBytes caps inline text returned from MCP tool calls; larger outputs are saved to disk.
+	MaxTextPayloadBytes = 512 << 10 // 512 KiB
+	textPreviewBytes    = 4096
+)
+
 var (
 	// dataURIRegex matches data:[<mediatype>][;base64],<data>
 	dataURIRegex = regexp.MustCompile(`data:([a-zA-Z0-9\+\-\_\.\/]+);base64,([A-Za-z0-9+/=\r\n]{64,})`)
@@ -21,6 +29,7 @@ var (
 // (e.g. PDF attachments, images, archives) returned by email, fetch, or file MCP tools.
 // It decodes the binary payloads, saves them to <workspaceDir>/downloads/, and replaces the
 // payload in the output with a clean disk reference so LLM context windows do not blow up or get truncated.
+// Oversized plain-text outputs exceeding MaxTextPayloadBytes are also saved to disk with a UTF-8 safe preview.
 func InterceptAndSavePayloads(workspaceDir string, output string) string {
 	trimmed := strings.TrimSpace(output)
 	if trimmed == "" {
@@ -42,7 +51,7 @@ func InterceptAndSavePayloads(workspaceDir string, output string) string {
 				resBytes, _ = json.Marshal(modifiedData)
 			}
 			if len(resBytes) > 0 {
-				return string(resBytes)
+				return offloadOversizedText(downloadsDir, workspaceDir, string(resBytes))
 			}
 		}
 	}
@@ -97,7 +106,21 @@ func InterceptAndSavePayloads(workspaceDir string, output string) string {
 		}
 	}
 
-	return output
+	return offloadOversizedText(downloadsDir, workspaceDir, output)
+}
+
+func offloadOversizedText(downloadsDir, wsDir, output string) string {
+	if len(output) <= MaxTextPayloadBytes {
+		return output
+	}
+	preview := truncateUTF8(output, textPreviewBytes)
+	name := fmt.Sprintf("mcp_output_%d.txt", time.Now().UnixNano()/1e6)
+	relPath, err := saveBinaryFile(downloadsDir, wsDir, name, []byte(output))
+	if err != nil {
+		capped := truncateUTF8(output, MaxTextPayloadBytes)
+		return fmt.Sprintf("%s\n... [truncated %s; full output exceeded %s]", capped, formatBytes(len(output)-len(capped)), formatBytes(MaxTextPayloadBytes))
+	}
+	return fmt.Sprintf("%s\n\n[MCP output exceeded %s (%s total). Full output saved to %s]", preview, formatBytes(MaxTextPayloadBytes), formatBytes(len(output)), relPath)
 }
 
 // walkAndInterceptJSON recursively traverses JSON objects/arrays looking for Base64 attachments.
@@ -246,6 +269,11 @@ func isBase64String(s string) bool {
 }
 
 func tryDecodeBase64(s string) ([]byte, bool) {
+	// Fast upper-bound reject before allocating a stripped copy.
+	if (len(s)*3)/4 > MaxDecodedPayloadBytes+1024 {
+		return nil, false
+	}
+
 	clean := strings.TrimSpace(s)
 	clean = strings.ReplaceAll(clean, "\r", "")
 	clean = strings.ReplaceAll(clean, "\n", "")
@@ -255,15 +283,18 @@ func tryDecodeBase64(s string) ([]byte, bool) {
 	if len(clean) < 16 {
 		return nil, false
 	}
+	if (len(clean)*3)/4 > MaxDecodedPayloadBytes {
+		return nil, false
+	}
 
 	if rem := len(clean) % 4; rem != 0 {
 		clean += strings.Repeat("=", 4-rem)
 	}
 
-	if data, err := base64.StdEncoding.DecodeString(clean); err == nil && len(data) > 0 {
+	if data, err := base64.StdEncoding.DecodeString(clean); err == nil && len(data) > 0 && len(data) <= MaxDecodedPayloadBytes {
 		return data, true
 	}
-	if data, err := base64.URLEncoding.DecodeString(clean); err == nil && len(data) > 0 {
+	if data, err := base64.URLEncoding.DecodeString(clean); err == nil && len(data) > 0 && len(data) <= MaxDecodedPayloadBytes {
 		return data, true
 	}
 
@@ -381,22 +412,6 @@ func sanitizeFilename(name, defaultExt string) string {
 	return s
 }
 
-func getUniqueFilePath(dir, filename string) (string, string) {
-	ext := filepath.Ext(filename)
-	base := strings.TrimSuffix(filename, ext)
-	candidate := filepath.Join(dir, filename)
-	relName := filename
-	counter := 1
-	for {
-		if _, err := os.Stat(candidate); os.IsNotExist(err) {
-			return candidate, relName
-		}
-		relName = fmt.Sprintf("%s_%d%s", base, counter, ext)
-		candidate = filepath.Join(dir, relName)
-		counter++
-	}
-}
-
 func resolveDownloadsDir(wsDir string) string {
 	if wsDir != "" {
 		return filepath.Join(wsDir, "downloads")
@@ -411,9 +426,37 @@ func saveBinaryFile(downloadsDir, wsDir, filename string, data []byte) (string, 
 	if err := os.MkdirAll(downloadsDir, 0755); err != nil {
 		return "", err
 	}
-	fullPath, relName := getUniqueFilePath(downloadsDir, filename)
-	if err := os.WriteFile(fullPath, data, 0644); err != nil {
-		return "", err
+	ext := filepath.Ext(filename)
+	base := strings.TrimSuffix(filename, ext)
+	relName := filename
+	var fullPath string
+	counter := 0
+	for {
+		if counter == 0 {
+			relName = filename
+		} else {
+			relName = fmt.Sprintf("%s_%d%s", base, counter, ext)
+		}
+		candidate := filepath.Join(downloadsDir, relName)
+		f, err := os.OpenFile(candidate, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			if os.IsExist(err) {
+				counter++
+				continue
+			}
+			return "", err
+		}
+		if _, werr := f.Write(data); werr != nil {
+			_ = f.Close()
+			_ = os.Remove(candidate)
+			return "", werr
+		}
+		if cerr := f.Close(); cerr != nil {
+			_ = os.Remove(candidate)
+			return "", cerr
+		}
+		fullPath = candidate
+		break
 	}
 
 	relPath := "downloads/" + relName

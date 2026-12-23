@@ -51,16 +51,17 @@ func RunTurnInteractive(ctx context.Context, hm *agent.HarnessManager, req agent
 		}
 		lastLiveState = liveState
 
-		// 1. Stream thinking delta
+		// 1. Stream thinking delta (UTF-8 rune-boundary safe)
 		thinking, _ := liveState["thinking"].(string)
-		if len(thinking) > lastThinkingLen {
+		safeThinking := completeUTF8Prefix(thinking)
+		if len(safeThinking) > lastThinkingLen {
 			if !thinkingStarted {
 				fmt.Printf("%s💭 Thinking...%s\n", ColorDim, ColorReset)
 				thinkingStarted = true
 			}
-			delta := thinking[lastThinkingLen:]
+			delta := safeThinking[lastThinkingLen:]
 			fmt.Print(ColorDim + ColorItalic + delta + ColorReset)
-			lastThinkingLen = len(thinking)
+			lastThinkingLen = len(safeThinking)
 		}
 
 		// 2. Close thinking if tool calls or text begin

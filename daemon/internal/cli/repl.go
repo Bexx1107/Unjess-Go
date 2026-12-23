@@ -19,22 +19,32 @@ import (
 
 // StartREPL initiates the interactive Read-Eval-Print Loop for the Unjess CLI.
 func StartREPL(ctx context.Context, sess *CommandSession) error {
-	// 1. Enable Windows VT100 / ANSI escape sequences
+	// 1. Enable Windows VT100 / ANSI escape sequences and always restore on exit.
 	EnableVirtualTerminal()
+	defer RestoreVirtualTerminal()
 
-	// 2. Ensure session reader is initialized
+	// 2. Ensure session reader, catalog, and line editor are initialized.
 	if sess.Reader == nil {
 		sess.Reader = bufio.NewReader(os.Stdin)
 	}
+	cat := sess.ensureCatalog()
+	if sess.Editor == nil {
+		sess.Editor = NewLineEditor(func(line string) []CompletionItem {
+			return CompleteInput(sess, line)
+		})
+	}
 
-	// 3. Ensure workspace directory is set
+	// Non-blocking background model catalog refresh so typing /model never stalls.
+	cat.RefreshAsync(sess.Settings)
+
+	// 3. Ensure workspace directory is set.
 	if sess.Workspace == "" {
 		if wd, err := os.Getwd(); err == nil {
 			sess.Workspace = wd
 		}
 	}
 
-	// 4. Fetch git branch info and display startup banner
+	// 4. Fetch git branch info and display startup banner.
 	gitInfo := workspace.GetGitInfo(sess.Workspace)
 	provider := ""
 	if sess.Settings != nil {
@@ -42,7 +52,7 @@ func StartREPL(ctx context.Context, sess *CommandSession) error {
 	}
 	PrintBanner(updater.CurrentVersion, sess.Model, provider, sess.AgentMode, sess.ReasoningEffort, sess.Workspace, gitInfo.Branch, sess.CavemanMode, sess.PonytailMode)
 
-	// 5. Signal handling for Ctrl+C (SIGINT)
+	// 5. Signal handling for Ctrl+C (SIGINT) while turns are streaming.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt)
 	defer signal.Stop(sigCh)
@@ -51,6 +61,30 @@ func StartREPL(ctx context.Context, sess *CommandSession) error {
 		intMu         sync.Mutex
 		lastInterrupt time.Time
 	)
+
+	handleInterrupt := func() bool {
+		var isRunning bool
+		if sess.HM != nil {
+			live := sess.HM.GetLiveTurnState()
+			isRunning, _ = live["running"].(bool)
+		}
+		if isRunning {
+			sess.HM.AbortTurn()
+			fmt.Printf("\n%s⚠ Aborting current turn...%s\n", ColorYellow, ColorReset)
+			return false
+		}
+		intMu.Lock()
+		now := time.Now()
+		if !lastInterrupt.IsZero() && now.Sub(lastInterrupt) < 2*time.Second {
+			intMu.Unlock()
+			fmt.Printf("\n%sGoodbye!%s\n", ColorDim, ColorReset)
+			return true
+		}
+		lastInterrupt = now
+		intMu.Unlock()
+		fmt.Printf("%s(Press Ctrl+C again or type /exit to quit)%s\n", ColorDim, ColorReset)
+		return false
+	}
 
 	stopSig := make(chan struct{})
 	defer close(stopSig)
@@ -63,32 +97,15 @@ func StartREPL(ctx context.Context, sess *CommandSession) error {
 			case <-ctx.Done():
 				return
 			case <-sigCh:
-				var isRunning bool
-				if sess.HM != nil {
-					live := sess.HM.GetLiveTurnState()
-					isRunning, _ = live["running"].(bool)
-				}
-
-				if isRunning {
-					sess.HM.AbortTurn()
-					fmt.Printf("\n%s⚠ Aborting current turn...%s\n", ColorYellow, ColorReset)
-				} else {
-					intMu.Lock()
-					now := time.Now()
-					if !lastInterrupt.IsZero() && now.Sub(lastInterrupt) < 2*time.Second {
-						intMu.Unlock()
-						fmt.Printf("\n%sGoodbye!%s\n", ColorDim, ColorReset)
-						os.Exit(0)
-					}
-					lastInterrupt = now
-					intMu.Unlock()
-					fmt.Printf("\n%s(Press Ctrl+C again or type /exit to quit)%s\n", ColorDim, ColorReset)
+				if handleInterrupt() {
+					RestoreVirtualTerminal()
+					os.Exit(0)
 				}
 			}
 		}
 	}()
 
-	// 6. Main Interactive REPL loop
+	// 6. Main interactive REPL loop.
 	var (
 		multilineLines []string
 		isFirstPrompt  = true
@@ -101,18 +118,27 @@ func StartREPL(ctx context.Context, sess *CommandSession) error {
 		default:
 		}
 
-		if len(multilineLines) == 0 {
-			fmt.Print(renderREPLPrompt(sess, isFirstPrompt))
+		header := ""
+		promptText := ""
+		isMultiline := len(multilineLines) > 0
+		if !isMultiline {
+			header, promptText = renderREPLPromptParts(sess, isFirstPrompt)
 			isFirstPrompt = false
 		} else {
-			fmt.Printf("%s  ... %s", ColorDim, ColorReset)
+			promptText = fmt.Sprintf("%s  ... %s", ColorDim, ColorReset)
 		}
 
-		line, err := sess.Reader.ReadString('\n')
+		res, err := sess.Editor.ReadLine(header, promptText, sess.Reader, isMultiline)
 		if err != nil {
 			if err == io.EOF {
-				if len(multilineLines) > 0 || strings.TrimSpace(line) != "" {
-					multilineLines = append(multilineLines, strings.TrimRight(line, "\r\n"))
+				if len(multilineLines) > 0 {
+					fullInput := strings.TrimSpace(strings.Join(multilineLines, "\n"))
+					multilineLines = nil
+					if fullInput == "" {
+						fmt.Println()
+						return nil
+					}
+					res = EditorResult{Line: fullInput, Action: ActionSubmit}
 				} else {
 					fmt.Println()
 					return nil
@@ -122,10 +148,24 @@ func StartREPL(ctx context.Context, sess *CommandSession) error {
 			}
 		}
 
-		line = strings.TrimLeft(strings.TrimRight(line, "\r\n"), "\ufeff")
+		switch res.Action {
+		case ActionEOF:
+			fmt.Println()
+			return nil
+		case ActionInterrupt:
+			if handleInterrupt() {
+				return nil
+			}
+			continue
+		case ActionToggleTrace:
+			DispatchSlashCommand(ctx, sess, "/trace toggle")
+			continue
+		}
 
-		// Handle trailing backslash for multiline continuation
-		if strings.HasSuffix(line, "\\") {
+		line := strings.TrimLeft(res.Line, "\ufeff")
+
+		// Handle trailing backslash for explicit multiline continuation.
+		if strings.HasSuffix(line, "\\") && !strings.ContainsRune(line, '\n') {
 			multilineLines = append(multilineLines, strings.TrimSuffix(line, "\\"))
 			continue
 		}
@@ -138,14 +178,14 @@ func StartREPL(ctx context.Context, sess *CommandSession) error {
 			continue
 		}
 
-		// Handle Ctrl+O (0x0F) or /trace shortcut
-		if strings.Contains(fullInput, "\x0f") || fullInput == "/trace" {
-			DispatchSlashCommand(ctx, sess, "/trace")
+		// Handle Ctrl+O (0x0F) fallback (non-TTY pipe mode).
+		if strings.Contains(fullInput, "\x0f") {
+			DispatchSlashCommand(ctx, sess, "/trace toggle")
 			continue
 		}
 
 		// Handle shell execution escape shortcut: !command (e.g. !git status)
-		if strings.HasPrefix(fullInput, "!") {
+		if strings.HasPrefix(fullInput, "!") && !strings.ContainsRune(fullInput, '\n') {
 			shellCmd := strings.TrimSpace(strings.TrimPrefix(fullInput, "!"))
 			_, shouldExit, _ := DispatchSlashCommand(ctx, sess, "/exec "+shellCmd)
 			if shouldExit {
@@ -154,9 +194,9 @@ func StartREPL(ctx context.Context, sess *CommandSession) error {
 			continue
 		}
 
-		// Handle slash commands (/help, /model, /mode, /status, etc.)
+		// Handle slash commands (/help, /model, /mode, /status, /budget, /goal, /plan, /skill, /web, /rollback, etc.)
 		var prompt string
-		if strings.HasPrefix(fullInput, "/") {
+		if strings.HasPrefix(fullInput, "/") && !strings.ContainsRune(fullInput, '\n') {
 			handled, shouldExit, promptToRun := DispatchSlashCommand(ctx, sess, fullInput)
 			if shouldExit {
 				return nil
@@ -173,7 +213,7 @@ func StartREPL(ctx context.Context, sess *CommandSession) error {
 			prompt = fullInput
 		}
 
-		// Build chat turn request payload
+		// Build chat turn request payload.
 		req := agent.ChatTurnRequest{
 			ConversationID:  sess.ConvID,
 			Prompt:          prompt,
@@ -189,12 +229,10 @@ func StartREPL(ctx context.Context, sess *CommandSession) error {
 			Attachments:     sess.PendingAttachments,
 		}
 
-		// Clear one-shot items from session
 		sess.WorkflowID = ""
 		sess.PendingImages = nil
 		sess.PendingAttachments = nil
 
-		// Execute interactive agent turn with streaming terminal UI
 		turnRes, turnErr := RunTurnInteractive(ctx, sess.HM, req, sess.Reader, sess.CompactTrace)
 		if turnRes != nil {
 			if t, ok := turnRes["turn"].(map[string]any); ok {
@@ -208,7 +246,6 @@ func StartREPL(ctx context.Context, sess *CommandSession) error {
 			PrintError(fmt.Sprintf("Turn error: %v", turnErr))
 		}
 
-		// Update active conversation ID from harness manager
 		if sess.HM != nil {
 			if activeID := sess.HM.ActiveConversationID(); activeID != "" {
 				sess.ConvID = activeID
@@ -217,10 +254,7 @@ func StartREPL(ctx context.Context, sess *CommandSession) error {
 	}
 }
 
-// renderREPLPrompt builds the formatted prompt line:
-// [workspaceName] (gitBranch) [Mode | Model] [+N attachments]
-// ❯
-func renderREPLPrompt(sess *CommandSession, isFirst bool) string {
+func renderREPLPromptParts(sess *CommandSession, isFirst bool) (header, prompt string) {
 	wsName := filepath.Base(sess.Workspace)
 	if wsName == "" || wsName == "." || wsName == string(filepath.Separator) {
 		if sess.Workspace != "" {
@@ -256,12 +290,19 @@ func renderREPLPrompt(sess *CommandSession, isFirst bool) string {
 		prefix = ""
 	}
 
-	return fmt.Sprintf("%s%s[%s]%s%s %s[%s | %s]%s%s\n%s❯ %s",
+	header = fmt.Sprintf("%s%s[%s]%s%s %s[%s | %s]%s%s\n",
 		prefix,
 		ColorCyanBright, wsName, ColorReset,
 		gitPart,
 		ColorDim, mode, model, ColorReset,
 		attachPart,
-		ColorAccent, ColorReset,
 	)
+	prompt = fmt.Sprintf("%s❯ %s", ColorAccent, ColorReset)
+	return header, prompt
+}
+
+// renderREPLPrompt builds the combined formatted prompt string.
+func renderREPLPrompt(sess *CommandSession, isFirst bool) string {
+	h, p := renderREPLPromptParts(sess, isFirst)
+	return h + p
 }

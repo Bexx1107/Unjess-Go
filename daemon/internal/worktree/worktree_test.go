@@ -558,3 +558,97 @@ func TestDiscardSandbox_NilSafe(t *testing.T) {
 		t.Errorf("expected DiscardSandbox(nil) to be nil, got: %v", err)
 	}
 }
+
+func TestRevertHunkInFile_PathTraversalAndSymlinkBlocked(t *testing.T) {
+	tempWs := t.TempDir()
+	outsideDir := t.TempDir()
+	secretFile := filepath.Join(outsideDir, "secret.txt")
+	if err := os.WriteFile(secretFile, []byte("alpha\nbeta\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	diffText := `@@ -1,2 +1,2 @@
+-ORIG
++alpha
+ beta
+`
+	relTraversal, err := filepath.Rel(tempWs, secretFile)
+	badPaths := []string{
+		"../secret.txt",
+		"sub/../../secret.txt",
+		secretFile,
+		"/etc/passwd",
+		`\Windows\win.ini`,
+		"a\x00b.txt",
+	}
+	if err == nil {
+		badPaths = append(badPaths, relTraversal)
+	}
+
+	for _, bad := range badPaths {
+		t.Run(bad, func(t *testing.T) {
+			if _, err := RevertHunkInFile(tempWs, bad, 0, diffText); err == nil {
+				t.Errorf("expected error for traversal/unsafe path %q, got nil", bad)
+			}
+		})
+	}
+
+	// Verify outside file was not modified.
+	after, _ := os.ReadFile(secretFile)
+	if string(after) != "alpha\nbeta\n" {
+		t.Fatalf("outside secret file was modified: %q", string(after))
+	}
+
+	// Symlink escape inside workspace must be blocked when OS allows symlink creation.
+	linkPath := filepath.Join(tempWs, "escape.txt")
+	if err := os.Symlink(secretFile, linkPath); err == nil {
+		if _, err := RevertHunkInFile(tempWs, "escape.txt", 0, diffText); err == nil {
+			t.Errorf("expected error when reverting through symlink escaping workspace")
+		}
+		afterLink, _ := os.ReadFile(secretFile)
+		if string(afterLink) != "alpha\nbeta\n" {
+			t.Fatalf("outside secret file was modified via symlink: %q", string(afterLink))
+		}
+	}
+}
+
+func TestCowMirrorAndPromote_SkipSymlinks(t *testing.T) {
+	origin := t.TempDir()
+	outside := t.TempDir()
+	outsideFile := filepath.Join(outside, "leak.txt")
+	_ = os.WriteFile(outsideFile, []byte("secret"), 0644)
+	_ = os.WriteFile(filepath.Join(origin, "ok.txt"), []byte("ok"), 0644)
+
+	linkPath := filepath.Join(origin, "link.txt")
+	if err := os.Symlink(outsideFile, linkPath); err != nil {
+		t.Skipf("symlinks unavailable in this environment: %v", err)
+	}
+
+	sb, err := CreateShadowSandbox(origin, "symlink-test")
+	if err != nil {
+		t.Fatalf("CreateShadowSandbox failed: %v", err)
+	}
+	defer DiscardSandbox(sb)
+
+	if _, err := os.Stat(filepath.Join(sb.ShadowPath, "link.txt")); !os.IsNotExist(err) {
+		t.Errorf("expected symlink link.txt NOT to be copied into shadow sandbox")
+	}
+	if _, err := os.Stat(filepath.Join(sb.ShadowPath, "ok.txt")); err != nil {
+		t.Errorf("expected regular file ok.txt to be copied: %v", err)
+	}
+
+	// Symlink created inside shadow must not be promoted back to origin.
+	shadowLink := filepath.Join(sb.ShadowPath, "shadow_link.txt")
+	if err := os.Symlink(outsideFile, shadowLink); err == nil {
+		_, _, _, err := ComputeSandboxDiffs(sb)
+		if err != nil {
+			t.Fatalf("ComputeSandboxDiffs failed: %v", err)
+		}
+		if _, err := PromoteSandbox(sb); err != nil {
+			t.Fatalf("PromoteSandbox failed: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(origin, "shadow_link.txt")); !os.IsNotExist(err) {
+			t.Errorf("expected shadow_link.txt symlink NOT to be promoted")
+		}
+	}
+}

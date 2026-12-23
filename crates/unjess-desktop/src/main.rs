@@ -3,11 +3,12 @@
 mod bridge;
 mod cdp;
 mod daemon;
+mod security;
 mod types;
 
 use std::error::Error;
 use std::path::PathBuf;
-use std::process::Child;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tao::{
@@ -18,7 +19,7 @@ use tao::{
 };
 use wry::{
     NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder,
-    dpi::{LogicalPosition, LogicalSize as WryLogicalSize},
+    dpi::{LogicalPosition, LogicalSize as WryLogicalSize, PhysicalPosition},
 };
 
 #[cfg(target_os = "linux")]
@@ -34,15 +35,18 @@ use bridge::start_native_browser_bridge;
 use cdp::call_webview2_cdp;
 #[cfg(windows)]
 use daemon::show_windows_error_box;
-use daemon::{is_server_online, try_spawn_server};
+use daemon::{DaemonHandle, is_server_online, try_spawn_server};
 use types::{SharedBrowserInfo, UiIpcMessage, UserEvent};
 
 const ICON_RGBA_32: &[u8] = include_bytes!("../../../assets/unjess_icon_32.rgba");
+const DAEMON_PORT: u16 = 9757;
+const DAEMON_ADDR: &str = "127.0.0.1:9757";
+const MAX_CONCURRENT_FILE_ACTIONS: usize = 4;
 
 fn main() {
     if let Err(err) = run() {
         eprintln!("Unjess Desktop Error: {err}");
-        let _ = std::fs::write("unjess-error.log", format!("Error: {err}\n"));
+        security::append_desktop_log(&format!("Unjess Desktop Error: {err}"));
         #[cfg(windows)]
         {
             let msg = format!(
@@ -108,29 +112,46 @@ fn run() -> Result<(), Box<dyn Error>> {
 </body>
 </html>"#;
 
-    let addr = "127.0.0.1:9757";
-    let mut server_child: Option<Child> = None;
+    let mut server_child: Option<DaemonHandle> = None;
 
-    if !is_server_online(addr) {
+    if !is_server_online(DAEMON_ADDR) {
         server_child = try_spawn_server();
         let start = Instant::now();
         while start.elapsed() < Duration::from_millis(8000) {
-            if is_server_online(addr) {
-                println!("Unjess backend API server ready on {addr}.");
+            if is_server_online(DAEMON_ADDR) {
+                println!("Unjess backend API server ready on {DAEMON_ADDR}.");
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
     } else {
-        println!("Unjess backend API server already active on {addr}.");
+        println!("Unjess backend API server already active on {DAEMON_ADDR}.");
     }
 
-    let is_online = is_server_online(addr);
+    let is_online = is_server_online(DAEMON_ADDR);
+
+    // Per-session CSPRNG token authenticating privileged native file/URL IPC calls.
+    let ipc_token = Arc::new(security::generate_bridge_token()?);
+    let token_js_literal = serde_json::to_string(ipc_token.as_str())?;
+    let ipc_init_script = format!(
+        r#"(() => {{
+            try {{
+                if (window === window.top && (window.location.origin === 'http://127.0.0.1:{DAEMON_PORT}' || window.location.origin === 'http://localhost:{DAEMON_PORT}')) {{
+                    Object.defineProperty(window, '__UNJESS_IPC_TOKEN__', {{
+                        value: {token_js_literal},
+                        writable: false,
+                        configurable: false,
+                        enumerable: false
+                    }});
+                }}
+            }} catch (_) {{}}
+        }})();"#,
+    );
 
     #[cfg(windows)]
     let ui_data_dir: PathBuf = std::env::var("LOCALAPPDATA")
         .map(|p| PathBuf::from(p).join("Unjess").join("webview"))
-        .unwrap_or_else(|_| PathBuf::from("webview_data"));
+        .unwrap_or_else(|_| std::env::temp_dir().join("Unjess").join("webview"));
     #[cfg(windows)]
     let _ = std::fs::create_dir_all(&ui_data_dir);
     #[cfg(windows)]
@@ -139,34 +160,159 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut ui_context = WebContext::default();
 
     let ipc_proxy = proxy.clone();
+    let ipc_token_check = Arc::clone(&ipc_token);
+    let active_file_actions = Arc::new(AtomicUsize::new(0));
+    let ui_nav_proxy = proxy.clone();
+    let ui_popup_proxy = proxy.clone();
+    let allow_one_html_load = Arc::new(AtomicBool::new(!is_online));
+
     let ui_builder = WebViewBuilder::new_with_web_context(&mut ui_context)
         .with_clipboard(true)
+        .with_initialization_script(&ipc_init_script)
+        .with_navigation_handler(move |url| {
+            if security::is_allowed_daemon_origin(&url, DAEMON_PORT) || url == "about:blank" {
+                return true;
+            }
+            if url.starts_with("data:text/html") && allow_one_html_load.swap(false, Ordering::SeqCst)
+            {
+                return true;
+            }
+            if security::validate_external_url(&url).is_ok() {
+                let _ = ui_nav_proxy.send_event(UserEvent::OpenExternalUrlSilent { url });
+                return false;
+            }
+            security::append_desktop_log(&format!("Blocked UI navigation to disallowed URL: {url}"));
+            false
+        })
+        .with_new_window_req_handler(move |url, _features| {
+            if security::validate_external_url(&url).is_ok() {
+                let _ = ui_popup_proxy.send_event(UserEvent::OpenExternalUrlSilent { url });
+            } else {
+                security::append_desktop_log(&format!(
+                    "Blocked UI popup to disallowed URL: {url}"
+                ));
+            }
+            NewWindowResponse::Deny
+        })
         .with_ipc_handler(move |req| {
+            let origin_uri = req.uri().to_string();
+            if !security::is_allowed_daemon_origin(&origin_uri, DAEMON_PORT) {
+                security::append_desktop_log(&format!(
+                    "Rejected IPC message from untrusted origin: {origin_uri}"
+                ));
+                return;
+            }
             let body = req.body();
-            if let Ok(msg) = serde_json::from_str::<UiIpcMessage>(body) {
-                match msg.msg_type.as_str() {
-                    "browser_bounds" => {
-                        let _ = ipc_proxy.send_event(UserEvent::UpdateBrowserBounds {
-                            visible: msg.visible,
-                            x: msg.x,
-                            y: msg.y,
-                            width: msg.width,
-                            height: msg.height,
-                        });
+            let Ok(msg) = serde_json::from_str::<UiIpcMessage>(body) else {
+                return;
+            };
+            match msg.msg_type.as_str() {
+                "browser_bounds" => {
+                    if !msg.token.is_empty()
+                        && !security::constant_time_eq(&msg.token, ipc_token_check.as_str())
+                    {
+                        return;
                     }
-                    "browser_nav" => {
-                        let _ = ipc_proxy.send_event(UserEvent::BrowserUiCommand {
-                            action: msg.action,
-                            url: msg.url,
-                        });
-                    }
-                    "window_control" => {
-                        let _ = ipc_proxy.send_event(UserEvent::WindowControl {
-                            action: msg.action,
-                        });
-                    }
-                    _ => {}
+                    let _ = ipc_proxy.send_event(UserEvent::UpdateBrowserBounds {
+                        visible: msg.visible,
+                        x: msg.x,
+                        y: msg.y,
+                        width: msg.width,
+                        height: msg.height,
+                    });
                 }
+                "browser_nav" => {
+                    if !msg.token.is_empty()
+                        && !security::constant_time_eq(&msg.token, ipc_token_check.as_str())
+                    {
+                        return;
+                    }
+                    let _ = ipc_proxy.send_event(UserEvent::BrowserUiCommand {
+                        action: msg.action,
+                        url: msg.url,
+                    });
+                }
+                "window_control" => {
+                    if !msg.token.is_empty()
+                        && !security::constant_time_eq(&msg.token, ipc_token_check.as_str())
+                    {
+                        return;
+                    }
+                    let _ = ipc_proxy.send_event(UserEvent::WindowControl {
+                        action: msg.action,
+                    });
+                }
+                "reveal_in_explorer" | "open_external" | "open_external_url" => {
+                    let action = msg.msg_type;
+                    let request_id = msg.request_id;
+                    if ipc_token_check.is_empty()
+                        || !security::constant_time_eq(&msg.token, ipc_token_check.as_str())
+                    {
+                        security::append_desktop_log(&format!(
+                            "Rejected {action} IPC call with missing or invalid token"
+                        ));
+                        let _ = ipc_proxy.send_event(UserEvent::FileActionResult {
+                            request_id,
+                            action,
+                            ok: false,
+                            path: String::new(),
+                            error: "unauthorized IPC token".to_string(),
+                        });
+                        return;
+                    }
+                    let in_flight = active_file_actions.fetch_add(1, Ordering::AcqRel);
+                    if in_flight >= MAX_CONCURRENT_FILE_ACTIONS {
+                        active_file_actions.fetch_sub(1, Ordering::AcqRel);
+                        let _ = ipc_proxy.send_event(UserEvent::FileActionResult {
+                            request_id,
+                            action,
+                            ok: false,
+                            path: String::new(),
+                            error: "too many concurrent file actions".to_string(),
+                        });
+                        return;
+                    }
+                    let proxy_bg = ipc_proxy.clone();
+                    let counter_bg = Arc::clone(&active_file_actions);
+                    let target = if action == "open_external_url" {
+                        msg.url
+                    } else {
+                        msg.path
+                    };
+                    std::thread::spawn(move || {
+                        let res = match action.as_str() {
+                            "reveal_in_explorer" => security::reveal_in_explorer(&target),
+                            "open_external" => security::open_external(&target),
+                            "open_external_url" => security::open_external_url(&target),
+                            _ => Err("unsupported action".to_string()),
+                        };
+                        counter_bg.fetch_sub(1, Ordering::AcqRel);
+                        match res {
+                            Ok(resolved) => {
+                                let _ = proxy_bg.send_event(UserEvent::FileActionResult {
+                                    request_id,
+                                    action,
+                                    ok: true,
+                                    path: resolved,
+                                    error: String::new(),
+                                });
+                            }
+                            Err(e) => {
+                                security::append_desktop_log(&format!(
+                                    "IPC {action} rejected: {e}"
+                                ));
+                                let _ = proxy_bg.send_event(UserEvent::FileActionResult {
+                                    request_id,
+                                    action,
+                                    ok: false,
+                                    path: String::new(),
+                                    error: e,
+                                });
+                            }
+                        }
+                    });
+                }
+                _ => {}
             }
         });
 
@@ -177,7 +323,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(target_os = "linux")]
     let ui_webview = if is_online {
         ui_builder
-            .with_url(format!("http://{addr}/desktop"))
+            .with_url(format!("http://{DAEMON_ADDR}/desktop"))
             .build_gtk(vbox)?
     } else {
         ui_builder.with_html(HTML).build_gtk(vbox)?
@@ -186,7 +332,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(not(target_os = "linux"))]
     let ui_webview = if is_online {
         ui_builder
-            .with_url(format!("http://{addr}/desktop"))
+            .with_url(format!("http://{DAEMON_ADDR}/desktop"))
             .build(&window)?
     } else {
         ui_builder.with_html(HTML).build(&window)?
@@ -196,7 +342,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(windows)]
     let browser_data_dir: PathBuf = std::env::var("LOCALAPPDATA")
         .map(|p| PathBuf::from(p).join("Unjess").join("browser_webview"))
-        .unwrap_or_else(|_| PathBuf::from("browser_webview_data"));
+        .unwrap_or_else(|_| std::env::temp_dir().join("Unjess").join("browser_webview"));
     #[cfg(windows)]
     let _ = std::fs::create_dir_all(&browser_data_dir);
     #[cfg(windows)]
@@ -219,6 +365,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             size: WryLogicalSize::new(10.0, 10.0).into(),
         })
         .with_url("about:blank")
+        .with_navigation_handler(|url| {
+            url == "about:blank" || security::validate_external_url(&url).is_ok()
+        })
         .with_on_page_load_handler(move |event, url| {
             let loading = matches!(event, PageLoadEvent::Started);
             let _ = load_proxy.send_event(UserEvent::BrowserPageEvent {
@@ -235,7 +384,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             });
         })
         .with_new_window_req_handler(move |url, _features| {
-            if url.starts_with("http://") || url.starts_with("https://") {
+            if security::validate_external_url(&url).is_ok() {
                 let _ = popup_proxy.send_event(UserEvent::BrowserUiCommand {
                     action: "navigate".to_string(),
                     url,
@@ -246,14 +395,12 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     #[cfg(windows)]
     {
+        // SmartScreen remains enabled for persistent logged-in browsing.
         browser_builder = browser_builder.with_additional_browser_args(
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-blink-features=AutomationControlled",
+            "--disable-features=msWebOOUI,msPdfOOUI --disable-blink-features=AutomationControlled",
         );
     }
 
-    #[cfg(not(target_os = "linux"))]
-    let browser_webview: Option<WebView> = browser_builder.build_as_child(&window).ok();
-    #[cfg(target_os = "linux")]
     let browser_webview: Option<WebView> = browser_builder.build_as_child(&window).ok();
 
     let shared_info = Arc::new(Mutex::new(SharedBrowserInfo {
@@ -263,7 +410,11 @@ fn run() -> Result<(), Box<dyn Error>> {
     }));
 
     if browser_webview.is_some() {
-        start_native_browser_bridge(addr.to_string(), proxy.clone(), Arc::clone(&shared_info));
+        start_native_browser_bridge(
+            DAEMON_ADDR.to_string(),
+            proxy.clone(),
+            Arc::clone(&shared_info),
+        );
     }
 
     let mut ui_requested_visible = false;
@@ -272,6 +423,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         position: LogicalPosition::new(0.0, 0.0).into(),
         size: WryLogicalSize::new(420.0, 720.0).into(),
     };
+    let mut last_silent_open: Option<Instant> = None;
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -309,7 +461,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                     if let Some(bwv) = &browser_webview {
                         match action.as_str() {
                             "navigate" => {
-                                if !url.trim().is_empty() {
+                                if !url.trim().is_empty()
+                                    && (url == "about:blank"
+                                        || security::validate_external_url(&url).is_ok())
+                                {
                                     let _ = bwv.load_url(url.trim());
                                 }
                             }
@@ -369,20 +524,29 @@ fn run() -> Result<(), Box<dyn Error>> {
                     );
                     let _ = ui_webview.evaluate_script(&js);
                 }
-                UserEvent::EnsureCaptureReady { tx } => {
-                    let mut temp_shown = false;
+                UserEvent::EnsureCaptureReady { show, tx } => {
+                    let mut touched = false;
                     if let Some(bwv) = &browser_webview {
                         if !ui_requested_visible {
+                            // Position strictly outside the entire virtual desktop so
+                            // hidden capture never flashes on secondary/left monitors.
+                            let (vx, vy, vw, vh) = security::virtual_screen_bounds();
+                            let win_pos = window.inner_position().unwrap_or_default();
+                            let (off_x, off_y) = security::compute_offscreen_position(
+                                vx, vy, vw, vh, win_pos.x, win_pos.y,
+                            );
                             let offscreen = Rect {
-                                position: LogicalPosition::new(-1800.0, 0.0).into(),
+                                position: PhysicalPosition::new(off_x, off_y).into(),
                                 size: WryLogicalSize::new(1100.0, 780.0).into(),
                             };
                             let _ = bwv.set_bounds(offscreen);
-                            let _ = bwv.set_visible(true);
-                            temp_shown = true;
+                            if show {
+                                let _ = bwv.set_visible(true);
+                            }
+                            touched = true;
                         }
                     }
-                    let _ = tx.send(temp_shown);
+                    let _ = tx.send(touched);
                 }
                 UserEvent::RestoreHiddenAfterCapture => {
                     if !ui_requested_visible {
@@ -394,8 +558,12 @@ fn run() -> Result<(), Box<dyn Error>> {
                 }
                 UserEvent::NavigateUrl { url, tx } => {
                     if let Some(bwv) = &browser_webview {
-                        let res = bwv.load_url(&url).map_err(|e| e.to_string());
-                        let _ = tx.send(res);
+                        if url != "about:blank" && security::validate_external_url(&url).is_err() {
+                            let _ = tx.send(Err("Blocked URL scheme".to_string()));
+                        } else {
+                            let res = bwv.load_url(&url).map_err(|e| e.to_string());
+                            let _ = tx.send(res);
+                        }
                     } else {
                         let _ = tx.send(Err("Browser WebView unavailable".to_string()));
                     }
@@ -438,39 +606,72 @@ fn run() -> Result<(), Box<dyn Error>> {
                         let _ = tx.send(Err("Browser WebView unavailable".to_string()));
                     }
                 }
-                UserEvent::WindowControl { action } => {
-                    match action.as_str() {
-                        "drag" => {
-                            let _ = window.drag_window();
-                        }
-                        "minimize" => {
-                            window.set_minimized(true);
-                        }
-                        "toggle_maximize" => {
-                            let next = !window.is_maximized();
-                            window.set_maximized(next);
-                            last_maximized = next;
-                            let js = format!(
-                                "window.__onNativeWindowState && window.__onNativeWindowState({{\"maximized\":{next}}});"
-                            );
-                            let _ = ui_webview.evaluate_script(&js);
-                        }
-                        "close" => {
-                            if let Some(mut child) = server_child.take() {
-                                let _ = child.kill();
-                            }
-                            *control_flow = ControlFlow::Exit;
-                        }
-                        "sync_state" => {
-                            let is_max = window.is_maximized();
-                            last_maximized = is_max;
-                            let js = format!(
-                                "window.__onNativeWindowState && window.__onNativeWindowState({{\"maximized\":{is_max}}});"
-                            );
-                            let _ = ui_webview.evaluate_script(&js);
-                        }
-                        _ => {}
+                UserEvent::WindowControl { action } => match action.as_str() {
+                    "drag" => {
+                        let _ = window.drag_window();
                     }
+                    "minimize" => {
+                        window.set_minimized(true);
+                    }
+                    "toggle_maximize" => {
+                        let next = !window.is_maximized();
+                        window.set_maximized(next);
+                        last_maximized = next;
+                        let js = format!(
+                            "window.__onNativeWindowState && window.__onNativeWindowState({{\"maximized\":{next}}});"
+                        );
+                        let _ = ui_webview.evaluate_script(&js);
+                    }
+                    "close" => {
+                        if let Some(mut child) = server_child.take() {
+                            child.kill_and_wait();
+                        }
+                        *control_flow = ControlFlow::Exit;
+                    }
+                    "sync_state" => {
+                        let is_max = window.is_maximized();
+                        last_maximized = is_max;
+                        let js = format!(
+                            "window.__onNativeWindowState && window.__onNativeWindowState({{\"maximized\":{is_max}}});"
+                        );
+                        let _ = ui_webview.evaluate_script(&js);
+                    }
+                    _ => {}
+                },
+                UserEvent::FileActionResult {
+                    request_id,
+                    action,
+                    ok,
+                    path,
+                    error,
+                } => {
+                    let payload = serde_json::json!({
+                        "request_id": request_id,
+                        "action": action,
+                        "ok": ok,
+                        "path": path,
+                        "error": error,
+                    });
+                    let js = format!(
+                        "window.__onNativeFileActionResult && window.__onNativeFileActionResult({payload});"
+                    );
+                    let _ = ui_webview.evaluate_script(&js);
+                }
+                UserEvent::OpenExternalUrlSilent { url } => {
+                    let now = Instant::now();
+                    if let Some(prev) = last_silent_open {
+                        if now.duration_since(prev) < Duration::from_millis(300) {
+                            return;
+                        }
+                    }
+                    last_silent_open = Some(now);
+                    std::thread::spawn(move || {
+                        if let Err(e) = security::open_external_url(&url) {
+                            security::append_desktop_log(&format!(
+                                "Failed to open external URL {url}: {e}"
+                            ));
+                        }
+                    });
                 }
             },
             Event::WindowEvent {
@@ -491,7 +692,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 ..
             } => {
                 if let Some(mut child) = server_child.take() {
-                    let _ = child.kill();
+                    child.kill_and_wait();
                 }
                 *control_flow = ControlFlow::Exit;
             }

@@ -5,37 +5,81 @@ import (
 	"strconv"
 	"strings"
 
+	"unjess-daemon/internal/modelreg"
 	"unjess-daemon/internal/version"
 )
 
-// SerializeSettingsDict returns the complete dictionary matching _serialize_settings_dict in src/unjess/api/routes.py.
+// RedactedKeyPlaceholder is returned by SerializeSettingsDict in place of stored API keys and PINs.
+const RedactedKeyPlaceholder = "***REDACTED***"
+
+// ClearKeySentinel instructs ApplySettingsUpdate to explicitly delete an existing stored secret.
+const ClearKeySentinel = "__CLEAR__"
+
+// IsRedactedPlaceholder reports whether val is a redacted placeholder marker rather than a real secret.
+func IsRedactedPlaceholder(val string) bool {
+	trimmed := strings.TrimSpace(val)
+	if trimmed == "" {
+		return false
+	}
+	return trimmed == RedactedKeyPlaceholder ||
+		trimmed == "REDACTED" ||
+		trimmed == "[REDACTED]" ||
+		strings.HasPrefix(trimmed, "***") ||
+		strings.HasPrefix(trimmed, "•••")
+}
+
+func redactSecret(val string) string {
+	if strings.TrimSpace(val) == "" {
+		return ""
+	}
+	return RedactedKeyPlaceholder
+}
+
+func keyHint(val string) string {
+	trimmed := strings.TrimSpace(val)
+	if len(trimmed) < 12 {
+		return ""
+	}
+	return "…" + trimmed[len(trimmed)-4:]
+}
+
+// SerializeSettingsDict returns the settings payload for GET /api/studio/settings.
+// All API keys and mobile_pin are redacted; clients receive has_<provider>_key booleans
+// and optional safe last-4 hints for long keys.
 func SerializeSettingsDict(s *Settings) map[string]any {
 	if s == nil {
 		s = LoadConfig()
 	}
-	if s.APIKeys == nil {
-		s.APIKeys = make(map[string]string)
+	mergedKeys := make(map[string]string, len(s.APIKeys))
+	for k, v := range s.APIKeys {
+		mergedKeys[k] = v
 	}
 	savedKeys, _ := loadSavedKeys(DefaultKeysPath)
 	for k, v := range savedKeys {
-		if existing, ok := s.APIKeys[k]; !ok || existing == "" {
-			s.APIKeys[k] = v
+		if existing, ok := mergedKeys[k]; !ok || existing == "" {
+			mergedKeys[k] = v
 		}
 	}
 
-	keysCopy := make(map[string]string)
-	for k, v := range s.APIKeys {
-		keysCopy[k] = v
+	redactedKeys := make(map[string]string, len(mergedKeys))
+	hints := make(map[string]string)
+	for k, v := range mergedKeys {
+		if strings.TrimSpace(v) != "" {
+			redactedKeys[k] = RedactedKeyPlaceholder
+			if h := keyHint(v); h != "" {
+				hints[k] = h
+			}
+		}
 	}
 
-	ollamaKey := keysCopy["ollama-api"]
+	ollamaKey := mergedKeys["ollama-api"]
 	if ollamaKey == "" {
-		ollamaKey = keysCopy["ollama"]
+		ollamaKey = mergedKeys["ollama"]
 	}
 
-	googleKey := keysCopy["google"]
+	googleKey := mergedKeys["google"]
 	if googleKey == "" {
-		googleKey = keysCopy["gemini"]
+		googleKey = mergedKeys["gemini"]
 	}
 
 	fallbackChain := s.FallbackChain
@@ -64,21 +108,41 @@ func SerializeSettingsDict(s *Settings) map[string]any {
 		"llamacpp_base_url":   s.LlamaCppBaseURL,
 		"kimi_base_url":       s.KimiBaseURL,
 		"qwen_base_url":       s.QwenBaseURL,
+		"deepseek_base_url":   s.DeepSeekBaseURL,
+		"zai_base_url":        s.ZaiBaseURL,
+		"minimax_base_url":    s.MiniMaxBaseURL,
 
-		// API Keys
-		"api_keys":           keysCopy,
-		"ollama_api_key":     ollamaKey,
-		"has_ollama_key":     ollamaKey != "",
-		"openai_api_key":     keysCopy["openai"],
-		"anthropic_api_key":  keysCopy["anthropic"],
-		"google_api_key":     googleKey,
-		"groq_api_key":       keysCopy["groq"],
-		"mistral_api_key":    keysCopy["mistral"],
-		"xai_api_key":        keysCopy["xai"],
-		"openrouter_api_key": keysCopy["openrouter"],
-		"cerebras_api_key":   keysCopy["cerebras"],
-		"kimi_api_key":       keysCopy["kimi"],
-		"qwen_api_key":       keysCopy["qwen"],
+		// Redacted API Keys + presence booleans
+		"api_keys":            redactedKeys,
+		"api_key_hints":       hints,
+		"ollama_api_key":      redactSecret(ollamaKey),
+		"has_ollama_key":      ollamaKey != "",
+		"openai_api_key":      redactSecret(mergedKeys["openai"]),
+		"has_openai_key":      strings.TrimSpace(mergedKeys["openai"]) != "",
+		"anthropic_api_key":   redactSecret(mergedKeys["anthropic"]),
+		"has_anthropic_key":   strings.TrimSpace(mergedKeys["anthropic"]) != "",
+		"google_api_key":      redactSecret(googleKey),
+		"has_google_key":      strings.TrimSpace(googleKey) != "",
+		"groq_api_key":        redactSecret(mergedKeys["groq"]),
+		"has_groq_key":        strings.TrimSpace(mergedKeys["groq"]) != "",
+		"mistral_api_key":     redactSecret(mergedKeys["mistral"]),
+		"has_mistral_key":     strings.TrimSpace(mergedKeys["mistral"]) != "",
+		"xai_api_key":         redactSecret(mergedKeys["xai"]),
+		"has_xai_key":         strings.TrimSpace(mergedKeys["xai"]) != "",
+		"openrouter_api_key":  redactSecret(mergedKeys["openrouter"]),
+		"has_openrouter_key":  strings.TrimSpace(mergedKeys["openrouter"]) != "",
+		"cerebras_api_key":    redactSecret(mergedKeys["cerebras"]),
+		"has_cerebras_key":    strings.TrimSpace(mergedKeys["cerebras"]) != "",
+		"kimi_api_key":        redactSecret(mergedKeys["kimi"]),
+		"has_kimi_key":        strings.TrimSpace(mergedKeys["kimi"]) != "",
+		"qwen_api_key":        redactSecret(mergedKeys["qwen"]),
+		"has_qwen_key":        strings.TrimSpace(mergedKeys["qwen"]) != "",
+		"deepseek_api_key":    redactSecret(mergedKeys["deepseek"]),
+		"has_deepseek_key":    strings.TrimSpace(mergedKeys["deepseek"]) != "",
+		"zai_api_key":         redactSecret(mergedKeys["zai"]),
+		"has_zai_key":         strings.TrimSpace(mergedKeys["zai"]) != "",
+		"minimax_api_key":     redactSecret(mergedKeys["minimax"]),
+		"has_minimax_key":     strings.TrimSpace(mergedKeys["minimax"]) != "",
 
 		// Behavior & Execution
 		"max_iterations":            s.MaxIterations,
@@ -96,7 +160,7 @@ func SerializeSettingsDict(s *Settings) map[string]any {
 		"context_window_override":   s.ContextWindowOverride,
 		"ignore_patterns":           ignorePatterns,
 
-		// Display, Theme & Mobile
+		// Display, Theme & Mobile / Network Security
 		"verbosity":               s.Verbosity,
 		"language":                s.Language,
 		"accent_color":            s.AccentColor,
@@ -105,8 +169,13 @@ func SerializeSettingsDict(s *Settings) map[string]any {
 		"show_stats":              s.ShowStats,
 		"enable_completion_sound": s.EnableCompletionSound,
 		"mobile_enabled":          s.MobileEnabled,
+		"allow_network_access":    s.AllowNetworkAccess,
+		"enable_pin_auth":         s.EnablePinAuth,
+		"network_port":            s.NetworkPort,
 		"mobile_port":             s.MobilePort,
-		"mobile_pin":              s.MobilePin,
+		"mobile_pin":              redactSecret(s.MobilePin),
+		"has_mobile_pin":          strings.TrimSpace(s.MobilePin) != "",
+		"network_auth_warning":    s.NetworkAuthWarning(),
 
 		// Budget, Free Mode & RAG
 		"max_cost_per_session":   s.MaxCostPerSession,
@@ -190,8 +259,38 @@ func parseBool(v any) (bool, bool) {
 	return false, false
 }
 
-// ApplySettingsUpdate updates settings from a JSON body (e.g. POST /api/studio/settings),
-// saves the configuration to disk, and synchronizes MCP tokens to mcp.json.
+// applySecretUpdate updates or preserves a provider key without letting empty strings
+// or redacted placeholders overwrite existing secrets unintentionally.
+func applySecretUpdate(keys map[string]string, prov string, rawVal any) {
+	if rawVal == nil {
+		return
+	}
+	valStr := strings.TrimSpace(fmt.Sprint(rawVal))
+	if valStr == "" || IsRedactedPlaceholder(valStr) {
+		return
+	}
+	if valStr == ClearKeySentinel {
+		delete(keys, prov)
+		if prov == "google" {
+			delete(keys, "gemini")
+		}
+		if prov == "ollama-api" {
+			delete(keys, "ollama")
+		}
+		return
+	}
+	keys[prov] = valStr
+	if prov == "google" {
+		keys["gemini"] = valStr
+	}
+	if prov == "ollama-api" {
+		keys["ollama"] = valStr
+	}
+}
+
+// ApplySettingsUpdate updates settings from a JSON body (e.g. POST/PUT /api/studio/settings),
+// preserves existing secrets when clients echo redacted placeholders or empty values,
+// and persists config.yaml and keys.yaml atomically.
 func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 	if s == nil {
 		s = LoadConfig()
@@ -200,7 +299,7 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 		s.APIKeys = make(map[string]string)
 	}
 	// Ensure existing keys on disk are loaded into s.APIKeys before applying partial updates
-	// (e.g., when setModel() posts {"default_model": "..."}), so keys.yaml is never wiped.
+	// so keys.yaml is never wiped unintentionally.
 	savedKeys, savedPool := loadSavedKeys(DefaultKeysPath)
 	for k, v := range savedKeys {
 		if _, exists := s.APIKeys[k]; !exists || s.APIKeys[k] == "" {
@@ -213,6 +312,37 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 	for k, v := range savedPool {
 		if _, exists := s.APIKeyPool[k]; !exists || len(s.APIKeyPool[k]) == 0 {
 			s.APIKeyPool[k] = v
+		}
+	}
+
+	// Explicit key deletions (e.g. {"clear_api_keys": ["openai"]})
+	if val, ok := body["clear_api_keys"]; ok && val != nil {
+		var toClear []string
+		switch v := val.(type) {
+		case []string:
+			toClear = v
+		case []any:
+			for _, item := range v {
+				if item != nil {
+					toClear = append(toClear, fmt.Sprint(item))
+				}
+			}
+		case string:
+			toClear = strings.Split(v, ",")
+		}
+		for _, prov := range toClear {
+			p := strings.ToLower(strings.TrimSpace(prov))
+			if p == "" {
+				continue
+			}
+			delete(s.APIKeys, p)
+			if p == "google" {
+				delete(s.APIKeys, "gemini")
+			}
+			if p == "ollama" || p == "ollama-api" {
+				delete(s.APIKeys, "ollama")
+				delete(s.APIKeys, "ollama-api")
+			}
 		}
 	}
 
@@ -235,6 +365,9 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 		"llamacpp_base_url":   &s.LlamaCppBaseURL,
 		"kimi_base_url":       &s.KimiBaseURL,
 		"qwen_base_url":       &s.QwenBaseURL,
+		"deepseek_base_url":   &s.DeepSeekBaseURL,
+		"zai_base_url":        &s.ZaiBaseURL,
+		"minimax_base_url":    &s.MiniMaxBaseURL,
 	}
 	for field, target := range urlFields {
 		if val, ok := body[field]; ok && val != nil {
@@ -242,39 +375,22 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 		}
 	}
 
-	// API Keys map
+	// API Keys map (preserve existing key on empty or redacted placeholder)
 	if val, ok := body["api_keys"]; ok {
 		if keyMap, ok := val.(map[string]any); ok {
 			for k, v := range keyMap {
-				strVal := strings.TrimSpace(fmt.Sprint(v))
-				if strVal != "" && v != nil {
-					s.APIKeys[k] = strVal
-				} else {
-					delete(s.APIKeys, k)
-				}
+				applySecretUpdate(s.APIKeys, k, v)
 			}
 		} else if keyMapStr, ok := val.(map[string]string); ok {
 			for k, v := range keyMapStr {
-				strVal := strings.TrimSpace(v)
-				if strVal != "" {
-					s.APIKeys[k] = strVal
-				} else {
-					delete(s.APIKeys, k)
-				}
+				applySecretUpdate(s.APIKeys, k, v)
 			}
 		}
 	}
 
 	// Ollama API key convenience
 	if val, ok := body["ollama_api_key"]; ok {
-		keyVal := strings.TrimSpace(fmt.Sprint(val))
-		if keyVal != "" && val != nil {
-			s.APIKeys["ollama"] = keyVal
-			s.APIKeys["ollama-api"] = keyVal
-		} else {
-			delete(s.APIKeys, "ollama")
-			delete(s.APIKeys, "ollama-api")
-		}
+		applySecretUpdate(s.APIKeys, "ollama-api", val)
 	}
 
 	// Cloud Provider Keys convenience mapping
@@ -289,21 +405,13 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 		"cerebras_api_key":   "cerebras",
 		"kimi_api_key":       "kimi",
 		"qwen_api_key":       "qwen",
+		"deepseek_api_key":   "deepseek",
+		"zai_api_key":        "zai",
+		"minimax_api_key":    "minimax",
 	}
 	for bodyKey, prov := range keyMapping {
 		if val, ok := body[bodyKey]; ok {
-			valStr := strings.TrimSpace(fmt.Sprint(val))
-			if valStr != "" && val != nil {
-				s.APIKeys[prov] = valStr
-				if prov == "google" {
-					s.APIKeys["gemini"] = valStr
-				}
-			} else {
-				delete(s.APIKeys, prov)
-				if prov == "google" {
-					delete(s.APIKeys, "gemini")
-				}
-			}
+			applySecretUpdate(s.APIKeys, prov, val)
 		}
 	}
 
@@ -343,10 +451,9 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 		}
 	}
 	if val, ok := body["reasoning_effort"]; ok && val != nil {
-		eff := strings.ToLower(strings.TrimSpace(fmt.Sprint(val)))
-		switch eff {
-		case "auto", "low", "medium", "high", "max", "none":
-			s.ReasoningEffort = eff
+		eff := fmt.Sprint(val)
+		if modelreg.IsValidEffort(eff) {
+			s.ReasoningEffort = modelreg.NormalizeEffort(eff)
 		}
 	}
 	if val, ok := body["confirm_commands"]; ok {
@@ -438,10 +545,22 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 			s.ShowStats = b
 		}
 	}
+	_, hasExplicitEnablePin := body["enable_pin_auth"]
 	if val, ok := body["mobile_enabled"]; ok {
 		if b, ok := parseBool(val); ok {
 			s.MobileEnabled = b
 			s.AllowNetworkAccess = b
+			if b && !hasExplicitEnablePin {
+				s.EnablePinAuth = true
+			}
+		}
+	}
+	if val, ok := body["allow_network_access"]; ok {
+		if b, ok := parseBool(val); ok {
+			s.AllowNetworkAccess = b
+			if b && !hasExplicitEnablePin {
+				s.EnablePinAuth = true
+			}
 		}
 	}
 	if val, ok := body["mobile_port"]; ok {
@@ -450,9 +569,28 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 			s.NetworkPort = n
 		}
 	}
+	if val, ok := body["network_port"]; ok {
+		if n, ok := parseInt(val); ok {
+			s.NetworkPort = n
+		}
+	}
 	if val, ok := body["mobile_pin"]; ok && val != nil {
-		s.MobilePin = strings.TrimSpace(fmt.Sprint(val))
-		s.EnablePinAuth = s.MobilePin != ""
+		pinVal := strings.TrimSpace(fmt.Sprint(val))
+		if IsRedactedPlaceholder(pinVal) {
+			// Preserve existing stored PIN on redacted echo.
+		} else if pinVal == ClearKeySentinel {
+			s.MobilePin = ""
+		} else {
+			s.MobilePin = pinVal
+		}
+		if !hasExplicitEnablePin && !IsRedactedPlaceholder(pinVal) {
+			s.EnablePinAuth = s.MobilePin != ""
+		}
+	}
+	if hasExplicitEnablePin {
+		if b, ok := parseBool(body["enable_pin_auth"]); ok {
+			s.EnablePinAuth = b
+		}
 	}
 
 	// Budget, Free Mode & RAG
@@ -558,11 +696,11 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 		}
 	}
 
-	// Persist to disk
-	if err := SaveConfig(s); err != nil {
+	// Persist keys BEFORE config so clearing the very last key is not resurrected by SaveConfigToPath's empty-map safety reload.
+	if err := SaveKeys(s.APIKeys, s.APIKeyPool, DefaultKeysPath); err != nil {
 		return err
 	}
-	if err := SaveKeys(s.APIKeys, s.APIKeyPool, DefaultKeysPath); err != nil {
+	if err := SaveConfig(s); err != nil {
 		return err
 	}
 

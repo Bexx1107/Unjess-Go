@@ -2,20 +2,89 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"time"
 	"unjess-daemon/internal/codeintel"
 	"unjess-daemon/internal/llm"
 	"unjess-daemon/internal/mcp"
 	"unjess-daemon/internal/memory"
+	"unjess-daemon/internal/modelreg"
 	"unjess-daemon/internal/skills"
 	"unjess-daemon/internal/tools"
 	"unjess-daemon/internal/workspace"
 )
+
+type settingsSnapshot struct {
+	model                  string
+	provider               string
+	llmTimeout             float64
+	contextWindowOverride  int
+	maxTokensPerMessage    int
+	reasoningEffort        string
+	commandTimeout         int
+	subagentMaxTurns       int
+	enableCompaction       bool
+	strictWorkspaceSandbox bool
+	ollamaBaseURL          string
+	ollamaAPIBaseURL       string
+	llamaCppBaseURL        string
+	lmStudioBaseURL        string
+	kimiBaseURL            string
+	qwenBaseURL            string
+	apiKeys                map[string]string
+}
+
+func (hm *HarnessManager) snapshotSettings() settingsSnapshot {
+	snap := settingsSnapshot{
+		reasoningEffort:  "high",
+		commandTimeout:   120,
+		subagentMaxTurns: 300,
+		enableCompaction: true,
+	}
+	hm.mu.RLock()
+	if hm.settings != nil {
+		snap.model = hm.settings.Model
+		snap.provider = hm.settings.Provider
+		snap.llmTimeout = hm.settings.LLMTimeout
+		snap.contextWindowOverride = hm.settings.ContextWindowOverride
+		snap.maxTokensPerMessage = hm.settings.MaxTokensPerMessage
+		if strings.TrimSpace(hm.settings.ReasoningEffort) != "" {
+			snap.reasoningEffort = hm.settings.ReasoningEffort
+		}
+		if hm.settings.CommandTimeout > 0 {
+			snap.commandTimeout = hm.settings.CommandTimeout
+		}
+		if hm.settings.SubagentMaxTurns > 0 {
+			snap.subagentMaxTurns = hm.settings.SubagentMaxTurns
+		}
+		snap.enableCompaction = hm.settings.EnableCompaction
+		snap.strictWorkspaceSandbox = hm.settings.StrictWorkspaceSandbox
+		snap.ollamaBaseURL = hm.settings.OllamaBaseURL
+		snap.ollamaAPIBaseURL = hm.settings.OllamaAPIBaseURL
+		snap.llamaCppBaseURL = hm.settings.LlamaCppBaseURL
+		snap.lmStudioBaseURL = hm.settings.LMStudioBaseURL
+		snap.kimiBaseURL = hm.settings.KimiBaseURL
+		snap.qwenBaseURL = hm.settings.QwenBaseURL
+	}
+	hm.mu.RUnlock()
+	snap.apiKeys = hm.getAPIKeysSnapshot()
+	return snap
+}
+
+func (s settingsSnapshot) baseURLs() map[string]string {
+	return map[string]string{
+		"ollama":     s.ollamaBaseURL,
+		"ollama-api": s.ollamaAPIBaseURL,
+		"llamacpp":   s.llamaCppBaseURL,
+		"lmstudio":   s.lmStudioBaseURL,
+		"kimi":       s.kimiBaseURL,
+		"qwen":       s.qwenBaseURL,
+	}
+}
 
 // RunSubagentTask executes a focused task turn using the subagent's system prompt and workspace tools.
 func (hm *HarnessManager) RunSubagentTask(ctx context.Context, agentID, taskPrompt, modelOverride, workspacePath string) (map[string]any, error) {
@@ -49,6 +118,8 @@ func (hm *HarnessManager) RunSubagentTask(ctx context.Context, agentID, taskProm
 	}
 	wsPath = absWS
 
+	cfg := hm.snapshotSettings()
+
 	hm.mu.Lock()
 	targetAgent["status"] = "running"
 	targetAgent["current_task"] = taskPrompt
@@ -70,22 +141,17 @@ func (hm *HarnessManager) RunSubagentTask(ctx context.Context, agentID, taskProm
 			model = agModel
 		}
 	}
-	if model == "" && hm.settings != nil {
-		model = hm.settings.Model
+	if model == "" {
+		model = cfg.model
 	}
 	provider := strings.TrimSpace(fmt.Sprint(targetAgent["provider"]))
-	if (provider == "" || provider == "<nil>") && hm.settings != nil {
-		provider = hm.settings.Provider
+	if provider == "" || provider == "<nil>" {
+		provider = cfg.provider
 	}
-	provider = llm.DetectProvider(model, provider)
+	provider = modelreg.DetectProvider(model, provider)
 
-	cmdTimeout := 120
-	if hm.settings != nil && hm.settings.CommandTimeout > 0 {
-		cmdTimeout = hm.settings.CommandTimeout
-	}
-	strictSandbox := hm.settings != nil && hm.settings.StrictWorkspaceSandbox
-	executor := tools.NewToolExecutor(wsPath, cmdTimeout)
-	executor.StrictWorkspaceSandbox = strictSandbox
+	executor := tools.NewToolExecutor(wsPath, cfg.commandTimeout)
+	executor.StrictWorkspaceSandbox = cfg.strictWorkspaceSandbox
 	if protected := extractProtectedPathsFromPrompt(taskPrompt); len(protected) > 0 {
 		executor.SetProtectedPaths(protected)
 	}
@@ -98,7 +164,7 @@ func (hm *HarnessManager) RunSubagentTask(ctx context.Context, agentID, taskProm
 	sys.WriteString(fmt.Sprintf("You are %s, an expert autonomous subagent in Unjess.\n", targetAgent["name"]))
 	sys.WriteString(fmt.Sprintf("System instructions:\n%s\n\n", targetAgent["system_prompt"]))
 	sys.WriteString(fmt.Sprintf("Workspace root: %s\n", wsPath))
-	if strictSandbox {
+	if cfg.strictWorkspaceSandbox {
 		sys.WriteString("Workspace Isolation: STRICT SANDBOX ENABLED — confine all file reads, writes, searches, and shell command paths strictly to this workspace.\n")
 	}
 	if runtime.GOOS == "windows" {
@@ -107,31 +173,60 @@ func (hm *HarnessManager) RunSubagentTask(ctx context.Context, agentID, taskProm
 		sys.WriteString("Tool execution environment: bash / sh shell.\n")
 	}
 	sys.WriteString("Tool Usage Rules: Prefer `edit_file` over `write_file` for modifying existing files. Clean up temporary scratch scripts before finishing.\n")
-	if len(matchedSkills) > 0 {
-		sys.WriteString("\nMatched Skill Instructions:\n")
-		for _, sk := range matchedSkills {
-			sys.WriteString(fmt.Sprintf("### Skill: %s\n%s\n\n", sk.Name, sk.Instructions))
-		}
-	}
 	catalog := skills.CatalogForPrompt(allSkills)
 	if catalog != "" {
 		sys.WriteString("\n" + catalog + "\n")
 	}
-
 	systemPrompt := sys.String()
-	messages := []llm.Message{
-		{
-			Role:    "user",
-			Content: taskPrompt,
-		},
-	}
 
-	maxTurns := 300
-	if hm.settings != nil && hm.settings.SubagentMaxTurns > 0 {
-		maxTurns = hm.settings.SubagentMaxTurns
+	var dyn strings.Builder
+	if mem := strings.TrimSpace(memory.FormatRelevantForSystemPrompt(wsPath, taskPrompt, 6)); mem != "" {
+		dyn.WriteString(mem + "\n\n")
 	}
+	if len(matchedSkills) > 0 {
+		dyn.WriteString("Matched Skill Instructions:\n")
+		for _, sk := range matchedSkills {
+			dyn.WriteString(fmt.Sprintf("### Skill: %s\n%s\n\n", sk.Name, sk.Instructions))
+		}
+	}
+	userContent := taskPrompt
+	if dynText := strings.TrimSpace(dyn.String()); dynText != "" {
+		userContent += "\n\n<system-reminder>\n" + dynText + "\n</system-reminder>"
+	}
+	messages := []llm.Message{{Role: "user", Content: userContent}}
 
+	maxTurns := cfg.subagentMaxTurns
 	var replyText string
+	var tokIn, tokOut, cacheRead, cacheWrite int
+	defer func() {
+		recIn, recOut := tokIn, tokOut
+		if recIn == 0 {
+			recIn = estimateFullTurnTokens(systemPrompt, toolDefs, messages, provider, model)
+		}
+		if recOut == 0 {
+			recOut = len(replyText) / 4
+			if recOut < 5 {
+				recOut = 5
+			}
+		}
+		cost, saved, _, _ := EstimateModelCostWithCacheUSD(model, provider, recIn, recOut, cacheRead, cacheWrite)
+		hm.RecordUsage(UsageRecord{
+			ID:               "use_sub_" + generateID(8),
+			Timestamp:        time.Now().Unix(),
+			ConvID:           "",
+			Workspace:        wsPath,
+			Model:            model,
+			Provider:         provider,
+			InputTokens:      recIn,
+			OutputTokens:     recOut,
+			CacheReadTokens:  cacheRead,
+			CacheWriteTokens: cacheWrite,
+			TotalTokens:      recIn + recOut,
+			CostUSD:          cost,
+			CacheSavedUSD:    saved,
+		})
+	}()
+
 	for turn := 0; turn < maxTurns; turn++ {
 		if ctx.Err() != nil {
 			break
@@ -143,18 +238,33 @@ func (hm *HarnessManager) RunSubagentTask(ctx context.Context, agentID, taskProm
 			SystemPrompt:          systemPrompt,
 			Messages:              messages,
 			Tools:                 toolDefs,
-			TimeoutSec:            hm.settings.LLMTimeout,
-			ContextWindowOverride: hm.settings.ContextWindowOverride,
-			MaxTokens:             hm.settings.MaxTokensPerMessage,
-			OllamaBaseURL:         hm.settings.OllamaBaseURL,
-			OllamaAPIBaseURL:      hm.settings.OllamaAPIBaseURL,
-			APIKeys:               hm.settings.APIKeys,
+			PromptCacheKey:        buildPromptCacheKey("subtask-" + agentID),
+			TimeoutSec:            cfg.llmTimeout,
+			ContextWindowOverride: cfg.contextWindowOverride,
+			MaxTokens:             cfg.maxTokensPerMessage,
+			ReasoningEffort:       llm.ResolveProviderEffort(cfg.reasoningEffort, model, provider),
+			OllamaBaseURL:         cfg.ollamaBaseURL,
+			OllamaAPIBaseURL:      cfg.ollamaAPIBaseURL,
+			APIKeys:               cfg.apiKeys,
+			BaseURLs:              cfg.baseURLs(),
+		}
+		if strings.EqualFold(provider, "anthropic") {
+			chatOpts.CacheTTL = "1h"
+		}
+		if modelreg.IsLocalProvider(provider) {
+			chatOpts.KeepAlive = "15m"
 		}
 
 		res, err := llm.ChatStream(ctx, chatOpts, llm.StreamCallbacks{})
 		if err != nil {
 			replyText = fmt.Sprintf("Error: %v", err)
 			break
+		}
+		if res != nil {
+			tokIn += res.InputTokens
+			tokOut += res.OutputTokens
+			cacheRead += res.CacheReadTokens
+			cacheWrite += res.CacheWriteTokens
 		}
 
 		if len(res.ToolCalls) == 0 {
@@ -163,12 +273,15 @@ func (hm *HarnessManager) RunSubagentTask(ctx context.Context, agentID, taskProm
 		}
 
 		messages = append(messages, llm.Message{
-			Role:             "assistant",
-			Content:          res.Content,
-			Thinking:         res.Thinking,
-			ToolCalls:        res.ToolCalls,
-			ThoughtSignature: res.ThoughtSignature,
-			RawParts:         res.RawParts,
+			Role:               "assistant",
+			Content:            res.Content,
+			Thinking:           res.Thinking,
+			ToolCalls:          res.ToolCalls,
+			ThoughtSignature:   res.ThoughtSignature,
+			EncryptedReasoning: res.EncryptedReasoning,
+			ReasoningDetails:   res.ReasoningDetails,
+			RawParts:           res.RawParts,
+			ResponseID:         res.ResponseID,
 		})
 
 		for _, tc := range res.ToolCalls {
@@ -186,6 +299,7 @@ func (hm *HarnessManager) RunSubagentTask(ctx context.Context, agentID, taskProm
 	}
 
 	elapsedS := time.Since(startTime).Seconds()
+	toolCallsSnap, filesTouchedSnap, diffsSnap := executor.Snapshot()
 
 	hm.mu.Lock()
 	targetAgent["status"] = "idle"
@@ -194,7 +308,7 @@ func (hm *HarnessManager) RunSubagentTask(ctx context.Context, agentID, taskProm
 	subLogs = append([]any{
 		map[string]any{
 			"time":  time.Now().Format("15:04:05"),
-			"event": fmt.Sprintf("Completed subagent task (%d tool calls, %d files touched, %.2fs).", len(executor.ToolCalls), len(executor.FilesTouched), elapsedS),
+			"event": fmt.Sprintf("Completed subagent task (%d tool calls, %d files touched, %.2fs).", len(toolCallsSnap), len(filesTouchedSnap), elapsedS),
 		},
 	}, subLogs...)
 	targetAgent["logs"] = subLogs
@@ -205,9 +319,9 @@ func (hm *HarnessManager) RunSubagentTask(ctx context.Context, agentID, taskProm
 		"status":        "ok",
 		"agent":         targetAgent,
 		"result":        replyText,
-		"tool_calls":    executor.ToolCalls,
-		"files_touched": executor.FilesTouched,
-		"diffs":         executor.Diffs,
+		"tool_calls":    toolCallsSnap,
+		"files_touched": filesTouchedSnap,
+		"diffs":         diffsSnap,
 		"elapsed_s":     elapsedS,
 	}, nil
 }
@@ -215,6 +329,10 @@ func (hm *HarnessManager) RunSubagentTask(ctx context.Context, agentID, taskProm
 // executeSubagentLoop runs the autonomous tool-use and thinking loop for a single subagent run.
 func (hm *HarnessManager) executeSubagentLoop(parentCtx context.Context, sr *SubagentRun, userPrompt string, isFollowUp bool) {
 	subCtx, cancel := context.WithCancel(parentCtx)
+	defer cancel()
+
+	cfg := hm.snapshotSettings()
+
 	sr.mu.Lock()
 	sr.CancelFunc = cancel
 	if isFollowUp {
@@ -230,17 +348,39 @@ func (hm *HarnessManager) executeSubagentLoop(parentCtx context.Context, sr *Sub
 		sr.startedTime = time.Now()
 		sr.CurrentAction = "Resuming..."
 	}
+	srID := sr.ID
+	srConvID := sr.ConvID
+	srWS := sr.Workspace
+	srRole := sr.Role
+	srTypeName := sr.TypeName
+	srPrompt := sr.Prompt
+	srPrevResult := sr.Result
+	srMaxTurns := sr.MaxTurns
+	srModel := sr.Model
+	srProvider := modelreg.DetectProvider(sr.Model, sr.Provider)
+	sr.Provider = srProvider
 	sr.mu.Unlock()
-	defer cancel()
 
-	isReadOnlySub := strings.EqualFold(sr.TypeName, "research") || strings.EqualFold(sr.TypeName, "explore") || strings.EqualFold(sr.TypeName, "readonly") || strings.EqualFold(sr.TypeName, "read_only") || strings.EqualFold(sr.TypeName, "plan") || strings.EqualFold(sr.TypeName, "architect")
+	isReadOnlySub := strings.EqualFold(srTypeName, "research") || strings.EqualFold(srTypeName, "explore") || strings.EqualFold(srTypeName, "readonly") || strings.EqualFold(srTypeName, "read_only") || strings.EqualFold(srTypeName, "plan") || strings.EqualFold(srTypeName, "architect")
 	if isReadOnlySub && sr.Executor != nil {
 		sr.Executor.ReadOnly = true
 	}
 
+	mcpMgr := mcp.NewManager(srWS)
+	mcpMgr.ConnectAllContext(subCtx)
+	defer mcpMgr.DisconnectAll()
+
+	eagerMCPTools := mcpMgr.EagerTools()
+	mcpSummaries := mcpMgr.ServerSummaries()
+	hasMCP := len(mcpSummaries) > 0 || len(eagerMCPTools) > 0
+
+	allSkills := skills.DiscoverSkills(srWS)
+	matchedSkills := skills.Match(allSkills, userPrompt)
+
+	// Static cacheable system prefix (skills catalog + compact MCP summaries — NO dynamic memory/matchedSkills/Caveman here!).
 	var sys strings.Builder
-	sys.WriteString(fmt.Sprintf("You are %s (%s), a specialized autonomous subagent in Unjess.\n", sr.Role, sr.TypeName))
-	sys.WriteString(fmt.Sprintf("Workspace root: %s\n", sr.Workspace))
+	sys.WriteString(fmt.Sprintf("You are %s (%s), a specialized autonomous subagent in Unjess.\n", srRole, srTypeName))
+	sys.WriteString(fmt.Sprintf("Workspace root: %s\n", srWS))
 	if runtime.GOOS == "windows" {
 		sys.WriteString("Tool execution environment: Windows PowerShell (powershell.exe). Use PowerShell syntax for commands.\n")
 	} else {
@@ -258,124 +398,119 @@ func (hm *HarnessManager) executeSubagentLoop(parentCtx context.Context, sr *Sub
 		sys.WriteString("In your final response, state clearly what you changed and what you verified (commands run, behavior observed).\n\n")
 	}
 
-	if hm.settings != nil && hm.settings.StrictWorkspaceSandbox {
+	if cfg.strictWorkspaceSandbox {
 		sys.WriteString("Workspace Isolation: STRICT SANDBOX ENABLED — stay strictly within the active workspace directory; never read, write, search, or execute shell commands against external paths outside this workspace.\n\n")
 	}
+	sys.WriteString("Capabilities: You have workspace file/shell/git tools, live internet access via web_search and read_url, and persistent workspace-scoped memory via memory_save and memory_recall.\n\n")
+	if catalog := skills.CatalogForPrompt(allSkills); catalog != "" {
+		sys.WriteString(catalog + "\n\n")
+	}
+	if hasMCP {
+		sys.WriteString(formatCompactMCPServerSummaries(mcpSummaries))
+	} else {
+		sys.WriteString("<connected_mcp_servers>\nNo external MCP servers are currently connected.\n</connected_mcp_servers>\n\n")
+	}
+	systemPrompt := sys.String()
+
+	// Lazy MCP tool definitions (read-only subagents omit mcp_call!).
+	toolDefs := buildActiveToolDefinitionsForSubagent(isReadOnlySub, eagerMCPTools, hasMCP)
 
 	hm.mu.RLock()
 	subCaveman := hm.cavemanMode
 	subPonytail := hm.ponytailMode
 	hm.mu.RUnlock()
-	if modBlock := buildPromptModifiersBlock(subCaveman, subPonytail); modBlock != "" {
-		sys.WriteString(modBlock + "\n")
-	}
-	sys.WriteString("Capabilities: You have full workspace file/shell/git tools, live internet access via web_search and read_url, and persistent workspace-scoped memory across sessions (defaults to active workspace; use scope='global' only for user-wide preferences) via memory_save and memory_recall.\n\n")
-	sys.WriteString(memory.FormatForSystemPrompt(sr.Workspace, 30) + "\n")
-	if recSummary := hm.buildRecentSessionsSummary("", sr.Workspace, 5); recSummary != "" {
-		sys.WriteString(recSummary)
-	}
 
-	allSkills := skills.DiscoverSkills(sr.Workspace)
-	matchedSkills := skills.Match(allSkills, userPrompt)
+	var dyn strings.Builder
+	if mem := strings.TrimSpace(memory.FormatRelevantForSystemPrompt(srWS, userPrompt, 6)); mem != "" {
+		dyn.WriteString(mem + "\n\n")
+	}
+	if recSummary := hm.buildRecentSessionsSummary("", srWS, 5); recSummary != "" {
+		dyn.WriteString(recSummary)
+	}
 	if len(matchedSkills) > 0 {
-		sys.WriteString("Matched Skill Instructions:\n")
+		dyn.WriteString("Matched Skill Instructions:\n")
 		for _, sk := range matchedSkills {
-			sys.WriteString(fmt.Sprintf("### Skill: %s\n%s\n\n", sk.Name, sk.Instructions))
+			dyn.WriteString(fmt.Sprintf("### Skill: %s\n%s\n\n", sk.Name, sk.Instructions))
 		}
 	}
-	catalog := skills.CatalogForPrompt(allSkills)
-	if catalog != "" {
-		sys.WriteString(catalog + "\n")
-	}
-	mcpMgr := mcp.NewManager(sr.Workspace)
-	mcpMgr.ConnectAll()
-	defer mcpMgr.DisconnectAll()
-
-	mcpTools := mcpMgr.AvailableTools()
-	serverToolsMap := make(map[string][]string)
-	for _, t := range mcpTools {
-		serverToolsMap[t.Server] = append(serverToolsMap[t.Server], t.Name)
-	}
-
-	var mcpPromptBlock strings.Builder
-	mcpPromptBlock.WriteString("<connected_mcp_servers>\n")
-	if len(serverToolsMap) > 0 {
-		mcpPromptBlock.WriteString("Currently connected MCP servers and their tools:\n")
-		var sNames []string
-		for sn := range serverToolsMap {
-			sNames = append(sNames, sn)
-		}
-		sort.Strings(sNames)
-		for _, sn := range sNames {
-			mcpPromptBlock.WriteString(fmt.Sprintf("- %s (tools: %s)\n", sn, strings.Join(serverToolsMap[sn], ", ")))
-		}
-	} else {
-		mcpPromptBlock.WriteString("No external MCP servers are currently connected.\n")
-	}
-	mcpPromptBlock.WriteString("You can also call the mcp_status tool anytime to inspect MCP status.\n")
-	mcpPromptBlock.WriteString("</connected_mcp_servers>\n\n")
-	sys.WriteString(mcpPromptBlock.String())
 	if modBlock := buildPromptModifiersBlock(subCaveman, subPonytail); modBlock != "" {
-		sys.WriteString("\nREMINDER — VOICE AND CODING TOGGLE OVERRIDES:\n" + modBlock + "\n")
+		dyn.WriteString(modBlock)
 	}
-	systemPrompt := sys.String()
-
-	var toolDefs []map[string]any
-	if isReadOnlySub {
-		toolDefs = tools.ReadOnlySubagentToolDefinitions()
-	} else {
-		toolDefs = tools.SubagentToolDefinitions()
-	}
-	for _, t := range mcpTools {
-		toolDefs = append(toolDefs, map[string]any{
-			"type":        "function",
-			"name":        t.PrefixedName,
-			"description": t.Description,
-			"function": map[string]any{
-				"name":        t.PrefixedName,
-				"description": t.Description,
-				"parameters":  t.Parameters,
-			},
-			"parameters": t.Parameters,
-		})
+	effectiveUserPrompt := userPrompt
+	if dynText := strings.TrimSpace(dyn.String()); dynText != "" {
+		effectiveUserPrompt += "\n\n<system-reminder>\n" + dynText + "\n</system-reminder>"
 	}
 
 	var messages []llm.Message
 	if isFollowUp {
-		messages = append(messages, llm.Message{
-			Role:    "user",
-			Content: sr.Prompt,
-		})
-		if sr.Result != "" {
-			messages = append(messages, llm.Message{
-				Role:    "assistant",
-				Content: sr.Result,
-			})
+		messages = append(messages, llm.Message{Role: "user", Content: srPrompt})
+		if srPrevResult != "" {
+			messages = append(messages, llm.Message{Role: "assistant", Content: srPrevResult})
 		}
-		messages = append(messages, llm.Message{
-			Role:    "user",
-			Content: userPrompt,
-		})
+		messages = append(messages, llm.Message{Role: "user", Content: effectiveUserPrompt})
 	} else {
-		messages = append(messages, llm.Message{
-			Role:    "user",
-			Content: userPrompt,
+		messages = append(messages, llm.Message{Role: "user", Content: effectiveUserPrompt})
+	}
+
+	maxTurns := cfg.subagentMaxTurns
+	if srMaxTurns > 0 {
+		maxTurns = srMaxTurns
+	}
+
+	var (
+		subLastToolKey          string
+		subSameToolCount        int
+		subFailStreak           int
+		subTokensIn             int
+		subTokensOut            int
+		subCacheReadTokens      int
+		subCacheWriteTokens     int
+		subLastPromptTokens     int
+		subLastWatermarkTok     int
+		subLastAutoCompactTurn  = -1
+		subLastCompactAfterTok  int
+		subLastCompactMsgCount  int
+		subLastCompactFailedTok int
+		subPreExitDone          bool
+	)
+
+	// Record usage ALWAYS — whether completing normally, hitting an error, aborting, or maxTurns!
+	defer func() {
+		recInput := subTokensIn
+		recOutput := subTokensOut
+		if recInput == 0 {
+			recInput = estimateFullTurnTokens(systemPrompt, toolDefs, messages, srProvider, srModel)
+			if recInput < 10 {
+				recInput = 10
+			}
+		}
+		if recOutput == 0 {
+			sr.mu.RLock()
+			recOutput = (len(sr.Text) + len(sr.Thinking)) / 4
+			sr.mu.RUnlock()
+			if recOutput < 20 {
+				recOutput = 20
+			}
+		}
+		subCost, subSaved, _, _ := EstimateModelCostWithCacheUSD(srModel, srProvider, recInput, recOutput, subCacheReadTokens, subCacheWriteTokens)
+		hm.RecordUsage(UsageRecord{
+			ID:               "use_sub_" + generateID(8),
+			Timestamp:        time.Now().Unix(),
+			ConvID:           srConvID,
+			Workspace:        srWS,
+			Model:            srModel,
+			Provider:         srProvider,
+			InputTokens:      recInput,
+			OutputTokens:     recOutput,
+			CacheReadTokens:  subCacheReadTokens,
+			CacheWriteTokens: subCacheWriteTokens,
+			TotalTokens:      recInput + recOutput,
+			CostUSD:          subCost,
+			CacheSavedUSD:    subSaved,
 		})
-	}
+	}()
 
-	maxTurns := 300
-	if hm.settings != nil && hm.settings.SubagentMaxTurns > 0 {
-		maxTurns = hm.settings.SubagentMaxTurns
-	}
-	if sr != nil && sr.MaxTurns > 0 {
-		maxTurns = sr.MaxTurns
-	}
-
-	var subLastToolKey string
-	var subSameToolCount int
-	var subFailStreak int
-	var subTokensIn, subTokensOut int
-	var subPreExitDone bool
+	compactUsageFn := hm.recordCompactionUsage(srConvID, srWS)
 
 	for turn := 0; turn < maxTurns; turn++ {
 		if subCtx.Err() != nil {
@@ -385,17 +520,83 @@ func (hm *HarnessManager) executeSubagentLoop(parentCtx context.Context, sr *Sub
 		sr.mu.Lock()
 		sr.CurrentAction = "Thinking..."
 		model := sr.Model
-		provider := sr.Provider
+		provider := modelreg.DetectProvider(sr.Model, sr.Provider)
+		srModel = model
+		srProvider = provider
 		sr.mu.Unlock()
 
-		if hm.settings == nil || hm.settings.EnableCompaction {
-			subOverride := 0
-			if hm.settings != nil {
-				subOverride = hm.settings.ContextWindowOverride
-			}
-			_, s1, s2 := computeCompactionBudgets(model, subOverride)
-			compactMessagesSmartlyWithThresholds(messages, s1, s2)
+		spec := modelreg.LookupWithOverrides(provider, model, modelreg.Overrides{ContextWindowOverride: cfg.contextWindowOverride})
+		modelLimit := spec.ContextWindow
+		if modelLimit <= 0 {
+			modelLimit = modelreg.DefaultContextLimit
 		}
+		autoCompactTokens, s1Chars, s2Chars := computeCompactionBudgetsForProvider(provider, model, cfg.contextWindowOverride)
+		charsPerTok := spec.CharsPerToken
+		if charsPerTok <= 0 {
+			charsPerTok = 4.0
+		}
+		stage1TriggerTok := int(float64(s1Chars) / charsPerTok)
+		if stage1TriggerTok >= autoCompactTokens {
+			stage1TriggerTok = int(float64(autoCompactTokens) * 0.65)
+		}
+
+		if cfg.enableCompaction {
+			estTok := estimateFullTurnTokens(systemPrompt, toolDefs, messages, provider, model)
+			if subLastPromptTokens > estTok {
+				estTok = subLastPromptTokens
+			}
+			watermarkStep := autoCompactTokens / 5
+			if watermarkStep < 16000 {
+				watermarkStep = 16000
+			}
+			if stage1TriggerTok > 0 && estTok >= stage1TriggerTok && (subLastWatermarkTok == 0 || estTok >= subLastWatermarkTok+watermarkStep) {
+				compactMessagesSmartlyWithThresholds(messages, s1Chars, s2Chars)
+				estTok = estimateFullTurnTokens(systemPrompt, toolDefs, messages, provider, model)
+				subLastWatermarkTok = estTok
+			}
+			cooldownOK := subLastAutoCompactTurn < 0 || (turn-subLastAutoCompactTurn >= 2) || (estTok >= subLastCompactAfterTok+watermarkStep)
+			notStalled := subLastCompactFailedTok == 0 || estTok >= subLastCompactFailedTok+16000
+			sameMsgStall := subLastAutoCompactTurn >= 0 && subLastCompactMsgCount == len(messages) && (turn-subLastAutoCompactTurn < 3)
+			if estTok >= autoCompactTokens && len(messages) > 4 && cooldownOK && notStalled && !sameMsgStall {
+				compactOpts := llm.ChatOptions{
+					Model:                 model,
+					Provider:              provider,
+					SystemPrompt:          systemPrompt,
+					Messages:              messages,
+					Tools:                 toolDefs,
+					ToolChoice:            "none",
+					PromptCacheKey:        buildPromptCacheKey("sub-" + srID),
+					TimeoutSec:            warmCompactionTimeout.Seconds(),
+					ContextWindowOverride: cfg.contextWindowOverride,
+					MaxTokens:             minWarmCompactionMaxTokens,
+					ReasoningEffort:       llm.ResolveProviderEffort(cfg.reasoningEffort, model, provider),
+					OllamaBaseURL:         cfg.ollamaBaseURL,
+					OllamaAPIBaseURL:      cfg.ollamaAPIBaseURL,
+					APIKeys:               cfg.apiKeys,
+					BaseURLs:              cfg.baseURLs(),
+				}
+				if strings.EqualFold(provider, "anthropic") {
+					compactOpts.CacheTTL = "1h"
+				}
+				cRes := compactLiveLoopMessagesDetailed(subCtx, compactOpts, messages, systemPrompt, toolDefs, false, compactUsageFn)
+				if cRes.Compacted {
+					subLastAutoCompactTurn = turn
+					subLastCompactMsgCount = len(cRes.Messages)
+					if cRes.AfterTokens < int(float64(cRes.BeforeTokens)*0.95) {
+						messages = cRes.Messages
+						subLastPromptTokens = 0
+						subLastWatermarkTok = cRes.AfterTokens
+						subLastCompactAfterTok = cRes.AfterTokens
+						subLastCompactFailedTok = 0
+					} else {
+						subLastCompactFailedTok = estTok
+					}
+				}
+			}
+		}
+
+		// Hard context ceiling (80% of model window) so subagents can NEVER grow unbounded.
+		enforceHardContextBudget(systemPrompt, messages, int(float64(modelLimit)*0.80))
 
 		chatOpts := llm.ChatOptions{
 			Model:                 model,
@@ -403,21 +604,21 @@ func (hm *HarnessManager) executeSubagentLoop(parentCtx context.Context, sr *Sub
 			SystemPrompt:          systemPrompt,
 			Messages:              messages,
 			Tools:                 toolDefs,
-			TimeoutSec:            hm.settings.LLMTimeout,
-			ContextWindowOverride: hm.settings.ContextWindowOverride,
-			MaxTokens:             hm.settings.MaxTokensPerMessage,
-			ReasoningEffort:       hm.settings.ReasoningEffort,
-			OllamaBaseURL:         hm.settings.OllamaBaseURL,
-			OllamaAPIBaseURL:      hm.settings.OllamaAPIBaseURL,
-			APIKeys:               hm.getAPIKeysSnapshot(),
-			BaseURLs: map[string]string{
-				"ollama":     hm.settings.OllamaBaseURL,
-				"ollama-api": hm.settings.OllamaAPIBaseURL,
-				"llamacpp":   hm.settings.LlamaCppBaseURL,
-				"lmstudio":   hm.settings.LMStudioBaseURL,
-				"kimi":       hm.settings.KimiBaseURL,
-				"qwen":       hm.settings.QwenBaseURL,
-			},
+			PromptCacheKey:        buildPromptCacheKey("sub-" + srID),
+			TimeoutSec:            cfg.llmTimeout,
+			ContextWindowOverride: cfg.contextWindowOverride,
+			MaxTokens:             cfg.maxTokensPerMessage,
+			ReasoningEffort:       llm.ResolveProviderEffort(cfg.reasoningEffort, model, provider),
+			OllamaBaseURL:         cfg.ollamaBaseURL,
+			OllamaAPIBaseURL:      cfg.ollamaAPIBaseURL,
+			APIKeys:               cfg.apiKeys,
+			BaseURLs:              cfg.baseURLs(),
+		}
+		if strings.EqualFold(provider, "anthropic") {
+			chatOpts.CacheTTL = "1h"
+		}
+		if modelreg.IsLocalProvider(provider) {
+			chatOpts.KeepAlive = "15m"
 		}
 
 		thinkStart := time.Now()
@@ -446,28 +647,8 @@ func (hm *HarnessManager) executeSubagentLoop(parentCtx context.Context, sr *Sub
 			},
 		}
 
-		var res *llm.ChatResult
-		var err error
-		for attempt := 0; attempt < 4; attempt++ {
-			res, err = llm.ChatStream(subCtx, chatOpts, callbacks)
-			if err == nil || subCtx.Err() != nil {
-				break
-			}
-			errLower := strings.ToLower(err.Error())
-			if strings.Contains(errLower, "429") || strings.Contains(errLower, "too many concurrent") || strings.Contains(errLower, "rate limit") {
-				backoff := time.Duration(1500*(attempt+1)) * time.Millisecond
-				sr.mu.Lock()
-				sr.CurrentAction = fmt.Sprintf("Rate limit (429), retrying in %v...", backoff)
-				sr.mu.Unlock()
-				select {
-				case <-time.After(backoff):
-					continue
-				case <-subCtx.Done():
-					break
-				}
-			}
-			break
-		}
+		// Single call into llm.ChatStream (which already owns transient/429 retry with backoff & jitter — no nested 16x retry storm!).
+		res, err := llm.ChatStream(subCtx, chatOpts, callbacks)
 		thinkElapsed := time.Since(thinkStart).Seconds()
 
 		if err != nil {
@@ -498,6 +679,11 @@ func (hm *HarnessManager) executeSubagentLoop(parentCtx context.Context, sr *Sub
 		if res != nil {
 			subTokensIn += res.InputTokens
 			subTokensOut += res.OutputTokens
+			subCacheReadTokens += res.CacheReadTokens
+			subCacheWriteTokens += res.CacheWriteTokens
+			if res.InputTokens > 0 {
+				subLastPromptTokens = res.InputTokens
+			}
 		}
 
 		if res.Thinking != "" {
@@ -518,8 +704,9 @@ func (hm *HarnessManager) executeSubagentLoop(parentCtx context.Context, sr *Sub
 			sr.mu.Unlock()
 		}
 
+		isCvetkaSub := strings.Contains(strings.ToLower(model), "cvetka")
 		if len(res.ToolCalls) == 0 && strings.TrimSpace(res.Content) != "" {
-			if extracted := tools.ExtractToolCallsFromText(res.Content); len(extracted) > 0 {
+			if extracted := tools.ExtractToolCallsFromTextForModel(res.Content, model, !isCvetkaSub); len(extracted) > 0 {
 				for idx, ext := range extracted {
 					res.ToolCalls = append(res.ToolCalls, llm.ToolCall{
 						ID:        fmt.Sprintf("call_sub_text_%d_%d", turn, idx),
@@ -531,29 +718,37 @@ func (hm *HarnessManager) executeSubagentLoop(parentCtx context.Context, sr *Sub
 		}
 
 		if len(res.ToolCalls) == 0 {
-			// Pre-Exit Syntax Sanity Check (Claude Code Parity Standard)
-			if !subPreExitDone && sr.Executor != nil && len(sr.Executor.FilesTouched) > 0 && turn < maxTurns-1 {
-				subPreExitDone = true
-				var syntaxErrors []string
-				for _, ft := range sr.Executor.FilesTouched {
-					if ft.Action == "modified" || ft.Action == "created" {
-						feedback := codeintel.RunPostEditCheck(subCtx, sr.Workspace, ft.Path)
-						if strings.Contains(feedback, "SELF-HEAL REQUIRED") || strings.Contains(feedback, "SyntaxError") {
-							syntaxErrors = append(syntaxErrors, fmt.Sprintf("- `%s`: %s", ft.Path, feedback))
+			if !subPreExitDone && sr.Executor != nil && !isReadOnlySub && turn < maxTurns-1 {
+				_, touchedSnap, _ := sr.Executor.Snapshot()
+				if len(touchedSnap) > 0 {
+					subPreExitDone = true
+					var syntaxErrors []string
+					for _, ft := range touchedSnap {
+						if ft.Action == "modified" || ft.Action == "created" {
+							feedback := codeintel.RunPostEditCheck(subCtx, srWS, ft.Path)
+							if strings.Contains(feedback, "SELF-HEAL REQUIRED") || strings.Contains(feedback, "SyntaxError") {
+								syntaxErrors = append(syntaxErrors, fmt.Sprintf("- `%s`: %s", ft.Path, feedback))
+							}
 						}
 					}
-				}
-				if len(syntaxErrors) > 0 {
-					rejectionMsg := fmt.Sprintf("<pre_exit_verification_failure>\n[Pre-Exit Sanity Check FAILED — Syntax Errors Detected in Modified Files]\nBefore completing your subagent task, you MUST fix the following syntax errors:\n%s\nPlease use `edit_file` to fix these syntax errors immediately.\n</pre_exit_verification_failure>", strings.Join(syntaxErrors, "\n"))
-					messages = append(messages, llm.Message{
-						Role:    "assistant",
-						Content: res.Content,
-					})
-					messages = append(messages, llm.Message{
-						Role:    "user",
-						Content: rejectionMsg,
-					})
-					continue
+					if len(syntaxErrors) > 0 {
+						rejectionMsg := fmt.Sprintf("<pre_exit_verification_failure>\n[Pre-Exit Sanity Check FAILED — Syntax Errors Detected in Modified Files]\nBefore completing your subagent task, you MUST fix the following syntax errors:\n%s\nPlease use `edit_file` to fix these syntax errors immediately.\n</pre_exit_verification_failure>", strings.Join(syntaxErrors, "\n"))
+						messages = append(messages, llm.Message{
+							Role:               "assistant",
+							Content:            res.Content,
+							Thinking:           res.Thinking,
+							ThoughtSignature:   res.ThoughtSignature,
+							EncryptedReasoning: res.EncryptedReasoning,
+							ReasoningDetails:   res.ReasoningDetails,
+							RawParts:           res.RawParts,
+							ResponseID:         res.ResponseID,
+						})
+						messages = append(messages, llm.Message{
+							Role:    "user",
+							Content: rejectionMsg,
+						})
+						continue
+					}
 				}
 			}
 
@@ -563,8 +758,13 @@ func (hm *HarnessManager) executeSubagentLoop(parentCtx context.Context, sr *Sub
 				content = sr.Text
 				sr.mu.RUnlock()
 			}
-			if content == "" && len(sr.ToolCalls) > 0 {
-				content = fmt.Sprintf("[Subagent successfully executed %d tool calls across the workspace (%d files touched, %d diffs). Task completed without trailing message.]", len(sr.ToolCalls), len(sr.FilesTouched), len(sr.Diffs))
+			var tcCount, ftCount, dfCount int
+			if sr.Executor != nil {
+				tcs, fts, dfs := sr.Executor.Snapshot()
+				tcCount, ftCount, dfCount = len(tcs), len(fts), len(dfs)
+			}
+			if content == "" && tcCount > 0 {
+				content = fmt.Sprintf("[Subagent successfully executed %d tool calls across the workspace (%d files touched, %d diffs). Task completed without trailing message.]", tcCount, ftCount, dfCount)
 			}
 			sr.mu.Lock()
 			sr.Result = content
@@ -586,27 +786,44 @@ func (hm *HarnessManager) executeSubagentLoop(parentCtx context.Context, sr *Sub
 			return
 		}
 
+		repairUnicode := tools.ShouldExtractToolCallsFromText(model, !isCvetkaSub)
+		normErrors := make(map[int]error)
 		for i := range res.ToolCalls {
-			if normName, normArgs, normErr := tools.NormalizeToolCall(res.ToolCalls[i].Name, res.ToolCalls[i].Arguments); normErr == nil {
+			normName, normArgs, normErr := tools.NormalizeToolCallWithOptions(res.ToolCalls[i].Name, res.ToolCalls[i].Arguments, repairUnicode)
+			if normErr != nil {
+				normErrors[i] = normErr
+			} else {
 				res.ToolCalls[i].Name = normName
 				res.ToolCalls[i].Arguments = normArgs
 			}
 		}
 
 		messages = append(messages, llm.Message{
-			Role:             "assistant",
-			Content:          res.Content,
-			Thinking:         res.Thinking,
-			ToolCalls:        res.ToolCalls,
-			ThoughtSignature: res.ThoughtSignature,
-			RawParts:         res.RawParts,
+			Role:               "assistant",
+			Content:            res.Content,
+			Thinking:           res.Thinking,
+			ToolCalls:          res.ToolCalls,
+			ThoughtSignature:   res.ThoughtSignature,
+			EncryptedReasoning: res.EncryptedReasoning,
+			ReasoningDetails:   res.ReasoningDetails,
+			RawParts:           res.RawParts,
+			ResponseID:         res.ResponseID,
 		})
 
-		for _, tc := range res.ToolCalls {
+		for tcIdx, tc := range res.ToolCalls {
 			if subCtx.Err() != nil {
 				break
 			}
-			toolMsg := hm.executeSubagentToolCall(subCtx, sr, mcpMgr, tc, turn, maxTurns, &subLastToolKey, &subSameToolCount, &subFailStreak)
+			if normErr, hasErr := normErrors[tcIdx]; hasErr {
+				messages = append(messages, llm.Message{
+					Role:       "tool",
+					ToolCallID: tc.ID,
+					ToolName:   tc.Name,
+					Content:    fmt.Sprintf("Error: invalid tool call arguments for '%s': %v", tc.Name, normErr),
+				})
+				continue
+			}
+			toolMsg := hm.executeSubagentToolCall(subCtx, sr, mcpMgr, tc, isReadOnlySub, turn, maxTurns, &subLastToolKey, &subSameToolCount, &subFailStreak)
 			messages = append(messages, toolMsg)
 		}
 
@@ -631,8 +848,13 @@ func (hm *HarnessManager) executeSubagentLoop(parentCtx context.Context, sr *Sub
 			sr.CurrentAction = "Completed"
 			if sr.Result == "" {
 				var lastActivity string
-				if len(sr.ToolCalls) > 0 {
-					lastActivity = fmt.Sprintf("executed %d tool calls across workspace (%d files touched, %d diffs)", len(sr.ToolCalls), len(sr.FilesTouched), len(sr.Diffs))
+				var tcCount, ftCount, dfCount int
+				if sr.Executor != nil {
+					tcs, fts, dfs := sr.Executor.Snapshot()
+					tcCount, ftCount, dfCount = len(tcs), len(fts), len(dfs)
+				}
+				if tcCount > 0 {
+					lastActivity = fmt.Sprintf("executed %d tool calls across workspace (%d files touched, %d diffs)", tcCount, ftCount, dfCount)
 				} else {
 					lastActivity = "no tools called"
 				}
@@ -644,33 +866,6 @@ func (hm *HarnessManager) executeSubagentLoop(parentCtx context.Context, sr *Sub
 		}
 	}
 	sr.mu.Unlock()
-
-	recInput := subTokensIn
-	recOutput := subTokensOut
-	if recInput == 0 {
-		recInput = len(systemPrompt)/4 + 100
-	}
-	if recOutput == 0 {
-		sr.mu.Lock()
-		recOutput = (len(sr.Text) + len(sr.Thinking)) / 4
-		sr.mu.Unlock()
-		if recOutput < 20 {
-			recOutput = 20
-		}
-	}
-	subCost, _, _ := EstimateModelCostUSD(sr.Model, sr.Provider, recInput, recOutput)
-	hm.RecordUsage(UsageRecord{
-		ID:           "use_" + generateID(8),
-		Timestamp:    time.Now().Unix(),
-		ConvID:       sr.ConvID,
-		Workspace:    sr.Workspace,
-		Model:        sr.Model,
-		Provider:     sr.Provider,
-		InputTokens:  recInput,
-		OutputTokens: recOutput,
-		TotalTokens:  recInput + recOutput,
-		CostUSD:      subCost,
-	})
 }
 
 func formatSubagentStepTitle(tc llm.ToolCall) string {
@@ -711,6 +906,10 @@ func formatSubagentStepTitle(tc llm.ToolCall) string {
 		return "View images"
 	case "visual_qa_screenshot":
 		return fmt.Sprintf("Visual QA: %s", truncateStr(fmt.Sprint(tc.Arguments["target"]), 36))
+	case "mcp_search":
+		return fmt.Sprintf("Search MCP tools: %s", truncateStr(fmt.Sprint(tc.Arguments["query"]), 32))
+	case "mcp_call":
+		return fmt.Sprintf("Call MCP %s/%s", fmt.Sprint(tc.Arguments["server"]), fmt.Sprint(tc.Arguments["tool"]))
 	default:
 		return tc.Name
 	}
@@ -721,6 +920,7 @@ func (hm *HarnessManager) executeSubagentToolCall(
 	sr *SubagentRun,
 	mcpMgr *mcp.Manager,
 	tc llm.ToolCall,
+	isReadOnlySub bool,
 	turn, maxTurns int,
 	lastToolKey *string,
 	sameToolCount, failStreak *int,
@@ -728,12 +928,11 @@ func (hm *HarnessManager) executeSubagentToolCall(
 	stepTitle := formatSubagentStepTitle(tc)
 	stepID := "step_" + generateID(6)
 	toolStart := time.Now()
+	_, _, prevDiffs := sr.Executor.Snapshot()
+	prevDiffLen := len(prevDiffs)
+
 	sr.mu.Lock()
 	sr.CurrentAction = stepTitle
-	prevDiffLen := 0
-	if sr.Executor != nil {
-		prevDiffLen = len(sr.Executor.Diffs)
-	}
 	sr.Steps = append(sr.Steps, SubagentStep{
 		ID:        stepID,
 		Type:      "tool_call",
@@ -744,22 +943,105 @@ func (hm *HarnessManager) executeSubagentToolCall(
 		Timestamp: toolStart.Format("15:04:05"),
 	})
 	stepIdx := len(sr.Steps) - 1
+	srWS := sr.Workspace
 	sr.mu.Unlock()
 
 	var out string
 	var success bool
-	if strings.HasPrefix(tc.Name, "mcp_") && tc.Name != "mcp_status" {
+	switch {
+	case tc.Name == "mcp_search":
 		idx := sr.Executor.BeginToolCall(tc.Name, tc.Arguments)
-		mcpRes, mcpErr := mcpMgr.CallTool(tc.Name, tc.Arguments)
-		if mcpErr != nil {
-			out = fmt.Sprintf("Error: %v", mcpErr)
-			success = false
-		} else {
-			out = mcpRes
+		if mcpMgr == nil {
+			out = `{"count":0,"total_tools":0,"tools":[]}`
 			success = true
+		} else {
+			query := strings.TrimSpace(fmt.Sprint(tc.Arguments["query"]))
+			if query == "<nil>" || query == "*" || strings.EqualFold(query, "all") {
+				query = ""
+			}
+			server := strings.TrimSpace(fmt.Sprint(tc.Arguments["server"]))
+			if server == "<nil>" {
+				server = ""
+			}
+			limit := mcp.DefaultSearchLimit
+			switch v := tc.Arguments["limit"].(type) {
+			case int:
+				limit = v
+			case int64:
+				limit = int(v)
+			case float64:
+				limit = int(v)
+			}
+			results := mcpMgr.SearchTools(query, server, limit)
+			raw, err := json.Marshal(map[string]any{
+				"count":       len(results),
+				"total_tools": len(mcpMgr.AvailableTools()),
+				"tools":       results,
+			})
+			if err != nil {
+				out = fmt.Sprintf("Error marshaling mcp_search results: %v", err)
+				success = false
+			} else {
+				out = string(raw)
+				success = true
+			}
 		}
 		sr.Executor.CompleteToolCall(idx, out, success)
-	} else {
+	case tc.Name == "mcp_call":
+		idx := sr.Executor.BeginToolCall(tc.Name, tc.Arguments)
+		if isReadOnlySub || sr.Executor.ReadOnly {
+			out = "Error: mcp_call is blocked in read-only subagents. Use mcp_search to inspect schemas only."
+			success = false
+		} else if mcpMgr == nil {
+			out = "Error: no MCP servers connected."
+			success = false
+		} else {
+			server := strings.TrimSpace(fmt.Sprint(tc.Arguments["server"]))
+			if server == "<nil>" {
+				server = ""
+			}
+			toolName := strings.TrimSpace(fmt.Sprint(tc.Arguments["tool"]))
+			if toolName == "<nil>" || toolName == "" {
+				out = "Error: 'tool' parameter is required."
+				success = false
+			} else {
+				var argsRaw json.RawMessage
+				if rawArg, exists := tc.Arguments["arguments"]; exists && rawArg != nil {
+					if s, ok := rawArg.(string); ok {
+						argsRaw = json.RawMessage(strings.TrimSpace(s))
+					} else if b, err := json.Marshal(rawArg); err == nil {
+						argsRaw = json.RawMessage(b)
+					}
+				}
+				mcpRes, mcpErr := mcpMgr.CallToolContext(subCtx, server, toolName, argsRaw)
+				if mcpErr != nil {
+					out = fmt.Sprintf("Error: %v", mcpErr)
+					success = false
+				} else {
+					out = mcp.InterceptAndSavePayloads(srWS, mcpRes)
+					success = true
+				}
+			}
+		}
+		sr.Executor.CompleteToolCall(idx, out, success)
+	case strings.HasPrefix(tc.Name, "mcp_") && tc.Name != "mcp_status":
+		idx := sr.Executor.BeginToolCall(tc.Name, tc.Arguments)
+		if isReadOnlySub || sr.Executor.ReadOnly {
+			out = "Error: MCP tool invocation is blocked in read-only subagents."
+			success = false
+		} else {
+			argsRaw, _ := json.Marshal(tc.Arguments)
+			mcpRes, mcpErr := mcpMgr.CallToolContext(subCtx, "", tc.Name, argsRaw)
+			if mcpErr != nil {
+				out = fmt.Sprintf("Error: %v", mcpErr)
+				success = false
+			} else {
+				out = mcp.InterceptAndSavePayloads(srWS, mcpRes)
+				success = true
+			}
+		}
+		sr.Executor.CompleteToolCall(idx, out, success)
+	default:
 		out, success = sr.Executor.Execute(subCtx, tc.Name, tc.Arguments)
 	}
 	toolDur := time.Since(toolStart).Seconds()
@@ -776,16 +1058,16 @@ func (hm *HarnessManager) executeSubagentToolCall(
 		out += reminder
 	}
 
-	// Dynamic Subagent Budget Warning (Claude Code Parity Standard)
 	subRemainingSteps := maxTurns - (turn + 1)
 	if subRemainingSteps <= 3 && subRemainingSteps > 0 {
 		out += fmt.Sprintf("\n\n<budget_warning>\n[Subagent Step Budget Alert — %d step(s) remaining out of %d]\nYou are approaching your turn limit. Cease exploratory commands or unnecessary trials. Immediately finalize your code changes, delete any temporary test/scratch scripts to keep the workspace clean, run a final syntax check, and conclude.\n</budget_warning>", subRemainingSteps, maxTurns)
 	}
 
+	tcSnap, ftSnap, dfSnap := sr.Executor.Snapshot()
 	sr.mu.Lock()
-	sr.ToolCalls = sr.Executor.ToolCalls
-	sr.FilesTouched = sr.Executor.FilesTouched
-	sr.Diffs = sr.Executor.Diffs
+	sr.ToolCalls = tcSnap
+	sr.FilesTouched = ftSnap
+	sr.Diffs = dfSnap
 
 	if stepIdx >= 0 && stepIdx < len(sr.Steps) {
 		status := "completed"
@@ -796,8 +1078,8 @@ func (hm *HarnessManager) executeSubagentToolCall(
 		sr.Steps[stepIdx].Result = out
 		sr.Steps[stepIdx].DurationSec = toolDur
 
-		if (tc.Name == "write_file" || tc.Name == "edit_file") && len(sr.Executor.Diffs) > prevDiffLen {
-			d := sr.Executor.Diffs[len(sr.Executor.Diffs)-1]
+		if (tc.Name == "write_file" || tc.Name == "edit_file" || tc.Name == "ast_edit_symbol" || tc.Name == "ast_rename_symbol") && len(dfSnap) > prevDiffLen {
+			d := dfSnap[len(dfSnap)-1]
 			sr.Steps[stepIdx].Type = "edit"
 			sr.Steps[stepIdx].Title = fmt.Sprintf("Edited %s", filepath.Base(d.Path))
 			sr.Steps[stepIdx].FilePath = d.Path

@@ -1,12 +1,16 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+	"unjess-daemon/internal/llm"
+	"unjess-daemon/internal/modelreg"
 	"unjess-daemon/internal/tools"
 	"unjess-daemon/internal/workspace"
 )
@@ -214,31 +218,32 @@ func (hm *HarnessManager) RenameConversation(convID, newTitle string) map[string
 }
 
 // CompactConversation summarizes old turns into conv["compacted_summary"] and advances conv["compacted_up_to"]
-// so the LLM context stays lean while ALL original turns remain intact and visible in conv["turns"].
+// using real LLM summarization (with deterministic fallback only when LLM is unavailable/fails),
+// returning a shallow copy of the conversation enriched with status, before_tokens, after_tokens, compaction_mode, and summary_len.
 func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, error) {
-	hm.mu.Lock()
-	defer hm.mu.Unlock()
-
+	hm.mu.RLock()
 	if strings.TrimSpace(convID) == "" {
 		convID, _ = hm.state["active_conversation_id"].(string)
 	}
-
-	var targetConv map[string]any
-	convs, _ := hm.state["conversations"].([]any)
-	for _, c := range convs {
-		if cm, ok := c.(map[string]any); ok && cm["id"] == convID {
-			targetConv = cm
-			break
-		}
-	}
-
+	targetConv := hm.findConversationLocked(convID)
 	if targetConv == nil {
+		hm.mu.RUnlock()
 		return nil, fmt.Errorf("conversation '%s' not found", convID)
 	}
-
 	turns, _ := targetConv["turns"].([]any)
 	if len(turns) == 0 {
-		return targetConv, nil
+		out := make(map[string]any, len(targetConv)+5)
+		for k, v := range targetConv {
+			out[k] = v
+		}
+		tok := estimateConversationUncompactedTokens(targetConv)
+		out["status"] = "ok"
+		out["before_tokens"] = tok
+		out["after_tokens"] = tok
+		out["compaction_mode"] = "noop"
+		out["summary_len"] = 0
+		hm.mu.RUnlock()
+		return out, nil
 	}
 
 	compactedUpTo := 0
@@ -253,11 +258,8 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 	if compactedUpTo < 0 || compactedUpTo > len(turns) {
 		compactedUpTo = 0
 	}
+	beforeTokens := estimateConversationUncompactedTokens(targetConv)
 
-	// Default: keep the latest 2 turns verbatim so recent dialogue stays crisp.
-	// However, if those recent turns contain a giant tool-heavy turn (> 32 KB) or
-	// the user explicitly clicks Compact when <= 2 turns remain uncompacted, advance
-	// cutoff past completed heavy turns so Compact actually frees context space.
 	cutoff := len(turns) - 2
 	if cutoff < 0 {
 		cutoff = 0
@@ -269,7 +271,6 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 		}
 	}
 	if remainingBytes > 32*1024 || cutoff <= compactedUpTo {
-		// Compact all completed turns (leave a trailing user prompt uncompacted if it's currently running).
 		maxCutoff := len(turns)
 		if lastTm, ok := turns[len(turns)-1].(map[string]any); ok {
 			if role, _ := lastTm["role"].(string); role == "user" && maxCutoff > 1 {
@@ -281,12 +282,214 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 		}
 	}
 	if cutoff <= compactedUpTo {
-		return targetConv, nil
+		out := make(map[string]any, len(targetConv)+5)
+		for k, v := range targetConv {
+			out[k] = v
+		}
+		out["status"] = "ok"
+		out["before_tokens"] = beforeTokens
+		out["after_tokens"] = beforeTokens
+		out["compaction_mode"] = "noop"
+		out["summary_len"] = 0
+		hm.mu.RUnlock()
+		return out, nil
 	}
 
-	oldTurns := turns[compactedUpTo:cutoff]
+	oldTurns := make([]any, cutoff-compactedUpTo)
+	copy(oldTurns, turns[compactedUpTo:cutoff])
 	prevSummary, _ := targetConv["compacted_summary"].(string)
+	wsPath := fmt.Sprint(targetConv["workspace"])
+	if wsPath == "<nil>" {
+		wsPath = ""
+	}
+	cModel := strings.TrimSpace(fmt.Sprint(targetConv["model"]))
+	if cModel == "" || cModel == "<nil>" {
+		if hm.settings != nil {
+			cModel = strings.TrimSpace(hm.settings.Model)
+		}
+	}
+	if cModel == "" {
+		cModel = modelreg.DefaultModel
+	}
+	cProvider := ""
+	cEffort := "high"
+	ollamaURL := ""
+	ollamaAPIURL := ""
+	var baseURLs map[string]string
+	if hm.settings != nil {
+		cProvider = hm.settings.Provider
+		if strings.TrimSpace(hm.settings.ReasoningEffort) != "" {
+			cEffort = hm.settings.ReasoningEffort
+		}
+		ollamaURL = hm.settings.OllamaBaseURL
+		ollamaAPIURL = hm.settings.OllamaAPIBaseURL
+		baseURLs = map[string]string{
+			"ollama":     hm.settings.OllamaBaseURL,
+			"ollama-api": hm.settings.OllamaAPIBaseURL,
+			"llamacpp":   hm.settings.LlamaCppBaseURL,
+			"lmstudio":   hm.settings.LMStudioBaseURL,
+			"kimi":       hm.settings.KimiBaseURL,
+			"qwen":       hm.settings.QwenBaseURL,
+		}
+	}
+	hm.mu.RUnlock()
 
+	cProvider = modelreg.DetectProvider(cModel, cProvider)
+	apiKeys := hm.getAPIKeysSnapshot()
+
+	// Build rich deterministic transcript & structured fallback (also fed to the LLM summarizer).
+	deterministicBody := buildDeterministicConversationSummary(oldTurns, prevSummary)
+	summaryBody := deterministicBody
+	compactionMode := "fallback_deterministic"
+
+	// Attempt real LLM summarization OUTSIDE hm.mu when either local provider or a cloud API key is configured.
+	canCallLLM := modelreg.IsLocalProvider(cProvider) || strings.TrimSpace(apiKeys[strings.ToLower(cProvider)]) != ""
+	if canCallLLM {
+		convPrompt := buildConversationCompactionTranscript(oldTurns, prevSummary)
+		opts := llm.ChatOptions{
+			Model:            cModel,
+			Provider:         cProvider,
+			SystemPrompt:     "You are a precision context-compaction assistant for an autonomous software engineering harness. Summarize the provided conversation history into a lossless structured <summary> checkpoint with all 9 sections. Preserve verbatim goals, negative constraints, exact file paths/line ranges, failing errors/traces, commands/tests, pending tasks, and next step. Do not call any tools.",
+			Messages:         []llm.Message{{Role: "user", Content: convPrompt + "\n\n" + eightSectionCompactionPrompt}},
+			ToolChoice:       "none",
+			MaxTokens:        minWarmCompactionMaxTokens,
+			ReasoningEffort:  llm.ResolveProviderEffort(cEffort, cModel, cProvider),
+			TimeoutSec:       warmCompactionTimeout.Seconds(),
+			PromptCacheKey:   buildPromptCacheKey(convID),
+			OllamaBaseURL:    ollamaURL,
+			OllamaAPIBaseURL: ollamaAPIURL,
+			APIKeys:          apiKeys,
+			BaseURLs:         baseURLs,
+		}
+		if modelreg.IsLocalProvider(cProvider) {
+			opts.KeepAlive = "15m"
+		}
+		llmCtx, cancel := context.WithTimeout(context.Background(), warmCompactionTimeout)
+		res, err := llm.ChatStream(llmCtx, opts, llm.StreamCallbacks{})
+		cancel()
+		if res != nil && (res.InputTokens > 0 || res.OutputTokens > 0 || res.CacheReadTokens > 0 || res.CacheWriteTokens > 0) {
+			cost, saved, _, _ := EstimateModelCostWithCacheUSD(cModel, cProvider, res.InputTokens, res.OutputTokens, res.CacheReadTokens, res.CacheWriteTokens)
+			hm.RecordUsage(UsageRecord{
+				ID:               "use_cmp_" + generateID(8),
+				Timestamp:        time.Now().Unix(),
+				ConvID:           convID,
+				Workspace:        wsPath,
+				Model:            cModel,
+				Provider:         cProvider,
+				InputTokens:      res.InputTokens,
+				OutputTokens:     res.OutputTokens,
+				CacheReadTokens:  res.CacheReadTokens,
+				CacheWriteTokens: res.CacheWriteTokens,
+				TotalTokens:      res.InputTokens + res.OutputTokens,
+				CostUSD:          cost,
+				CacheSavedUSD:    saved,
+			})
+		}
+		if err != nil {
+			log.Printf("[compact] LLM conversation compaction failed (%s/%s), using deterministic fallback: %v", cProvider, cModel, err)
+		} else if res != nil {
+			cand := extractSummaryBlock(res.Content)
+			if len(cand) > 40 {
+				summaryBody = cand
+				compactionMode = "llm"
+			} else {
+				log.Printf("[compact] LLM conversation compaction returned short summary (%d chars), using deterministic fallback", len(cand))
+			}
+		}
+	}
+
+	summaryText := "[Compacted Session Summary]\n\n" + summaryBody
+
+	hm.mu.Lock()
+	defer hm.mu.Unlock()
+	targetConv = hm.findConversationLocked(convID)
+	if targetConv == nil {
+		return nil, fmt.Errorf("conversation '%s' not found", convID)
+	}
+	curTurns, _ := targetConv["turns"].([]any)
+	if cutoff > len(curTurns) {
+		cutoff = len(curTurns)
+	}
+
+	targetConv["compacted_summary"] = summaryText
+	targetConv["compacted_up_to"] = cutoff
+	targetConv["compacted_at"] = time.Now().Unix()
+	targetConv["compacted_mode"] = compactionMode
+	targetConv["updated_at"] = time.Now().Unix()
+
+	if msgs, ok := targetConv["messages"].([]any); ok && len(msgs) > 4 {
+		recentMsgs := msgs[len(msgs)-4:]
+		summaryMsg := map[string]any{
+			"role":    "system",
+			"content": "[Compacted Session Summary]\n" + summaryBody,
+		}
+		newMsgs := make([]any, 0, len(recentMsgs)+1)
+		newMsgs = append(newMsgs, summaryMsg)
+		newMsgs = append(newMsgs, recentMsgs...)
+		targetConv["messages"] = newMsgs
+	}
+
+	afterTokens := estimateConversationUncompactedTokens(targetConv)
+	_ = hm.saveStateLocked()
+
+	out := make(map[string]any, len(targetConv)+5)
+	for k, v := range targetConv {
+		out[k] = v
+	}
+	out["status"] = "ok"
+	out["before_tokens"] = beforeTokens
+	out["after_tokens"] = afterTokens
+	out["compaction_mode"] = compactionMode
+	out["summary_len"] = len(summaryText)
+	return out, nil
+}
+
+func buildConversationCompactionTranscript(oldTurns []any, prevSummary string) string {
+	var sb strings.Builder
+	if strings.TrimSpace(prevSummary) != "" {
+		sb.WriteString("[Previous Compacted Summary]\n")
+		sb.WriteString(truncateStr(prevSummary, 8000))
+		sb.WriteString("\n\n")
+	}
+	sb.WriteString("[Turns to Compact]\n")
+	for i, t := range oldTurns {
+		tm, ok := t.(map[string]any)
+		if !ok {
+			continue
+		}
+		role, _ := tm["role"].(string)
+		text, _ := tm["text"].(string)
+		ts, _ := tm["timestamp"].(string)
+		sb.WriteString(fmt.Sprintf("\n--- Turn %d (%s @ %s) ---\n", i+1, role, ts))
+		if strings.TrimSpace(text) != "" {
+			sb.WriteString(truncateStr(text, 3000) + "\n")
+		}
+		if tcs, ok := tm["toolCalls"].([]any); ok && len(tcs) > 0 {
+			for _, item := range tcs {
+				if m, ok := item.(map[string]any); ok {
+					argsMap, _ := m["arguments"].(map[string]any)
+					resStr := truncateStr(fmt.Sprint(m["result"]), 320)
+					sb.WriteString(fmt.Sprintf("  tool %s(%s) [%s]: %s\n", fmt.Sprint(m["name"]), extractFilePathArg(argsMap), fmt.Sprint(m["status"]), resStr))
+				}
+			}
+		} else if tcsLegacy, ok := tm["tool_calls"].([]any); ok && len(tcsLegacy) > 0 {
+			for _, item := range tcsLegacy {
+				if m, ok := item.(map[string]any); ok {
+					argsMap, _ := m["arguments"].(map[string]any)
+					resStr := truncateStr(fmt.Sprint(m["result"]), 320)
+					sb.WriteString(fmt.Sprintf("  tool %s(%s) [%s]: %s\n", fmt.Sprint(m["name"]), extractFilePathArg(argsMap), fmt.Sprint(m["status"]), resStr))
+				}
+			}
+		}
+	}
+	raw := sb.String()
+	if len(raw) > 120000 {
+		raw = raw[:60000] + "\n... [middle turns omitted for compaction request] ...\n" + raw[len(raw)-55000:]
+	}
+	return raw
+}
+
+func buildDeterministicConversationSummary(oldTurns []any, prevSummary string) string {
 	var (
 		primaryIntent string
 		userRequests  []string
@@ -298,8 +501,9 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 		errorsAndFix  []string
 		pendingTodos  []string
 		agentNotes    []string
+		constraints   []string
+		consSeen      = make(map[string]bool)
 	)
-	// Preserve prior compacted files & intent across multi-compaction cycles
 	if strings.TrimSpace(prevSummary) != "" {
 		for _, line := range strings.Split(prevSummary, "\n") {
 			trimmedLine := strings.TrimSpace(line)
@@ -332,6 +536,16 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 		}
 		if role == "user" {
 			clean := strings.TrimSpace(text)
+			for _, line := range strings.Split(clean, "\n") {
+				low := strings.ToLower(strings.TrimSpace(line))
+				if strings.Contains(low, "do not ") || strings.Contains(low, "never ") || strings.Contains(low, "must not ") || strings.Contains(low, "don't ") {
+					tl := truncateStr(strings.TrimSpace(line), 220)
+					if tl != "" && !consSeen[tl] {
+						consSeen[tl] = true
+						constraints = append(constraints, "- "+tl)
+					}
+				}
+			}
 			isGenericPrompt := clean == "" ||
 				strings.EqualFold(clean, "Please analyze the attached file(s)/image(s).") ||
 				strings.HasPrefix(clean, "[Compacted Session Summary]")
@@ -350,7 +564,6 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 		} else {
 			clean := strings.TrimSpace(text)
 			if strings.HasPrefix(clean, "[Compacted Session Summary]") {
-				// Preserve prior compacted files & requests so multi-compaction never suffers amnesia
 				for _, line := range strings.Split(clean, "\n") {
 					trimmedLine := strings.TrimSpace(line)
 					if strings.HasPrefix(trimmedLine, "- `") && strings.Contains(trimmedLine, "` (") {
@@ -408,13 +621,7 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 		}
 
 		var normalizedTCs []map[string]any
-		if tcs, ok := tm["tool_calls"].([]any); ok {
-			for _, item := range tcs {
-				if m, ok := item.(map[string]any); ok {
-					normalizedTCs = append(normalizedTCs, m)
-				}
-			}
-		} else if tcs, ok := tm["toolCalls"].([]any); ok {
+		if tcs, ok := tm["toolCalls"].([]any); ok {
 			for _, item := range tcs {
 				if m, ok := item.(map[string]any); ok {
 					normalizedTCs = append(normalizedTCs, m)
@@ -429,6 +636,12 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 					"arguments": tc.Arguments,
 				})
 			}
+		} else if tcs, ok := tm["tool_calls"].([]any); ok {
+			for _, item := range tcs {
+				if m, ok := item.(map[string]any); ok {
+					normalizedTCs = append(normalizedTCs, m)
+				}
+			}
 		}
 		for _, tcMap := range normalizedTCs {
 			name, _ := tcMap["name"].(string)
@@ -436,8 +649,8 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 			resStr, _ := tcMap["result"].(string)
 			argsMap, _ := tcMap["arguments"].(map[string]any)
 			switch name {
-			case "read_file", "edit_file", "write_file":
-				if p, _ := argsMap["path"].(string); p != "" && !filesSeen[p+":"+name] {
+			case "read_file", "edit_file", "write_file", "ast_edit_symbol", "ast_rename_symbol":
+				if p := extractFilePathArg(argsMap); p != "" && !filesSeen[p+":"+name] {
 					filesSeen[p+":"+name] = true
 					filesModified = append(filesModified, fmt.Sprintf("- `%s` (via `%s`)", p, name))
 					ext := strings.ToLower(filepath.Ext(p))
@@ -539,36 +752,19 @@ func (hm *HarnessManager) CompactConversation(convID string) (map[string]any, er
 		if len(agentNotes) > 8 {
 			agentNotes = agentNotes[len(agentNotes)-8:]
 		}
-		summaryBuilder.WriteString(strings.Join(agentNotes, "\n") + "\n")
+		summaryBuilder.WriteString(strings.Join(agentNotes, "\n") + "\n\n")
 	} else {
-		summaryBuilder.WriteString("- Continue from preserved recent turns.\n")
+		summaryBuilder.WriteString("- Continue from preserved recent turns.\n\n")
+	}
+
+	summaryBuilder.WriteString("### 9. Active Constraints & Scratch Paths\n")
+	if len(constraints) > 0 {
+		summaryBuilder.WriteString(strings.Join(constraints, "\n") + "\n")
+	} else {
+		summaryBuilder.WriteString("- Preserve existing workspace constraints and verify edits before concluding.\n")
 	}
 	summaryBuilder.WriteString("</summary>\n")
-
-	summaryText := "[Compacted Session Summary]\n\n" + summaryBuilder.String()
-
-	// Preserve ALL visible turns in targetConv["turns"] so long conversations are NEVER deleted from the UI.
-	// Store the compacted LLM context checkpoint separately so buildConversationHistoryMessages stays lean.
-	targetConv["compacted_summary"] = summaryText
-	targetConv["compacted_up_to"] = cutoff
-	targetConv["compacted_at"] = time.Now().Unix()
-	targetConv["updated_at"] = time.Now().Unix()
-
-	// Also compact messages history if present
-	if msgs, ok := targetConv["messages"].([]any); ok && len(msgs) > 4 {
-		recentMsgs := msgs[len(msgs)-4:]
-		summaryMsg := map[string]any{
-			"role":    "system",
-			"content": "[Compacted Session Summary]\n" + summaryBuilder.String(),
-		}
-		newMsgs := make([]any, 0, len(recentMsgs)+1)
-		newMsgs = append(newMsgs, summaryMsg)
-		newMsgs = append(newMsgs, recentMsgs...)
-		targetConv["messages"] = newMsgs
-	}
-
-	_ = hm.saveStateLocked()
-	return targetConv, nil
+	return summaryBuilder.String()
 }
 
 // UndoToTurn reverts file modifications made during turns from the target turn up to the latest turn,

@@ -12,6 +12,69 @@ import (
 	"strings"
 )
 
+const (
+	// AnthropicAPIVersion is the Dec 2026 Anthropic Messages API version.
+	// Breaking changes vs 2023-06-01: temperature/top_p/top_k removed.
+	AnthropicAPIVersion = "2026-10-21"
+
+	// AnthropicBetaCompact enables on-demand signed compaction blocks.
+	AnthropicBetaCompact = "compact-2026-09-04"
+	// AnthropicBetaCompactAuto enables threshold auto-compaction.
+	AnthropicBetaCompactAuto = "compact-2026-01-12"
+	// AnthropicBetaContextManagement enables server-side context editing.
+	AnthropicBetaContextManagement = "context-management-2025-06-27"
+)
+
+// BuildAnthropicBetaHeader builds the comma-separated anthropic-beta header
+// strictly for opt-in features (empty string by default).
+func BuildAnthropicBetaHeader(opts ChatOptions) string {
+	var betas []string
+	seen := make(map[string]bool)
+	add := func(b string) {
+		if b != "" && !seen[b] {
+			seen[b] = true
+			betas = append(betas, b)
+		}
+	}
+	if opts.ServerCompaction {
+		if opts.CompactThreshold > 0 {
+			add(AnthropicBetaCompactAuto)
+		} else {
+			add(AnthropicBetaCompact)
+		}
+	}
+	if opts.UseContextEditing {
+		add(AnthropicBetaContextManagement)
+	}
+	return strings.Join(betas, ",")
+}
+
+func anthropicCacheControl(ttl string) map[string]any {
+	cc := map[string]any{"type": "ephemeral"}
+	if strings.EqualFold(strings.TrimSpace(ttl), "1h") {
+		cc["ttl"] = "1h"
+	}
+	return cc
+}
+
+func isAnthropicReplayablePart(part map[string]any) bool {
+	typ, _ := part["type"].(string)
+	switch typ {
+	case "thinking":
+		sig, _ := part["signature"].(string)
+		return sig != ""
+	case "redacted_thinking":
+		data, _ := part["data"].(string)
+		return data != ""
+	case "compaction":
+		_, hasContent := part["content"]
+		_, hasEnc := part["encrypted_content"]
+		return hasContent || hasEnc
+	default:
+		return false
+	}
+}
+
 func prepareAnthropicMessages(messages []Message) []map[string]any {
 	var converted []map[string]any
 
@@ -19,6 +82,16 @@ func prepareAnthropicMessages(messages []Message) []map[string]any {
 		switch msg.Role {
 		case "assistant":
 			var blocks []any
+			// Replay signed thinking, redacted_thinking, and compaction blocks faithfully first.
+			for _, part := range msg.RawParts {
+				if isAnthropicReplayablePart(part) {
+					cloned := make(map[string]any, len(part))
+					for k, v := range part {
+						cloned[k] = v
+					}
+					blocks = append(blocks, cloned)
+				}
+			}
 			if msg.Content != "" {
 				blocks = append(blocks, map[string]any{
 					"type": "text",
@@ -54,7 +127,6 @@ func prepareAnthropicMessages(messages []Message) []map[string]any {
 				"tool_use_id": msg.ToolCallID,
 				"content":     msg.Content,
 			}
-			// Merge consecutive tool results into the same user turn
 			if len(converted) > 0 && converted[len(converted)-1]["role"] == "user" {
 				if existingBlocks, ok := converted[len(converted)-1]["content"].([]any); ok {
 					converted[len(converted)-1]["content"] = append(existingBlocks, trBlock)
@@ -101,7 +173,6 @@ func prepareAnthropicMessages(messages []Message) []map[string]any {
 		}
 	}
 
-	// Merge consecutive items with the same role
 	var merged []map[string]any
 	for _, item := range converted {
 		if len(merged) == 0 {
@@ -128,7 +199,6 @@ func prepareAnthropicMessages(messages []Message) []map[string]any {
 		}
 	}
 
-	// Ensure the first item is "user"
 	if len(merged) > 0 && merged[0]["role"] == "assistant" {
 		merged = append([]map[string]any{{
 			"role": "user",
@@ -141,9 +211,7 @@ func prepareAnthropicMessages(messages []Message) []map[string]any {
 		}}, merged...)
 	}
 
-	// Attach rolling prompt-cache breakpoints on the latest message (and one prior user
-	// turn when history is long) so multi-step tool loops get 90-95% Anthropic cache hits.
-	attachAnthropicCacheBreakpoint := func(msg map[string]any) {
+	attachBreakpoint := func(msg map[string]any) {
 		switch content := msg["content"].(type) {
 		case []any:
 			if len(content) > 0 {
@@ -164,16 +232,16 @@ func prepareAnthropicMessages(messages []Message) []map[string]any {
 		}
 	}
 	if len(merged) > 0 {
-		attachAnthropicCacheBreakpoint(merged[len(merged)-1])
+		attachBreakpoint(merged[len(merged)-1])
 		if len(merged) >= 3 {
-			attachAnthropicCacheBreakpoint(merged[len(merged)-3])
+			attachBreakpoint(merged[len(merged)-3])
 		}
 	}
 
 	return merged
 }
 
-func prepareAnthropicTools(tools []map[string]any) []any {
+func prepareAnthropicTools(tools []map[string]any, cacheTTL string) []any {
 	var prepared []any
 	for _, tool := range tools {
 		name, _ := tool["name"].(string)
@@ -190,7 +258,7 @@ func prepareAnthropicTools(tools []map[string]any) []any {
 	}
 	if len(prepared) > 0 {
 		if lastTool, ok := prepared[len(prepared)-1].(map[string]any); ok {
-			lastTool["cache_control"] = map[string]any{"type": "ephemeral"}
+			lastTool["cache_control"] = anthropicCacheControl(cacheTTL)
 		}
 	}
 	return prepared
@@ -199,11 +267,10 @@ func prepareAnthropicTools(tools []map[string]any) []any {
 func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*ChatResult, error) {
 	baseURL := getBaseURL(opts, "anthropic", "https://api.anthropic.com/v1")
 	apiKey := getAPIKey(opts, "anthropic", "ANTHROPIC_API_KEY")
-
 	endpoint := strings.TrimRight(baseURL, "/") + "/messages"
 
 	lowerModel := strings.ToLower(opts.Model)
-	effort := NormalizeEffort(opts.ReasoningEffort)
+	effort := ResolveProviderEffort(opts.ReasoningEffort, opts.Model, "anthropic")
 
 	isAdaptiveModel := strings.Contains(lowerModel, "-5") ||
 		strings.Contains(lowerModel, "fable") ||
@@ -215,7 +282,7 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 
 	maxTokens := opts.MaxTokens
 	if maxTokens <= 0 {
-		if effort == "max" && isAdaptiveModel {
+		if (effort == "max" || effort == "xhigh") && isAdaptiveModel {
 			maxTokens = 64000
 		} else if effort == "high" || (effort == "auto" && (isAdaptiveModel || isBudgetThinkingModel)) {
 			maxTokens = 32768
@@ -223,6 +290,8 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 			maxTokens = 16384
 		}
 	}
+
+	betaHeader := BuildAnthropicBetaHeader(opts)
 
 	sendAnthropicReq := func(tokens int, mode string, curEffort string, sysPrompt string) (*http.Response, error) {
 		payload := map[string]any{
@@ -236,14 +305,49 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 				{
 					"type":          "text",
 					"text":          sysPrompt,
-					"cache_control": map[string]any{"type": "ephemeral"},
+					"cache_control": anthropicCacheControl(opts.CacheTTL),
 				},
 			}
 		}
 		if len(opts.Tools) > 0 {
-			payload["tools"] = prepareAnthropicTools(opts.Tools)
+			payload["tools"] = prepareAnthropicTools(opts.Tools, opts.CacheTTL)
+		}
+		if tc := strings.TrimSpace(opts.ToolChoice); tc != "" {
+			switch strings.ToLower(tc) {
+			case "none":
+				payload["tool_choice"] = map[string]any{"type": "none"}
+			case "auto":
+				payload["tool_choice"] = map[string]any{"type": "auto"}
+			case "required", "any":
+				payload["tool_choice"] = map[string]any{"type": "any"}
+			default:
+				payload["tool_choice"] = map[string]any{"type": "tool", "name": tc}
+			}
 		}
 
+		// Opt-in server-side compaction / context editing edits (default off).
+		var cmEdits []map[string]any
+		if opts.ServerCompaction && opts.CompactThreshold > 0 {
+			cmEdits = append(cmEdits, map[string]any{
+				"type": "compact_20260112",
+				"trigger": map[string]any{
+					"type":  "input_tokens",
+					"value": opts.CompactThreshold,
+				},
+			})
+		}
+		if opts.UseContextEditing {
+			cmEdits = append(cmEdits, map[string]any{
+				"type": "clear_thinking_20251015",
+			})
+		}
+		if len(cmEdits) > 0 {
+			payload["context_management"] = map[string]any{
+				"edits": cmEdits,
+			}
+		}
+
+		// NOTE: Never send temperature/top_p/top_k on anthropic-version 2026-10-21 (HTTP 400 on Opus 4.7+/5.x).
 		if mode == "adaptive_with_effort" && curEffort != "none" {
 			payload["thinking"] = map[string]any{
 				"type":    "adaptive",
@@ -258,8 +362,7 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 			}
 		} else if mode == "adaptive_only" && curEffort != "none" {
 			payload["thinking"] = map[string]any{
-				"type":    "adaptive",
-				"display": "summarized",
+				"type": "adaptive",
 			}
 		} else if mode == "budget" && curEffort != "none" {
 			budget := 8192
@@ -268,8 +371,10 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 				budget = 2048
 			case "medium":
 				budget = 6144
-			case "high", "max":
+			case "high":
 				budget = 12288
+			case "xhigh", "max":
+				budget = 16384
 			}
 			if budget >= tokens {
 				budget = tokens / 2
@@ -293,7 +398,10 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("User-Agent", "Unjess-Daemon/1.0")
-		req.Header.Set("anthropic-version", "2023-06-01")
+		req.Header.Set("anthropic-version", AnthropicAPIVersion)
+		if betaHeader != "" {
+			req.Header.Set("anthropic-beta", betaHeader)
+		}
 		if apiKey != "" {
 			req.Header.Set("x-api-key", apiKey)
 		}
@@ -330,38 +438,45 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 				retryTokens = 8192
 			}
 
-			if mode == "adaptive_with_effort" {
+			if mode == "adaptive_with_effort" && (strings.Contains(lowerErr, "effort") || strings.Contains(lowerErr, "display") || strings.Contains(lowerErr, "output_config") || strings.Contains(lowerErr, "max_tokens")) {
 				resp, err = sendAnthropicReq(retryTokens, "adaptive_only", curEffort, sysPrompt)
 				if err != nil {
 					return nil, "", "", "", fmt.Errorf("cannot connect to Anthropic at %s: %w", endpoint, err)
 				}
 				if resp.StatusCode == http.StatusBadRequest {
+					eb2, _ := io.ReadAll(resp.Body)
 					_ = resp.Body.Close()
-					if opts.MaxTokens <= 0 && retryTokens > 8192 {
-						retryTokens = 8192
-					}
-					resp, err = sendAnthropicReq(retryTokens, "plain", "none", sysPrompt)
-					if err != nil {
-						return nil, "", "", "", fmt.Errorf("cannot connect to Anthropic at %s: %w", endpoint, err)
+					return nil, "", "", "", &APIError{
+						Provider:   "anthropic",
+						Model:      opts.Model,
+						StatusCode: http.StatusBadRequest,
+						Body:       string(eb2),
 					}
 				}
-			} else if mode != "plain" || retryTokens != tokens {
-				if opts.MaxTokens <= 0 && retryTokens > 8192 && strings.Contains(lowerErr, "max_tokens") {
-					retryTokens = 8192
-				}
-				resp, err = sendAnthropicReq(retryTokens, "plain", "none", sysPrompt)
+			} else if retryTokens != tokens {
+				resp, err = sendAnthropicReq(retryTokens, mode, curEffort, sysPrompt)
 				if err != nil {
 					return nil, "", "", "", fmt.Errorf("cannot connect to Anthropic at %s: %w", endpoint, err)
 				}
 			} else {
-				return nil, "", "", "", fmt.Errorf("anthropic API error (%d): %s", http.StatusBadRequest, errText)
+				return nil, "", "", "", &APIError{
+					Provider:   "anthropic",
+					Model:      opts.Model,
+					StatusCode: http.StatusBadRequest,
+					Body:       errText,
+				}
 			}
 		}
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
 			errBytes, _ := io.ReadAll(resp.Body)
-			return nil, "", "", "", fmt.Errorf("anthropic API error (%d): %s", resp.StatusCode, string(errBytes))
+			return nil, "", "", "", &APIError{
+				Provider:   "anthropic",
+				Model:      opts.Model,
+				StatusCode: resp.StatusCode,
+				Body:       string(errBytes),
+			}
 		}
 
 		parser := NewThinkStreamParser(cb)
@@ -372,7 +487,13 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 			name string
 			json strings.Builder
 		}
+		type anthropicThinkBuilder struct {
+			text      strings.Builder
+			signature strings.Builder
+		}
 		toolBlocksByIndex := make(map[int]*anthropicToolBuilder)
+		thinkBlocksByIndex := make(map[int]*anthropicThinkBuilder)
+		var rawReplayParts []map[string]any
 
 		scanner := bufio.NewScanner(resp.Body)
 		buf := make([]byte, 1024*1024)
@@ -423,6 +544,16 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 							InputTokens              int `json:"input_tokens"`
 							CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
 							CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+							CacheCreation            *struct {
+								Ephemeral5mInputTokens int `json:"ephemeral_5m_input_tokens"`
+								Ephemeral1hInputTokens int `json:"ephemeral_1h_input_tokens"`
+							} `json:"cache_creation"`
+							Iterations []struct {
+								InputTokens              int `json:"input_tokens"`
+								OutputTokens             int `json:"output_tokens"`
+								CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+								CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+							} `json:"iterations"`
 						} `json:"usage"`
 					} `json:"message"`
 				}
@@ -431,25 +562,64 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 					result.CacheReadTokens = u.CacheReadInputTokens
 					result.CacheWriteTokens = u.CacheCreationInputTokens
 					result.InputTokens = u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens
+					if u.CacheCreation != nil {
+						result.CacheWrite5mTokens = u.CacheCreation.Ephemeral5mInputTokens
+						result.CacheWrite1hTokens = u.CacheCreation.Ephemeral1hInputTokens
+					}
+					if result.InputTokens == 0 && len(u.Iterations) > 0 {
+						for _, it := range u.Iterations {
+							result.InputTokens += it.InputTokens + it.CacheReadInputTokens + it.CacheCreationInputTokens
+							result.CacheReadTokens += it.CacheReadInputTokens
+							result.CacheWriteTokens += it.CacheCreationInputTokens
+						}
+					}
 				}
 
 			case "content_block_start":
 				var blkStartEvt struct {
-					Index        int `json:"index"`
-					ContentBlock struct {
-						Type string `json:"type"`
-						ID   string `json:"id"`
-						Name string `json:"name"`
-					} `json:"content_block"`
+					Index        int             `json:"index"`
+					ContentBlock json.RawMessage `json:"content_block"`
 				}
 				if err := json.Unmarshal([]byte(dataStr), &blkStartEvt); err == nil {
-					if blkStartEvt.ContentBlock.Type == "tool_use" {
-						toolBlocksByIndex[blkStartEvt.Index] = &anthropicToolBuilder{
-							id:   blkStartEvt.ContentBlock.ID,
-							name: blkStartEvt.ContentBlock.Name,
-						}
-						if cb.OnToolStream != nil {
-							cb.OnToolStream(blkStartEvt.ContentBlock.Name, 0, "")
+					var meta struct {
+						Type      string `json:"type"`
+						ID        string `json:"id"`
+						Name      string `json:"name"`
+						Thinking  string `json:"thinking"`
+						Signature string `json:"signature"`
+						Data      string `json:"data"`
+					}
+					if err := json.Unmarshal(blkStartEvt.ContentBlock, &meta); err == nil {
+						switch meta.Type {
+						case "tool_use":
+							toolBlocksByIndex[blkStartEvt.Index] = &anthropicToolBuilder{
+								id:   meta.ID,
+								name: meta.Name,
+							}
+							if cb.OnToolStream != nil {
+								cb.OnToolStream(meta.Name, 0, "")
+							}
+						case "thinking":
+							tb := &anthropicThinkBuilder{}
+							if meta.Thinking != "" {
+								tb.text.WriteString(meta.Thinking)
+							}
+							if meta.Signature != "" {
+								tb.signature.WriteString(meta.Signature)
+							}
+							thinkBlocksByIndex[blkStartEvt.Index] = tb
+						case "redacted_thinking":
+							if meta.Data != "" {
+								rawReplayParts = append(rawReplayParts, map[string]any{
+									"type": "redacted_thinking",
+									"data": meta.Data,
+								})
+							}
+						case "compaction":
+							var rawMap map[string]any
+							if err := json.Unmarshal(blkStartEvt.ContentBlock, &rawMap); err == nil && len(rawMap) > 0 {
+								rawReplayParts = append(rawReplayParts, rawMap)
+							}
 						}
 					}
 				}
@@ -461,6 +631,7 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 						Type        string `json:"type"`
 						Text        string `json:"text"`
 						Thinking    string `json:"thinking"`
+						Signature   string `json:"signature"`
 						PartialJSON string `json:"partial_json"`
 					} `json:"delta"`
 				}
@@ -473,6 +644,18 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 					case "thinking_delta":
 						if deltaEvt.Delta.Thinking != "" {
 							parser.FeedThinking(deltaEvt.Delta.Thinking)
+							if tb, ok := thinkBlocksByIndex[deltaEvt.Index]; ok {
+								tb.text.WriteString(deltaEvt.Delta.Thinking)
+							}
+						}
+					case "signature_delta":
+						if deltaEvt.Delta.Signature != "" {
+							tb, ok := thinkBlocksByIndex[deltaEvt.Index]
+							if !ok {
+								tb = &anthropicThinkBuilder{}
+								thinkBlocksByIndex[deltaEvt.Index] = tb
+							}
+							tb.signature.WriteString(deltaEvt.Delta.Signature)
 						}
 					case "input_json_delta":
 						if tb, ok := toolBlocksByIndex[deltaEvt.Index]; ok {
@@ -489,6 +672,23 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 					}
 				}
 
+			case "content_block_stop":
+				var stopEvt struct {
+					Index int `json:"index"`
+				}
+				if err := json.Unmarshal([]byte(dataStr), &stopEvt); err == nil {
+					if tb, ok := thinkBlocksByIndex[stopEvt.Index]; ok {
+						if sig := tb.signature.String(); sig != "" {
+							rawReplayParts = append(rawReplayParts, map[string]any{
+								"type":      "thinking",
+								"thinking":  tb.text.String(),
+								"signature": sig,
+							})
+						}
+						delete(thinkBlocksByIndex, stopEvt.Index)
+					}
+				}
+
 			case "message_delta":
 				var msgDeltaEvt struct {
 					Delta struct {
@@ -500,12 +700,18 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 						} `json:"stop_details"`
 					} `json:"delta"`
 					Usage struct {
-						OutputTokens int `json:"output_tokens"`
+						OutputTokens        int `json:"output_tokens"`
+						OutputTokensDetails *struct {
+							ThinkingTokens int `json:"thinking_tokens"`
+						} `json:"output_tokens_details"`
 					} `json:"usage"`
 				}
 				if err := json.Unmarshal([]byte(dataStr), &msgDeltaEvt); err == nil {
 					if msgDeltaEvt.Usage.OutputTokens > 0 {
 						result.OutputTokens = msgDeltaEvt.Usage.OutputTokens
+					}
+					if msgDeltaEvt.Usage.OutputTokensDetails != nil && msgDeltaEvt.Usage.OutputTokensDetails.ThinkingTokens > 0 {
+						result.ReasoningTokens = msgDeltaEvt.Usage.OutputTokensDetails.ThinkingTokens
 					}
 					if msgDeltaEvt.Delta.StopReason != "" {
 						stopReason = msgDeltaEvt.Delta.StopReason
@@ -535,7 +741,28 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 			return nil, "", "", "", fmt.Errorf("error reading anthropic stream: %w", err)
 		}
 
-		// Finalize tool calls
+		// Flush any thinking blocks that didn't emit content_block_stop
+		if len(thinkBlocksByIndex) > 0 {
+			var tIndices []int
+			for idx := range thinkBlocksByIndex {
+				tIndices = append(tIndices, idx)
+			}
+			sort.Ints(tIndices)
+			for _, idx := range tIndices {
+				tb := thinkBlocksByIndex[idx]
+				if sig := tb.signature.String(); sig != "" {
+					rawReplayParts = append(rawReplayParts, map[string]any{
+						"type":      "thinking",
+						"thinking":  tb.text.String(),
+						"signature": sig,
+					})
+				}
+			}
+		}
+		if len(rawReplayParts) > 0 {
+			result.RawParts = rawReplayParts
+		}
+
 		if len(toolBlocksByIndex) > 0 {
 			var indices []int
 			for idx := range toolBlocksByIndex {
@@ -563,6 +790,7 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 		content, thinking := parser.Result()
 		result.Content = content
 		result.Thinking = thinking
+		result.StopReason = stopReason
 
 		return result, stopReason, refusalExplanation, streamErrMsg, nil
 	}
@@ -579,7 +807,7 @@ func streamAnthropic(ctx context.Context, opts ChatOptions, cb StreamCallbacks) 
 			if err != nil {
 				return nil, err
 			}
-		} else if stopReason == "max_tokens" && strings.TrimSpace(result.Content) == "" && len(result.ToolCalls) == 0 && effort == "max" {
+		} else if stopReason == "max_tokens" && strings.TrimSpace(result.Content) == "" && len(result.ToolCalls) == 0 && (effort == "max" || effort == "xhigh") {
 			result, stopReason, refusalExplanation, streamErrMsg, err = readStream(maxTokens, initialMode, "high", opts.SystemPrompt)
 			if err != nil {
 				return nil, err

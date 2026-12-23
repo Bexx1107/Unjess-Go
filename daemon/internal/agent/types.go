@@ -113,7 +113,25 @@ type PendingPlanApproval struct {
 type LiveTurn struct {
 	Running                 bool                     `json:"running"`
 	ConvID                  string                   `json:"conv_id"`
+	Model                   string                   `json:"model,omitempty"`
+	Provider                string                   `json:"provider,omitempty"`
 	ContextTokens           int                      `json:"context_tokens,omitempty"`
+	ContextLimit            int                      `json:"context_limit,omitempty"`
+	AutoCompactBudget       int                      `json:"auto_compact_budget,omitempty"`
+	CliffTokens             int                      `json:"cliff_tokens,omitempty"`
+	SystemPromptTokens      int                      `json:"system_prompt_tokens,omitempty"`
+	ToolSchemaTokens        int                      `json:"tool_schema_tokens,omitempty"`
+	MemoryTokens            int                      `json:"memory_tokens,omitempty"`
+	UserTokens              int                      `json:"user_tokens,omitempty"`
+	AssistantTokens         int                      `json:"assistant_tokens,omitempty"`
+	ToolOutputTokens        int                      `json:"tool_output_tokens,omitempty"`
+	AttachmentTokens        int                      `json:"attachment_tokens,omitempty"`
+	MCPEagerCount           int                      `json:"mcp_eager_count,omitempty"`
+	MCPLazyCount            int                      `json:"mcp_lazy_count,omitempty"`
+	CompactionMode          string                   `json:"compaction_mode,omitempty"`
+	CompactionFallback      bool                     `json:"compaction_fallback,omitempty"`
+	AutoCompactCount        int                      `json:"auto_compact_count,omitempty"`
+	LastResponseID          string                   `json:"-"`
 	StartedAt               time.Time                `json:"-"`
 	Thinking                string                   `json:"thinking"`
 	Text                    string                   `json:"text"`

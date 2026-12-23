@@ -7,29 +7,31 @@ import (
 
 // GetLiveTurnState returns the streaming state for GET /api/harness/live.
 func (hm *HarnessManager) GetLiveTurnState() map[string]any {
+	// Snapshot hm.mu fields BEFORE acquiring hm.liveMu to enforce strict lock ordering (no cross-lock nesting).
+	hm.mu.RLock()
+	defaultMode := hm.agentMode
+	if defaultMode == "" {
+		if hm.settings != nil && hm.settings.ConfirmCommands {
+			defaultMode = "Supervised"
+		} else {
+			defaultMode = "Autonomous"
+		}
+	}
+	baseCaveman := hm.cavemanMode
+	basePonytail := hm.ponytailMode
+	hm.mu.RUnlock()
+
 	hm.liveMu.RLock()
 	defer hm.liveMu.RUnlock()
 
 	lt := hm.liveTurn
 	if lt == nil {
-		hm.mu.RLock()
-		mode := hm.agentMode
-		if mode == "" {
-			if hm.settings != nil && hm.settings.ConfirmCommands {
-				mode = "Supervised"
-			} else {
-				mode = "Autonomous"
-			}
-		}
-		cMode := hm.cavemanMode
-		pMode := hm.ponytailMode
-		hm.mu.RUnlock()
 		return map[string]any{
 			"status":        "ok",
 			"running":       false,
-			"agent_mode":    mode,
-			"caveman_mode":  cMode,
-			"ponytail_mode": pMode,
+			"agent_mode":    defaultMode,
+			"caveman_mode":  baseCaveman,
+			"ponytail_mode": basePonytail,
 		}
 	}
 
@@ -157,23 +159,13 @@ func (hm *HarnessManager) GetLiveTurnState() map[string]any {
 	}
 
 	elapsedS := now.Sub(lt.StartedAt).Seconds()
-	agentMode := "Autonomous"
+	agentMode := defaultMode
 	if lt.AgentMode != "" {
 		agentMode = lt.AgentMode
-	} else {
-		hm.mu.RLock()
-		if hm.agentMode != "" {
-			agentMode = hm.agentMode
-		} else if hm.settings != nil && hm.settings.ConfirmCommands {
-			agentMode = "Supervised"
-		}
-		hm.mu.RUnlock()
 	}
 
-	hm.mu.RLock()
-	cavemanMode := hm.cavemanMode
-	ponytailMode := hm.ponytailMode
-	hm.mu.RUnlock()
+	cavemanMode := baseCaveman
+	ponytailMode := basePonytail
 	if lt.CavemanMode {
 		cavemanMode = true
 	}
@@ -190,7 +182,20 @@ func (hm *HarnessManager) GetLiveTurnState() map[string]any {
 		"status":                    "ok",
 		"running":                   lt.Running,
 		"conv_id":                   lt.ConvID,
+		"model":                     lt.Model,
+		"provider":                  lt.Provider,
 		"context_tokens":            lt.ContextTokens,
+		"context_limit":             lt.ContextLimit,
+		"auto_compact_budget":       lt.AutoCompactBudget,
+		"cliff_tokens":              lt.CliffTokens,
+		"system_prompt_tokens":      lt.SystemPromptTokens,
+		"tool_schema_tokens":        lt.ToolSchemaTokens,
+		"memory_tokens":             lt.MemoryTokens,
+		"mcp_eager_count":           lt.MCPEagerCount,
+		"mcp_lazy_count":            lt.MCPLazyCount,
+		"compaction_mode":           lt.CompactionMode,
+		"compaction_fallback":       lt.CompactionFallback,
+		"auto_compact_count":        lt.AutoCompactCount,
 		"agent_mode":                agentMode,
 		"reasoning_effort":          lt.ReasoningEffort,
 		"caveman_mode":              cavemanMode,

@@ -1,10 +1,12 @@
 package memory
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 )
 
 func setupTestMemory(t *testing.T) string {
@@ -250,5 +252,113 @@ func TestConcurrentAccess(t *testing.T) {
 	}
 	if len(all) == 0 {
 		t.Fatalf("expected memories to exist after concurrent writes")
+	}
+}
+
+func TestSaveMemory_PreservesCorruptFileWithBackup(t *testing.T) {
+	memPath := setupTestMemory(t)
+	corruptData := []byte("{corrupt json [[[ not valid")
+	if err := os.WriteFile(memPath, corruptData, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := SaveMemory("new_key", "fact", "should not wipe corrupt file", "global", nil)
+	if err == nil {
+		t.Fatal("expected SaveMemory to return an error on corrupt JSON file")
+	}
+	if !strings.Contains(err.Error(), "backup") && !strings.Contains(err.Error(), "corrupt") {
+		t.Errorf("expected informative error mentioning corrupt/backup, got: %v", err)
+	}
+
+	// Original file must remain intact (not overwritten!).
+	diskAfter, readErr := os.ReadFile(memPath)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(diskAfter) != string(corruptData) {
+		t.Fatalf("corrupt memory file was overwritten! got %q", string(diskAfter))
+	}
+
+	// Backup file must exist with exact original contents.
+	matches, _ := filepath.Glob(memPath + ".corrupt-*.bak")
+	if len(matches) != 1 {
+		t.Fatalf("expected 1 .corrupt-*.bak backup file, got %v", matches)
+	}
+	bakData, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(bakData) != string(corruptData) {
+		t.Errorf("backup contents mismatch: got %q, want %q", string(bakData), string(corruptData))
+	}
+}
+
+func TestFormatForSystemPrompt_UTF8RuneSafeTruncation(t *testing.T) {
+	setupTestMemory(t)
+	longUnicode := strings.Repeat("čšžé🚀", 80) // 400 runes, > 1000 bytes
+	if _, err := SaveMemory("unicode_note", "fact", longUnicode, "global", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	formatted := FormatForSystemPrompt("", 10)
+	if !utf8.ValidString(formatted) {
+		t.Fatalf("formatted prompt contains invalid UTF-8 bytes:\n%s", formatted)
+	}
+	if !strings.Contains(formatted, "... [use memory_recall for full entry]") {
+		t.Errorf("expected truncation suffix in formatted prompt:\n%s", formatted)
+	}
+}
+
+func TestBM25SearchRelevanceAndStopwords(t *testing.T) {
+	setupTestMemory(t)
+
+	_, _ = SaveMemory("auth_middleware", "architecture", "Uses bearer token for auth verification in HTTP API", "global", []string{"auth", "token", "security"})
+	_, _ = SaveMemory("css_colors", "preference", "Primary palette uses muted cobalt and slate tones for buttons", "global", []string{"ui", "css"})
+	_, _ = SaveMemory("database_notes", "architecture", "SQLite WAL mode enabled for the local daemon database", "global", []string{"db", "sqlite"})
+	_, _ = SaveMemory("coffee_order", "fact", "The user likes espresso in the morning for focus", "global", []string{"coffee"})
+
+	// Reordered multi-word query ("auth token") must match "token for auth" via BM25 tokenization.
+	res := SearchMemories("auth token", "", "")
+	if len(res) == 0 || res[0].Key != "auth_middleware" {
+		t.Fatalf("expected auth_middleware ranked #1 for 'auth token', got %+v", res)
+	}
+	for _, r := range res {
+		if r.Key == "css_colors" || r.Key == "coffee_order" {
+			t.Errorf("irrelevant memory %q matched 'auth token'", r.Key)
+		}
+	}
+
+	// Stopword-only noise must not drag unrelated "for"/"the"/"in" entries into relevant prompt injection.
+	relBlock := FormatRelevantForSystemPrompt("", "the token for auth", 3)
+	if !strings.Contains(relBlock, "auth_middleware") {
+		t.Errorf("expected auth_middleware in FormatRelevantForSystemPrompt:\n%s", relBlock)
+	}
+	if strings.Contains(relBlock, "coffee_order") || strings.Contains(relBlock, "css_colors") || strings.Contains(relBlock, "database_notes") {
+		t.Errorf("irrelevant memories leaked into FormatRelevantForSystemPrompt:\n%s", relBlock)
+	}
+
+	// SearchMemoriesRelevant with tight threshold drops weak unrelated matches.
+	tight := SearchMemoriesRelevant("database", "", "", 2, 0.5)
+	if len(tight) != 1 || tight[0].Key != "database_notes" {
+		t.Errorf("expected only database_notes from SearchMemoriesRelevant, got %+v", tight)
+	}
+}
+
+func TestDeleteMemoryScoped_WorkspaceIsolation(t *testing.T) {
+	setupTestMemory(t)
+	_, _ = SaveMemory("shared_key", "fact", "ws A value", "/ws/a", nil)
+	_, _ = SaveMemory("shared_key", "fact", "ws B value", "/ws/b", nil)
+
+	deleted, err := DeleteMemoryScoped("shared_key", "/ws/a")
+	if err != nil || !deleted {
+		t.Fatalf("expected scoped delete success, got deleted=%v err=%v", deleted, err)
+	}
+
+	remaining, err := LoadMemories()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 1 || remaining[0].Workspace != "/ws/b" {
+		t.Fatalf("expected only /ws/b entry to remain, got %+v", remaining)
 	}
 }

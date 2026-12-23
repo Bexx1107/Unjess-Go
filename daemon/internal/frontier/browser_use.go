@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // BrowserUseOptions defines the input options for executing browser automation actions.
@@ -60,16 +63,73 @@ type BrowserUseResult struct {
 	FormattedState string               `json:"formatted_state"`
 }
 
-// truncateStr shortens a string to maxLen with trailing ellipsis.
+// isMetadataOrLinkLocalIP returns true for dangerous cloud metadata or link-local IP addresses.
+// Loopback (127.0.0.1 / ::1) is intentionally allowed so browser_use can inspect local dev servers.
+func isMetadataOrLinkLocalIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+}
+
+// validateBrowserTargetURL blocks cloud metadata / link-local hosts while preserving
+// legitimate localhost/127.0.0.1 dev server previews and local file:// HTML inspections.
+func validateBrowserTargetURL(ctx context.Context, rawURL string) error {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return fmt.Errorf("invalid browser URL %q: %w", rawURL, err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return nil
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if host == "" {
+		return errors.New("browser URL host cannot be empty")
+	}
+	// Explicit known cloud metadata hostnames
+	switch host {
+	case "metadata.google.internal", "metadata.goog", "metadata.azure.internal", "instance-data", "instance-data.ec2.internal":
+		return fmt.Errorf("blocked browser navigation to metadata host %q", host)
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if isMetadataOrLinkLocalIP(ip) {
+			return fmt.Errorf("blocked browser navigation to restricted link-local/metadata IP %q", host)
+		}
+		return nil
+	}
+	// Best-effort DNS check for link-local/metadata IPs with short timeout
+	if host != "localhost" {
+		lookupCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		defer cancel()
+		if addrs, lErr := net.DefaultResolver.LookupIPAddr(lookupCtx, host); lErr == nil {
+			for _, addr := range addrs {
+				if isMetadataOrLinkLocalIP(addr.IP) {
+					return fmt.Errorf("blocked browser navigation: host %q resolves to restricted link-local/metadata IP %s", host, addr.IP.String())
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// truncateStr shortens a string to maxLen runes with trailing ellipsis.
 func truncateStr(s string, maxLen int) string {
 	s = strings.TrimSpace(s)
-	if len(s) <= maxLen {
+	if utf8.RuneCountInString(s) <= maxLen {
 		return s
 	}
+	r := []rune(s)
 	if maxLen <= 3 {
-		return s[:maxLen]
+		if maxLen <= 0 {
+			return ""
+		}
+		return string(r[:maxLen])
 	}
-	return s[:maxLen-3] + "..."
+	return string(r[:maxLen-3]) + "..."
 }
 
 // buildFormattedState creates a human-readable and model-friendly markdown report of the browser state.
@@ -189,6 +249,9 @@ func ExecuteBrowserUse(ctx context.Context, wsPath string, opts BrowserUseOption
 			}
 		}
 		opts.URL = targetURL
+		if err := validateBrowserTargetURL(ctx, opts.URL); err != nil {
+			return nil, err
+		}
 	}
 
 	// 3. Always prefer Desktop Native Sidebar WebView2 Browser whenever active (unless engine=="cdp" is explicitly requested).

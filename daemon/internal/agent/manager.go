@@ -424,6 +424,8 @@ func (hm *HarnessManager) SetAgentMode(mode string) map[string]any {
 		normalized = "Coding"
 	} else if strings.EqualFold(m, "supervised") {
 		normalized = "Supervised"
+	} else if strings.EqualFold(m, "review") {
+		normalized = "Review"
 	} else if strings.EqualFold(m, "plan") {
 		normalized = "Plan"
 	} else if strings.EqualFold(m, "duel") {
@@ -435,7 +437,7 @@ func (hm *HarnessManager) SetAgentMode(mode string) map[string]any {
 	hm.mu.Lock()
 	hm.agentMode = normalized
 	if hm.settings != nil {
-		if normalized == "Supervised" {
+		if normalized == "Supervised" || normalized == "Review" {
 			hm.settings.ConfirmCommands = true
 			_ = config.SaveConfig(hm.settings)
 		} else if normalized == "Autonomous" {

@@ -63,12 +63,14 @@ type ParsedSchedule interface {
 // StandardCronSchedule evaluates 5-field cron expressions:
 // Minute (0-59), Hour (0-23), Day of Month (1-31), Month (1-12), Day of Week (0-6, 0=Sun).
 type StandardCronSchedule struct {
-	minutes []int
-	hours   []int
-	days    []int
-	months  []int
-	dows    []int
-	spec    string
+	minutes       []int
+	hours         []int
+	days          []int
+	months        []int
+	dows          []int
+	domRestricted bool
+	dowRestricted bool
+	spec          string
 }
 
 // IntervalSchedule triggers repeatedly at a fixed duration.
@@ -188,12 +190,14 @@ func parseCronFields(minStr, hourStr, domStr, monStr, dowStr, spec string) (*Sta
 	}
 
 	return &StandardCronSchedule{
-		minutes: mins,
-		hours:   hours,
-		days:    days,
-		months:  months,
-		dows:    dows,
-		spec:    spec,
+		minutes:       mins,
+		hours:         hours,
+		days:          days,
+		months:        months,
+		dows:          dows,
+		domRestricted: strings.TrimSpace(domStr) != "*",
+		dowRestricted: strings.TrimSpace(dowStr) != "*",
+		spec:          spec,
 	}, nil
 }
 
@@ -278,7 +282,25 @@ func intSliceContains(s []int, v int) bool {
 	return false
 }
 
-// Matches returns true if the time matches all 5 cron fields.
+// matchesDay applies standard Vixie cron DOM/DOW semantics:
+// when BOTH day-of-month and day-of-week are restricted (non-'*'),
+// a date matches if EITHER matches (OR); otherwise only restricted fields constrain the match.
+func (c *StandardCronSchedule) matchesDay(t time.Time) bool {
+	domMatch := intSliceContains(c.days, t.Day())
+	dowMatch := intSliceContains(c.dows, int(t.Weekday()))
+	if c.domRestricted && c.dowRestricted {
+		return domMatch || dowMatch
+	}
+	if c.domRestricted {
+		return domMatch
+	}
+	if c.dowRestricted {
+		return dowMatch
+	}
+	return true
+}
+
+// Matches returns true if the time matches all 5 cron fields (using Vixie DOM/DOW OR semantics).
 func (c *StandardCronSchedule) Matches(t time.Time) bool {
 	if !intSliceContains(c.minutes, t.Minute()) {
 		return false
@@ -286,16 +308,10 @@ func (c *StandardCronSchedule) Matches(t time.Time) bool {
 	if !intSliceContains(c.hours, t.Hour()) {
 		return false
 	}
-	if !intSliceContains(c.days, t.Day()) {
-		return false
-	}
 	if !intSliceContains(c.months, int(t.Month())) {
 		return false
 	}
-	if !intSliceContains(c.dows, int(t.Weekday())) {
-		return false
-	}
-	return true
+	return c.matchesDay(t)
 }
 
 // Next finds the next time strictly after 'from' that satisfies the cron specification.
@@ -311,7 +327,7 @@ func (c *StandardCronSchedule) Next(from time.Time) time.Time {
 			curr = time.Date(curr.Year(), curr.Month()+1, 1, 0, 0, 0, 0, curr.Location())
 			continue
 		}
-		if !intSliceContains(c.days, curr.Day()) || !intSliceContains(c.dows, int(curr.Weekday())) {
+		if !c.matchesDay(curr) {
 			// Advance to start of next day
 			curr = time.Date(curr.Year(), curr.Month(), curr.Day()+1, 0, 0, 0, 0, curr.Location())
 			continue
@@ -340,6 +356,7 @@ type Scheduler struct {
 	mu        sync.RWMutex
 	storePath string
 	tasks     map[string]*ScheduledTask
+	inFlight  map[string]bool
 	executor  TaskExecutor
 	cancel    context.CancelFunc
 	running   bool
@@ -355,6 +372,7 @@ func NewScheduler(storePath string, executor TaskExecutor) *Scheduler {
 	s := &Scheduler{
 		storePath: storePath,
 		tasks:     make(map[string]*ScheduledTask),
+		inFlight:  make(map[string]bool),
 		executor:  executor,
 	}
 	_ = s.loadFromDisk()
@@ -380,6 +398,10 @@ func (s *Scheduler) loadFromDisk() error {
 			return nil
 		}
 		return err
+	}
+
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil
 	}
 
 	var list []ScheduledTask
@@ -418,11 +440,40 @@ func (s *Scheduler) saveToDiskLocked() error {
 		return err
 	}
 
-	tempPath := s.storePath + ".tmp"
-	if err := os.WriteFile(tempPath, data, 0644); err != nil {
+	perm := os.FileMode(0600)
+	if fi, err := os.Stat(s.storePath); err == nil {
+		perm = fi.Mode().Perm()
+	}
+
+	tmp, err := os.CreateTemp(dir, ".schedules-*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tempPath, s.storePath)
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	_ = os.Chmod(tmpPath, perm)
+	if err := os.Rename(tmpPath, s.storePath); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 // ListTasks returns a snapshot copy of all configured scheduled tasks.
@@ -599,15 +650,43 @@ func (s *Scheduler) ToggleTask(id string) (*ScheduledTask, error) {
 }
 
 // RunTaskNow manually executes a task immediately out of band, updating its status.
+// If the task is already in flight, an error is returned to prevent overlapping runs.
 func (s *Scheduler) RunTaskNow(ctx context.Context, id string) (*ScheduledTask, error) {
-	s.mu.RLock()
+	return s.runTaskInternal(ctx, id, false)
+}
+
+func (s *Scheduler) runTaskInternal(ctx context.Context, id string, alreadyClaimed bool) (*ScheduledTask, error) {
+	s.mu.Lock()
+	if s.inFlight == nil {
+		s.inFlight = make(map[string]bool)
+	}
 	task, exists := s.tasks[id]
 	if !exists {
-		s.mu.RUnlock()
+		if alreadyClaimed {
+			delete(s.inFlight, id)
+		}
+		s.mu.Unlock()
 		return nil, fmt.Errorf("task with id '%s' not found", id)
 	}
+	if !alreadyClaimed {
+		if s.inFlight[id] {
+			s.mu.Unlock()
+			return nil, fmt.Errorf("task with id '%s' is already running", id)
+		}
+		s.inFlight[id] = true
+	}
 	taskCopy := *task
-	s.mu.RUnlock()
+	s.mu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		delete(s.inFlight, id)
+		s.mu.Unlock()
+	}()
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	now := time.Now()
 	var out string
@@ -627,6 +706,7 @@ func (s *Scheduler) RunTaskNow(ctx context.Context, id string) (*ScheduledTask, 
 		return nil, fmt.Errorf("task with id '%s' deleted during execution", id)
 	}
 
+	finish := time.Now()
 	currTask.LastRunAt = &now
 	if taskCopy.LastConversationID != "" {
 		currTask.LastConversationID = taskCopy.LastConversationID
@@ -639,10 +719,10 @@ func (s *Scheduler) RunTaskNow(ctx context.Context, id string) (*ScheduledTask, 
 		currTask.LastOutput = out
 	}
 
-	// Calculate next run
+	// Calculate next run from finish time so long-running interval tasks never storm back-to-back.
 	if currTask.Enabled {
 		if parsed, err := ParseSchedule(currTask.CronExpression); err == nil {
-			next := parsed.Next(now)
+			next := parsed.Next(finish)
 			currTask.NextRunAt = &next
 		}
 	}
@@ -695,22 +775,43 @@ func (s *Scheduler) runLoop(ctx context.Context) {
 }
 
 func (s *Scheduler) checkAndTriggerPendingTasks(ctx context.Context, now time.Time) {
-	s.mu.RLock()
-	var dueTasks []*ScheduledTask
-	for _, t := range s.tasks {
-		if t.Enabled && t.NextRunAt != nil && !t.NextRunAt.After(now) {
-			cpy := *t
-			dueTasks = append(dueTasks, &cpy)
-		}
+	if ctx.Err() != nil {
+		return
 	}
-	s.mu.RUnlock()
 
-	for _, task := range dueTasks {
-		// Run task asynchronously so one slow task doesn't block the loop
-		go func(t *ScheduledTask) {
+	s.mu.Lock()
+	if s.inFlight == nil {
+		s.inFlight = make(map[string]bool)
+	}
+	var dueIDs []string
+	dirty := false
+	for _, t := range s.tasks {
+		if !t.Enabled || t.NextRunAt == nil || t.NextRunAt.After(now) {
+			continue
+		}
+		if s.inFlight[t.ID] {
+			continue
+		}
+		s.inFlight[t.ID] = true
+		if parsed, err := ParseSchedule(t.CronExpression); err == nil {
+			next := parsed.Next(now)
+			t.NextRunAt = &next
+			dirty = true
+		}
+		dueIDs = append(dueIDs, t.ID)
+	}
+	if dirty {
+		_ = s.saveToDiskLocked()
+	}
+	s.mu.Unlock()
+
+	for _, id := range dueIDs {
+		// Run task asynchronously so one slow task doesn't block the loop.
+		// inFlight[id] is already claimed and will be released in runTaskInternal's defer.
+		go func(taskID string) {
 			execCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 			defer cancel()
-			_, _ = s.RunTaskNow(execCtx, t.ID)
-		}(task)
+			_, _ = s.runTaskInternal(execCtx, taskID, true)
+		}(id)
 	}
 }

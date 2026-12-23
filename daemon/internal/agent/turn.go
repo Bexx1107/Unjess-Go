@@ -7,53 +7,71 @@ import (
 	"time"
 	"unjess-daemon/internal/llm"
 	"unjess-daemon/internal/mcp"
+	"unjess-daemon/internal/memory"
+	"unjess-daemon/internal/modelreg"
 	"unjess-daemon/internal/skills"
 	"unjess-daemon/internal/tools"
 	"unjess-daemon/internal/workspace"
 )
 
 type turnLoopState struct {
-	convID                  string
-	wsPath                  string
-	req                     ChatTurnRequest
-	live                    *LiveTurn
-	executor                *tools.ToolExecutor
-	mcpMgr                  *mcp.Manager
-	model                   string
-	provider                string
-	systemPrompt            string
-	toolDefs                []map[string]any
-	disabledTools           map[string]bool
-	activeEffort            string
-	ctxOverride             int
-	autoCompactTokens       int
-	stage1Chars             int
-	stage2Chars             int
-	enableCompaction        bool
-	isChatMode              bool
-	isFreehandMode          bool
-	isCvetkaModel           bool
-	maxIter                 int
-	messages                []llm.Message
-	totalTokensIn           int
-	totalTokensOut          int
-	totalCacheReadTokens    int
-	totalCacheWriteTokens   int
-	lastPromptTokens        int
-	modelCompactsThisTurn   int
-	finalAssistantText      string
-	lastCommentary          string
-	loopErr                 error
-	lastToolKey             string
-	sameToolCount           int
-	failStreak              int
-	preExitCheckCount       int
-	preExitTestCheckCount   int
-	preExitScratchCleanDone bool
-	consecutiveTextNudges   int
-	maxTokenRecoveries      int
-	autoCompactsThisTurn    int
-	contextOverflowRecoveries int
+	convID                     string
+	wsPath                     string
+	req                        ChatTurnRequest
+	live                       *LiveTurn
+	executor                   *tools.ToolExecutor
+	mcpMgr                     *mcp.Manager
+	model                      string
+	provider                   string
+	systemPrompt               string
+	toolDefs                   []map[string]any
+	disabledTools              map[string]bool
+	activeEffort               string
+	ctxOverride                int
+	autoCompactTokens          int
+	cliffTokens                int
+	stage1Chars                int
+	stage2Chars                int
+	stage1TriggerTokens        int
+	lastWatermarkTokens        int
+	enableCompaction           bool
+	isChatMode                 bool
+	isFreehandMode             bool
+	isCvetkaModel              bool
+	maxIter                    int
+	iter                       int
+	messages                   []llm.Message
+	totalTokensIn              int
+	totalTokensOut             int
+	totalCacheReadTokens       int
+	totalCacheWriteTokens      int
+	lastPromptTokens           int
+	lastResponseID             string
+	modelCompactsThisTurn      int
+	autoCompactsThisTurn       int
+	lastAutoCompactIter        int
+	lastAutoCompactAfterTok    int
+	lastAutoCompactMsgCount    int
+	lastAutoCompactFailedAtTok int
+	lastCompactionMode         string
+	lastCompactionFallback     bool
+	contextOverflowRecoveries  int
+	finalAssistantText         string
+	lastCommentary             string
+	loopErr                    error
+	lastToolKey                string
+	sameToolCount              int
+	failStreak                 int
+	preExitCheckCount          int
+	preExitTestCheckCount      int
+	preExitScratchCleanDone    bool
+	consecutiveTextNudges      int
+	maxTokenRecoveries         int
+	mcpEagerCount              int
+	mcpLazyCount               int
+	systemPromptTokens         int
+	toolSchemaTokens           int
+	memoryTokens               int
 }
 
 // RunAgentTurn executes an autonomous multi-turn coding agent loop for a user turn.
@@ -166,13 +184,7 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	effectivePrompt += attPrompt
 	imgPrompt, llmImages, previewImages := processImages(wsPath, req.Images)
 	effectivePrompt += imgPrompt
-	if activeCaveman && activePonytail {
-		effectivePrompt += "\n\n[ACTIVE MODE OVERRIDE: [CAVEMAN] + [PONYTAIL] ENABLED — Respond in ultra-terse Caveman speak (drop articles/filler, fragments OK, technical terms exact, code blocks normal) AND write Lazy Senior Dev code (strict YAGNI, minimal necessary changes, zero speculative abstractions).]"
-	} else if activeCaveman {
-		effectivePrompt += "\n\n[ACTIVE MODE OVERRIDE: [CAVEMAN] MODE ENABLED — Respond in ultra-terse Caveman speak! Drop articles (a/an/the), filler, and pleasantries. Fragments OK. Keep technical terms exact and code blocks normal. Example: 'Why use many word when few do trick.']"
-	} else if activePonytail {
-		effectivePrompt += "\n\n[ACTIVE MODE OVERRIDE: [PONYTAIL] (LAZY SENIOR DEV) MODE ENABLED — Solve with the minimum necessary code. Strict YAGNI, zero speculative abstractions, zero unrequested features, terse explanations.]"
-	}
+	// Caveman / Ponytail modifiers are injected strictly ONCE inside buildTurnDynamicReminder (<system-reminder>).
 
 	userTurn := map[string]any{
 		"id":          "turn_" + generateID(8),
@@ -201,82 +213,125 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	uncompactedTurns := turnCountNow - compactedUpToNow
 	enableAutoHistoryCompact := hm.settings != nil && hm.settings.EnableCompaction
 	preModel := req.Model
-	if preModel == "" && hm.settings != nil {
-		preModel = hm.settings.Model
-	}
+	preProvider := req.Provider
 	preCtxOverride := 0
 	if hm.settings != nil {
+		if preModel == "" {
+			preModel = hm.settings.Model
+		}
+		if preProvider == "" {
+			preProvider = hm.settings.Provider
+		}
 		preCtxOverride = hm.settings.ContextWindowOverride
 	}
-	preAutoCompactBudget, _, _ := computeCompactionBudgets(preModel, preCtxOverride)
+	preProvider = modelreg.DetectProvider(preModel, preProvider)
+	preAutoCompactBudget, _, _ := computeCompactionBudgetsForProvider(preProvider, preModel, preCtxOverride)
 	estHistoryTokens := estimateConversationUncompactedTokens(conv)
 	hm.mu.Unlock()
 
 	var preTurnCompactNotice string
 	if enableAutoHistoryCompact && (uncompactedTurns > 25 || (uncompactedTurns >= 2 && estHistoryTokens >= preAutoCompactBudget)) {
-		if _, cErr := hm.CompactConversation(convID); cErr == nil {
+		if cConv, cErr := hm.CompactConversation(convID); cErr == nil {
 			hm.mu.RLock()
 			if refreshed := hm.findConversationLocked(convID); refreshed != nil {
 				conv = refreshed
 			}
 			afterTok := estimateConversationUncompactedTokens(conv)
 			hm.mu.RUnlock()
+			cMode, _ := cConv["compaction_mode"].(string)
 			if afterTok < estHistoryTokens {
-				preTurnCompactNotice = fmt.Sprintf("Auto-compacted conversation history (~%dk → ~%dk tokens, budget %dk)", estHistoryTokens/1000, afterTok/1000, preAutoCompactBudget/1000)
+				preTurnCompactNotice = fmt.Sprintf("Auto-compacted conversation history (~%dk -> ~%dk tokens, budget %dk, mode: %s)", estHistoryTokens/1000, afterTok/1000, preAutoCompactBudget/1000, cMode)
 			}
 		}
 	}
 
-	mcpMgr := mcp.NewManager(wsPath)
-	mcpMgr.ConnectAll()
-	defer mcpMgr.DisconnectAll()
-
-	mcpTools := mcpMgr.AvailableTools()
-	serverToolsMap := make(map[string][]string)
-	for _, t := range mcpTools {
-		serverToolsMap[t.Server] = append(serverToolsMap[t.Server], t.Name)
-	}
-
-	allSkills := skills.DiscoverSkills(wsPath)
-	matchedSkills := skills.Match(allSkills, effectivePrompt)
+	turnCtx, cancelFunc := context.WithCancel(ctx)
+	defer cancelFunc()
 
 	turnMode, isChatMode, isFreehandMode, isSupervised := resolveTurnMode(hm, req, cleanPrompt, isPlanSlash, isFreehandSlash, isDuelSlash)
 	disabledTools := buildDisabledToolsMap(req, isSupervised)
 
+	hm.mu.RLock()
+	settingsModel := ""
+	settingsProvider := ""
+	settingsEffort := "high"
+	cmdTimeout := 120
+	strictSandbox := false
+	maxIter := 200
+	enableCompaction := true
+	ctxOverride := 0
+	if hm.settings != nil {
+		settingsModel = hm.settings.Model
+		settingsProvider = hm.settings.Provider
+		if strings.TrimSpace(hm.settings.ReasoningEffort) != "" {
+			settingsEffort = hm.settings.ReasoningEffort
+		}
+		if hm.settings.CommandTimeout > 0 {
+			cmdTimeout = hm.settings.CommandTimeout
+		}
+		strictSandbox = hm.settings.StrictWorkspaceSandbox
+		if hm.settings.MaxIterations > 0 {
+			maxIter = hm.settings.MaxIterations
+		}
+		enableCompaction = hm.settings.EnableCompaction
+		ctxOverride = hm.settings.ContextWindowOverride
+	}
+	hm.mu.RUnlock()
+
 	model := req.Model
-	if model == "" && hm.settings != nil {
-		model = hm.settings.Model
+	if model == "" {
+		model = settingsModel
 	}
 	provider := req.Provider
-	if provider == "" && hm.settings != nil {
-		provider = hm.settings.Provider
+	if provider == "" {
+		provider = settingsProvider
 	}
-	provider = llm.DetectProvider(model, provider)
+	provider = modelreg.DetectProvider(model, provider)
 	isCvetkaModel := strings.Contains(strings.ToLower(model), "cvetka")
+
+	var mcpMgr *mcp.Manager
+	var eagerMCPTools []mcp.ToolInfo
+	var mcpSummaries []mcp.ServerSummary
+	var mcpEagerCount, mcpLazyCount int
+	if !isChatMode && !isCvetkaModel {
+		mcpMgr = mcp.NewManager(wsPath)
+		mcpMgr.ConnectAllContext(turnCtx)
+		defer mcpMgr.DisconnectAll()
+		eagerMCPTools = mcpMgr.EagerTools()
+		mcpSummaries = mcpMgr.ServerSummaries()
+		allMCPCount := len(mcpMgr.AvailableTools())
+		mcpEagerCount = len(eagerMCPTools)
+		if allMCPCount > mcpEagerCount {
+			mcpLazyCount = allMCPCount - mcpEagerCount
+		}
+	}
+
+	allSkills := skills.DiscoverSkills(wsPath)
+	matchedSkills := skills.Match(allSkills, effectivePrompt)
 
 	var toolDefs []map[string]any
 	if isCvetkaModel {
 		// Cvetka-R1-27B's official Jinja chat template rejects requests containing tools.
 		toolDefs = nil
 	} else if isChatMode {
-		toolDefs = buildActiveToolDefinitions("Chat", effectivePrompt, len(llmImages) > 0, nil, nil, disabledTools)
+		toolDefs = buildActiveToolDefinitions("Chat", effectivePrompt, len(llmImages) > 0, nil, nil, disabledTools, false)
 	} else {
-		toolDefs = buildActiveToolDefinitions(turnMode, effectivePrompt, len(llmImages) > 0, nil, mcpTools, disabledTools)
+		toolDefs = buildActiveToolDefinitions(turnMode, effectivePrompt, len(llmImages) > 0, nil, eagerMCPTools, disabledTools, len(mcpSummaries) > 0)
 	}
 
-	activeEffort := "high"
-	if hm.settings != nil && hm.settings.ReasoningEffort != "" {
-		activeEffort = llm.NormalizeEffort(hm.settings.ReasoningEffort)
-	}
+	// Never mutate global hm.settings.ReasoningEffort on a per-turn request override.
+	activeEffort := modelreg.NormalizeEffort(settingsEffort)
 	if strings.TrimSpace(req.ReasoningEffort) != "" {
-		activeEffort = llm.NormalizeEffort(req.ReasoningEffort)
-		if hm.settings != nil {
-			hm.settings.ReasoningEffort = activeEffort
-		}
+		activeEffort = modelreg.NormalizeEffort(req.ReasoningEffort)
 	}
-	nativeThinkingActive := llm.SupportsReasoningEffort(model, provider) && activeEffort != "none"
+	nativeThinkingActive := modelreg.SupportsEffort(provider, model) && activeEffort != "none"
 
-	systemPrompt := buildTurnSystemPrompt(hm, turnPromptParams{
+	var protectedPaths []string
+	if !isChatMode && !isFreehandMode {
+		protectedPaths = extractProtectedPathsFromPrompt(req.Prompt)
+	}
+
+	promptParams := turnPromptParams{
 		wsPath:               wsPath,
 		convID:               convID,
 		model:                model,
@@ -290,45 +345,66 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		activeEffort:         activeEffort,
 		activeCaveman:        activeCaveman,
 		activePonytail:       activePonytail,
-		serverToolsMap:       serverToolsMap,
+		mcpSummaries:         mcpSummaries,
+		protectedPaths:       protectedPaths,
 		workflowID:           req.WorkflowID,
 		agentID:              req.AgentID,
 		matchedSkills:        matchedSkills,
 		allSkills:            allSkills,
-	})
-
-	cmdTimeout := 120
-	if hm.settings != nil && hm.settings.CommandTimeout > 0 {
-		cmdTimeout = hm.settings.CommandTimeout
 	}
+	// Static cacheable prefix ONLY — all dynamic per-turn deltas live in <system-reminder> at the tail.
+	systemPrompt := buildTurnSystemPrompt(hm, promptParams)
+	dynamicReminder := buildTurnDynamicReminder(hm, promptParams)
+
 	executor := tools.NewToolExecutor(wsPath, cmdTimeout)
 	executor.EnforceReadBeforeEdit = !isFreehandMode
-	executor.StrictWorkspaceSandbox = hm.settings != nil && hm.settings.StrictWorkspaceSandbox
-	if !isChatMode && !isFreehandMode {
-		if protected := extractProtectedPathsFromPrompt(req.Prompt); len(protected) > 0 {
-			executor.SetProtectedPaths(protected)
-			systemPrompt = appendProtectedFilesPrompt(systemPrompt, protected)
-		}
+	executor.StrictWorkspaceSandbox = strictSandbox
+	if len(protectedPaths) > 0 {
+		executor.SetProtectedPaths(protectedPaths)
 	}
 
-	turnCtx, cancelFunc := context.WithCancel(ctx)
-	defer cancelFunc()
+	spec := modelreg.LookupWithOverrides(provider, model, modelreg.Overrides{ContextWindowOverride: ctxOverride})
+	autoCompactTokens, stage1Chars, stage2Chars := computeCompactionBudgetsForProvider(provider, model, ctxOverride)
+	charsPerTok := spec.CharsPerToken
+	if charsPerTok <= 0 {
+		charsPerTok = 4.0
+	}
+	sysTok := int(float64(len(systemPrompt)) / charsPerTok)
+	toolTok := estimateToolDefsTokens(toolDefs, charsPerTok)
+	memTok := len(memory.FormatRelevantForSystemPrompt(wsPath, effectivePrompt, 6)) / 4
+	stage1TriggerTokens := int(float64(stage1Chars) / charsPerTok)
+	if stage1TriggerTokens < 16000 {
+		stage1TriggerTokens = 16000
+	}
+	if stage1TriggerTokens >= autoCompactTokens {
+		stage1TriggerTokens = int(float64(autoCompactTokens) * 0.65)
+	}
 
 	live := &LiveTurn{
-		Running:         true,
-		ConvID:          convID,
-		StartedAt:       time.Now(),
-		Thinking:        "",
-		Text:            "",
-		PlanningSteps:   make([]map[string]any, 0),
-		AgentMode:       turnMode,
-		ReasoningEffort: activeEffort,
-		CavemanMode:     activeCaveman,
-		PonytailMode:    activePonytail,
-		Subagents:       make([]*SubagentRun, 0),
-		Aborted:         false,
-		CancelFunc:      cancelFunc,
-		Executor:        executor,
+		Running:            true,
+		ConvID:             convID,
+		Model:              model,
+		Provider:           provider,
+		ContextLimit:       spec.ContextWindow,
+		AutoCompactBudget:  autoCompactTokens,
+		CliffTokens:        spec.Pricing.LongContextThreshold,
+		SystemPromptTokens: sysTok,
+		ToolSchemaTokens:   toolTok,
+		MemoryTokens:       memTok,
+		MCPEagerCount:      mcpEagerCount,
+		MCPLazyCount:       mcpLazyCount,
+		StartedAt:          time.Now(),
+		Thinking:           "",
+		Text:               "",
+		PlanningSteps:      make([]map[string]any, 0),
+		AgentMode:          turnMode,
+		ReasoningEffort:    activeEffort,
+		CavemanMode:        activeCaveman,
+		PonytailMode:       activePonytail,
+		Subagents:          make([]*SubagentRun, 0),
+		Aborted:            false,
+		CancelFunc:         cancelFunc,
+		Executor:           executor,
 	}
 
 	hm.liveMu.Lock()
@@ -352,62 +428,70 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	}()
 
 	useXMLToolHistory := isCvetkaModel && !strings.Contains(strings.ToLower(model), "gemma-4") && !strings.Contains(strings.ToLower(model), "gemma4")
-	messages := buildConversationHistoryMessages(conv, effectivePrompt, llmImages, !useXMLToolHistory)
-
-	maxIter := 200
-	if hm.settings != nil && hm.settings.MaxIterations > 0 {
-		maxIter = hm.settings.MaxIterations
+	turnUserContent := effectivePrompt
+	if dynamicReminder != "" {
+		turnUserContent = effectivePrompt + "\n\n" + dynamicReminder
 	}
-
-	enableCompaction := true
-	ctxOverride := 0
-	if hm.settings != nil {
-		enableCompaction = hm.settings.EnableCompaction
-		ctxOverride = hm.settings.ContextWindowOverride
-	}
-	autoCompactTokens, stage1Chars, stage2Chars := computeCompactionBudgets(model, ctxOverride)
+	messages := buildConversationHistoryMessages(conv, turnUserContent, llmImages, !useXMLToolHistory)
 
 	s := &turnLoopState{
-		convID:            convID,
-		wsPath:            wsPath,
-		req:               req,
-		live:              live,
-		executor:          executor,
-		mcpMgr:            mcpMgr,
-		model:             model,
-		provider:          provider,
-		systemPrompt:      systemPrompt,
-		toolDefs:          toolDefs,
-		disabledTools:     disabledTools,
-		activeEffort:      activeEffort,
-		ctxOverride:       ctxOverride,
-		autoCompactTokens: autoCompactTokens,
-		stage1Chars:       stage1Chars,
-		stage2Chars:       stage2Chars,
-		enableCompaction:  enableCompaction,
-		isChatMode:        isChatMode,
-		isFreehandMode:    isFreehandMode,
-		isCvetkaModel:     isCvetkaModel,
-		maxIter:           maxIter,
-		messages:          messages,
+		convID:              convID,
+		wsPath:              wsPath,
+		req:                 req,
+		live:                live,
+		executor:            executor,
+		mcpMgr:              mcpMgr,
+		model:               model,
+		provider:            provider,
+		systemPrompt:        systemPrompt,
+		toolDefs:            toolDefs,
+		disabledTools:       disabledTools,
+		activeEffort:        activeEffort,
+		ctxOverride:         ctxOverride,
+		autoCompactTokens:   autoCompactTokens,
+		cliffTokens:         spec.Pricing.LongContextThreshold,
+		stage1Chars:         stage1Chars,
+		stage2Chars:         stage2Chars,
+		stage1TriggerTokens: stage1TriggerTokens,
+		enableCompaction:    enableCompaction,
+		isChatMode:          isChatMode,
+		isFreehandMode:      isFreehandMode,
+		isCvetkaModel:       isCvetkaModel,
+		maxIter:             maxIter,
+		lastAutoCompactIter: -1,
+		messages:            messages,
+		mcpEagerCount:       mcpEagerCount,
+		mcpLazyCount:        mcpLazyCount,
+		systemPromptTokens:  sysTok,
+		toolSchemaTokens:    toolTok,
+		memoryTokens:        memTok,
 	}
 
+	unlockedCount := 0
 	for iter := 0; iter < s.maxIter; iter++ {
-		if turnCtx.Err() != nil || s.live.Aborted {
+		s.iter = iter
+		if turnCtx.Err() != nil || hm.isLiveTurnAborted(s.live) {
 			break
 		}
 
-		// Refresh active tool surface if deferred tools were unlocked via tool_search
-		if !s.isChatMode && !s.isFreehandMode && !s.isCvetkaModel && len(s.executor.UnlockedDeferredTools) > 0 {
-			s.toolDefs = buildActiveToolDefinitions(turnMode, effectivePrompt, len(llmImages) > 0, s.executor.UnlockedDeferredTools, mcpTools, s.disabledTools)
+		// Refresh active tool surface ONLY when newly unlocked deferred tools appear via tool_search
+		if !s.isChatMode && !s.isFreehandMode && !s.isCvetkaModel && len(s.executor.UnlockedDeferredTools) > unlockedCount {
+			unlockedCount = len(s.executor.UnlockedDeferredTools)
+			s.toolDefs = buildActiveToolDefinitions(turnMode, effectivePrompt, len(llmImages) > 0, s.executor.UnlockedDeferredTools, eagerMCPTools, s.disabledTools, len(mcpSummaries) > 0)
+			s.toolSchemaTokens = estimateToolDefsTokens(s.toolDefs, charsPerTok)
+			hm.liveMu.Lock()
+			s.live.ToolSchemaTokens = s.toolSchemaTokens
+			hm.liveMu.Unlock()
 		}
 
 		modelLimit := hm.runPreFlightCompaction(turnCtx, s)
 
+		hm.mu.RLock()
 		maxPerMsg := 0
 		if hm.settings != nil {
 			maxPerMsg = hm.settings.MaxTokensPerMessage
 		}
+		hm.mu.RUnlock()
 		chatOpts := hm.buildTurnChatOptions(s, s.messages, maxPerMsg, s.activeEffort)
 
 		iterStart := time.Now()
@@ -455,9 +539,9 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 
 		thoughtContent, commentaryContent := hm.recordTurnStepOutcome(s, thinkStepIdx, thinkDur, res, iterText, iterThinking)
 
-		// #6 Named Recovery Ladder: Extract tool calls emitted in raw text / markdown blocks
+		// Guard text tool-call extraction so frontier native-tool models never get regex-scraped.
 		if len(res.ToolCalls) == 0 && strings.TrimSpace(res.Content) != "" {
-			if extracted := tools.ExtractToolCallsFromText(res.Content); len(extracted) > 0 {
+			if extracted := tools.ExtractToolCallsFromTextForModel(res.Content, s.model, !s.isCvetkaModel); len(extracted) > 0 {
 				for idx, ext := range extracted {
 					res.ToolCalls = append(res.ToolCalls, llm.ToolCall{
 						ID:        fmt.Sprintf("call_text_%d_%d", iter, idx),
@@ -502,6 +586,7 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		activeCaveman:         activeCaveman,
 		activePonytail:        activePonytail,
 		systemPrompt:          s.systemPrompt,
+		toolDefs:              s.toolDefs,
 		messages:              s.messages,
 		finalAssistantText:    s.finalAssistantText,
 		lastCommentary:        s.lastCommentary,
@@ -510,5 +595,10 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		totalTokensOut:        s.totalTokensOut,
 		totalCacheReadTokens:  s.totalCacheReadTokens,
 		totalCacheWriteTokens: s.totalCacheWriteTokens,
+		lastCompactionMode:    s.lastCompactionMode,
+		autoCompactsThisTurn:  s.autoCompactsThisTurn,
+		modelLimit:            modelreg.ContextWindow(s.provider, s.model, s.ctxOverride),
+		autoCompactBudget:     s.autoCompactTokens,
+		cliffTokens:           s.cliffTokens,
 	}), nil
 }

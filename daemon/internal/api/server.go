@@ -4,6 +4,11 @@ package api
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -11,21 +16,39 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unjess-daemon/internal/agent"
 	"unjess-daemon/internal/config"
 	"unjess-daemon/internal/scheduler"
 )
 
+const (
+	sessionCookieName = "unjess_session"
+	sessionTokenTTL   = 24 * time.Hour
+	authFailWindow    = 1 * time.Minute
+	authMaxFailures   = 15
+)
+
+type authFailEntry struct {
+	count       int
+	windowStart time.Time
+}
+
 // Server encapsulates the HTTP API and static file server for Unjess Desktop & Mobile Companion.
 type Server struct {
-	Port       int
-	Host       string
-	Settings   *config.Settings
-	Harness    *agent.HarnessManager
-	Scheduler  *scheduler.Scheduler
-	StartTime  time.Time
-	httpServer *http.Server
+	Port              int
+	Host              string
+	Settings          *config.Settings
+	Harness           *agent.HarnessManager
+	Scheduler         *scheduler.Scheduler
+	StartTime         time.Time
+	httpServer        *http.Server
+	sessionSecretOnce sync.Once
+	sessionSecret     []byte
+	authFailMu        sync.Mutex
+	authFails         map[string]*authFailEntry
+	webProxyClient    *http.Client // optional test override; nil uses strict SSRF-safe client
 }
 
 // NewServer initializes a new Server instance.
@@ -42,42 +65,194 @@ func NewServer(port int, host string, settings *config.Settings, harness *agent.
 		Settings:  settings,
 		Harness:   harness,
 		StartTime: time.Now(),
+		authFails: make(map[string]*authFailEntry),
 	}
+	s.ensureSessionSecret()
 	s.Scheduler = scheduler.NewScheduler("", s)
 	return s
 }
 
-// corsMiddleware provides Cross-Origin Resource Sharing headers for web, desktop, and mobile companion clients,
-// while strictly rejecting untrusted external browser origins on localhost to prevent CSRF / DNS rebinding RCE.
+func (s *Server) ensureSessionSecret() []byte {
+	s.sessionSecretOnce.Do(func() {
+		if len(s.sessionSecret) == 0 {
+			buf := make([]byte, 32)
+			if _, err := rand.Read(buf); err != nil {
+				sum := sha256.Sum256([]byte(fmt.Sprintf("%d-%d", time.Now().UnixNano(), s.Port)))
+				buf = sum[:]
+			}
+			s.sessionSecret = buf
+		}
+	})
+	return s.sessionSecret
+}
+
+func pinMatches(candidate, expected string) bool {
+	if candidate == "" || expected == "" {
+		return false
+	}
+	cSum := sha256.Sum256([]byte(candidate))
+	eSum := sha256.Sum256([]byte(expected))
+	return subtle.ConstantTimeCompare(cSum[:], eSum[:]) == 1
+}
+
+func (s *Server) signSessionToken(pin string) string {
+	secret := s.ensureSessionSecret()
+	exp := time.Now().Add(sessionTokenTTL).Unix()
+	payload := fmt.Sprintf("%d", exp)
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(pin))
+	mac.Write([]byte(":"))
+	mac.Write([]byte(payload))
+	return payload + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Server) verifySessionToken(token, pin string) bool {
+	if token == "" || pin == "" {
+		return false
+	}
+	parts := strings.SplitN(token, ".", 2)
+	if len(parts) != 2 {
+		return false
+	}
+	exp, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || time.Now().Unix() > exp {
+		return false
+	}
+	sigBytes, err := hex.DecodeString(parts[1])
+	if err != nil || len(sigBytes) != sha256.Size {
+		return false
+	}
+	secret := s.ensureSessionSecret()
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(pin))
+	mac.Write([]byte(":"))
+	mac.Write([]byte(parts[0]))
+	expected := mac.Sum(nil)
+	return subtle.ConstantTimeCompare(sigBytes, expected) == 1
+}
+
+func clientIPKey(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		first := strings.TrimSpace(strings.Split(xff, ",")[0])
+		if first != "" {
+			return first
+		}
+	}
+	host := r.RemoteAddr
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.Trim(host, "[]")
+}
+
+func (s *Server) isAuthRateLimited(ip string) bool {
+	if ip == "" {
+		return false
+	}
+	now := time.Now()
+	s.authFailMu.Lock()
+	defer s.authFailMu.Unlock()
+	if s.authFails == nil {
+		s.authFails = make(map[string]*authFailEntry)
+	}
+	entry, ok := s.authFails[ip]
+	if !ok {
+		return false
+	}
+	if now.Sub(entry.windowStart) > authFailWindow {
+		delete(s.authFails, ip)
+		return false
+	}
+	return entry.count >= authMaxFailures
+}
+
+func (s *Server) recordAuthFailure(ip string) {
+	if ip == "" {
+		return
+	}
+	now := time.Now()
+	s.authFailMu.Lock()
+	defer s.authFailMu.Unlock()
+	if s.authFails == nil {
+		s.authFails = make(map[string]*authFailEntry)
+	}
+	if len(s.authFails) > 512 {
+		for k, v := range s.authFails {
+			if now.Sub(v.windowStart) > authFailWindow {
+				delete(s.authFails, k)
+			}
+		}
+	}
+	entry, ok := s.authFails[ip]
+	if !ok || now.Sub(entry.windowStart) > authFailWindow {
+		s.authFails[ip] = &authFailEntry{count: 1, windowStart: now}
+		return
+	}
+	entry.count++
+}
+
+func (s *Server) clearAuthFailure(ip string) {
+	if ip == "" {
+		return
+	}
+	s.authFailMu.Lock()
+	delete(s.authFails, ip)
+	s.authFailMu.Unlock()
+}
+
+// isRequestAuthorized verifies whether r carries a valid PIN or HMAC session token.
+// Returns (authorized, authenticatedViaPin).
+func (s *Server) isRequestAuthorized(r *http.Request) (bool, bool) {
+	if s.Settings == nil || !s.Settings.EnablePinAuth || s.Settings.MobilePin == "" {
+		return false, false
+	}
+	expectedPin := s.Settings.MobilePin
+
+	if pin := r.Header.Get("X-Pin"); pin != "" && pinMatches(pin, expectedPin) {
+		return true, true
+	}
+	if tok := r.Header.Get("X-Session-Token"); tok != "" && s.verifySessionToken(tok, expectedPin) {
+		return true, false
+	}
+	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" && s.verifySessionToken(c.Value, expectedPin) {
+		return true, false
+	}
+	if tok := r.URL.Query().Get("token"); tok != "" && s.verifySessionToken(tok, expectedPin) {
+		return true, false
+	}
+	if pin := r.URL.Query().Get("pin"); pin != "" && pinMatches(pin, expectedPin) {
+		return true, true
+	}
+	return false, false
+}
+
+// corsMiddleware enforces strict origin/referer checks across all bind interfaces so arbitrary
+// external websites cannot issue CSRF/CORS requests to localhost or LAN/Tailscale instances.
 func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
 		referer := r.Header.Get("Referer")
+		isAPI := strings.HasPrefix(r.URL.Path, "/api/")
+		isMutating := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
 
-		// On local interfaces (127.0.0.1 / localhost), reject external web origins/referers
-		if s.Host == "127.0.0.1" || s.Host == "localhost" {
-			if origin != "" && !isLocalOrigin(origin) {
-				http.Error(w, "Forbidden: Cross-origin access from untrusted external origin rejected", http.StatusForbidden)
-				return
-			}
-			if referer != "" && !isLocalReferer(referer) {
-				http.Error(w, "Forbidden: Cross-origin access from untrusted external referer rejected", http.StatusForbidden)
-				return
-			}
+		if origin != "" && !isAllowedOrigin(origin, r) {
+			http.Error(w, "Forbidden: Cross-origin access from untrusted origin rejected", http.StatusForbidden)
+			return
+		}
+		if referer != "" && (isAPI || isMutating) && !isAllowedOrigin(referer, r) {
+			http.Error(w, "Forbidden: Cross-origin access from untrusted referer rejected", http.StatusForbidden)
+			return
 		}
 
-		if origin != "" {
-			if s.Host == "127.0.0.1" || s.Host == "localhost" {
-				if isLocalOrigin(origin) {
-					w.Header().Set("Access-Control-Allow-Origin", origin)
-				}
-			} else {
-				w.Header().Set("Access-Control-Allow-Origin", "*")
-			}
-		} else {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
+		if origin != "" && isAllowedOrigin(origin, r) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Add("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Pin, X-Session-Token")
 		w.Header().Set("Access-Control-Max-Age", "86400")
 
@@ -89,28 +264,77 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func isLocalOrigin(origin string) bool {
-	if origin == "" {
+func isAllowedOrigin(rawOrigin string, r *http.Request) bool {
+	if rawOrigin == "" {
 		return true
 	}
-	if strings.HasPrefix(origin, "tauri://") || strings.HasPrefix(origin, "wry://") || strings.HasPrefix(origin, "vscode-webview://") {
+	lower := strings.ToLower(strings.TrimSpace(rawOrigin))
+	if lower == "null" {
+		return false
+	}
+	if strings.HasPrefix(lower, "tauri://") || strings.HasPrefix(lower, "wry://") || strings.HasPrefix(lower, "vscode-webview://") {
 		return true
 	}
-	u, err := url.Parse(origin)
+	u, err := url.Parse(rawOrigin)
 	if err != nil {
 		return false
 	}
-	h := u.Hostname()
-	return h == "127.0.0.1" || h == "localhost"
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	originHost := strings.ToLower(strings.Trim(u.Hostname(), "[]"))
+	if originHost == "" {
+		return false
+	}
+	if originHost == "127.0.0.1" || originHost == "localhost" || originHost == "::1" {
+		return true
+	}
+	// Allow exact same-host Mobile Companion origins on private LAN, Tailscale, or mDNS hosts only
+	// (rejects public domains and DNS rebinding hosts).
+	if r != nil && r.Host != "" {
+		reqHost := r.Host
+		if h, _, err := net.SplitHostPort(reqHost); err == nil {
+			reqHost = h
+		}
+		reqHost = strings.ToLower(strings.Trim(reqHost, "[]"))
+		if originHost == reqHost && isPrivateOrTailscaleHost(originHost) {
+			return true
+		}
+	}
+	return false
+}
+
+func isPrivateOrTailscaleHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	if strings.HasSuffix(host, ".ts.net") || strings.HasSuffix(host, ".local") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		if ip4.IsLoopback() || ip4.IsPrivate() {
+			return true
+		}
+		// Tailscale / CGNAT range 100.64.0.0/10
+		if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+			return true
+		}
+		return false
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+}
+
+func isLocalOrigin(origin string) bool {
+	return isAllowedOrigin(origin, nil)
 }
 
 func isLocalReferer(referer string) bool {
-	u, err := url.Parse(referer)
-	if err != nil {
-		return false
-	}
-	h := u.Hostname()
-	return h == "127.0.0.1" || h == "localhost"
+	return isAllowedOrigin(referer, nil)
 }
 
 func isLoopbackRemote(r *http.Request) bool {
@@ -129,32 +353,58 @@ func isLoopbackRemote(r *http.Request) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// authMiddleware enforces PIN authentication if configured, exempting public UI and iframe endpoints.
+// authMiddleware enforces PIN/session authentication across all API routes (including /raw, /file-info,
+// /web-proxy, and /exec) when EnablePinAuth is active, and gates remote /exec even when PIN auth is off.
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		// Exempt UI, static assets, health, and iframe endpoints that cannot pass custom headers
+		// Exempt only UI shell, static assets, and unprivileged health/status endpoints.
 		if path == "/" || path == "/desktop" || path == "/mobile" ||
 			path == "/app" || path == "/openclaw" || path == "/studio" ||
 			strings.HasPrefix(path, "/assets/") ||
-			path == "/api/health" || path == "/api/status" ||
-			path == "/api/harness/raw" || path == "/api/harness/web-proxy" {
+			path == "/api/health" || path == "/api/status" {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		if s.Settings != nil && s.Settings.EnablePinAuth && s.Settings.MobilePin != "" {
+		pinEnabled := s.Settings != nil && s.Settings.EnablePinAuth && s.Settings.MobilePin != ""
+		if !isLoopbackRemote(r) {
+			if path == "/api/harness/exec" && !pinEnabled {
+				writeError(w, http.StatusForbidden, "Remote command execution requires PIN authentication to be enabled")
+				return
+			}
+		}
+
+		if pinEnabled {
 			if isLoopbackRemote(r) {
 				next.ServeHTTP(w, r)
 				return
 			}
-			pin := r.Header.Get("X-Pin")
-			if pin == "" {
-				pin = r.URL.Query().Get("pin")
+			ip := clientIPKey(r)
+			if s.isAuthRateLimited(ip) {
+				writeError(w, http.StatusTooManyRequests, "Too many failed authentication attempts; try again later")
+				return
 			}
-			if pin != s.Settings.MobilePin {
+			ok, viaPin := s.isRequestAuthorized(r)
+			if !ok {
+				s.recordAuthFailure(ip)
 				writeError(w, http.StatusUnauthorized, "Invalid or missing PIN")
 				return
+			}
+			s.clearAuthFailure(ip)
+			// Issue an HttpOnly HMAC session cookie after valid PIN auth so Mobile Companion
+			// <img>, <video>, and <iframe> subresources authenticate seamlessly without URL PINs.
+			if viaPin {
+				isSecure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+				http.SetCookie(w, &http.Cookie{
+					Name:     sessionCookieName,
+					Value:    s.signSessionToken(s.Settings.MobilePin),
+					Path:     "/api/harness/",
+					HttpOnly: true,
+					SameSite: http.SameSiteLaxMode,
+					Secure:   isSecure,
+					MaxAge:   int(sessionTokenTTL.Seconds()),
+				})
 			}
 		}
 
@@ -202,6 +452,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/harness/conversations/{id}", s.handleDeleteConversation)
 	mux.HandleFunc("POST /api/harness/conversations/{id}/clear", s.handleClearConversation)
 	mux.HandleFunc("POST /api/harness/conversations/{id}/rename", s.handleRenameConversation)
+	mux.HandleFunc("POST /api/harness/conversations/{id}/compact", s.handleCompact)
 	mux.HandleFunc("PATCH /api/harness/conversations/{id}", s.handleRenameConversation)
 	mux.HandleFunc("DELETE /api/harness/conversations/", s.handleDeleteConversation)
 	mux.HandleFunc("POST /api/harness/conversations/", func(w http.ResponseWriter, r *http.Request) {
@@ -211,6 +462,10 @@ func (s *Server) Routes() http.Handler {
 		}
 		if strings.HasSuffix(r.URL.Path, "/rename") {
 			s.handleRenameConversation(w, r)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/compact") {
+			s.handleCompact(w, r)
 			return
 		}
 		s.handleCreateConversation(w, r)
@@ -237,6 +492,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/harness/file", s.handleReadFile)
 	mux.HandleFunc("POST /api/harness/file", s.handleWriteFile)
 	mux.HandleFunc("DELETE /api/harness/file", s.handleDeleteFile)
+	mux.HandleFunc("GET /api/harness/file-info", s.handleFileInfo)
 	mux.HandleFunc("GET /api/harness/raw", s.handleRawFile)
 
 	// 8. Command Execution & Chat Turns
@@ -319,7 +575,9 @@ func (s *Server) Routes() http.Handler {
 
 	// 11. MCP Servers CRUD & Live Tool Discovery
 	mux.HandleFunc("GET /api/harness/mcp", s.handleListMCP)
+	mux.HandleFunc("GET /api/harness/mcp/summaries", s.handleMCPSummaries)
 	mux.HandleFunc("POST /api/harness/mcp", s.handleSaveMCP)
+	mux.HandleFunc("POST /api/harness/mcp/eager", s.handleToggleMCPEager)
 	mux.HandleFunc("DELETE /api/harness/mcp/{name}", s.handleDeleteMCP)
 	mux.HandleFunc("DELETE /api/harness/mcp/", s.handleDeleteMCP)
 	mux.HandleFunc("POST /api/harness/mcp/refresh", s.handleRefreshMCP)
@@ -331,12 +589,20 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/harness/skills", s.handleDeleteSkills)
 	mux.HandleFunc("DELETE /api/harness/skills/", s.handleDeleteSkills)
 	mux.HandleFunc("POST /api/harness/skills/install-github", s.handleInstallGitHubSkill)
+	mux.HandleFunc("POST /api/harness/skills/check-updates", s.handleCheckSkillUpdates)
+	mux.HandleFunc("POST /api/harness/skills/update", s.handleUpdateSkill)
+	mux.HandleFunc("POST /api/harness/skills/update-all", s.handleUpdateAllSkills)
+	mux.HandleFunc("POST /api/harness/skills/link-repo", s.handleLinkSkillRepo)
 
 	// 13. Auto-Updater & Release Changelog Engine
 	mux.HandleFunc("GET /api/harness/updates", s.handleGetUpdates)
 	mux.HandleFunc("GET /api/harness/updates/", s.handleGetUpdates)
+	mux.HandleFunc("GET /api/harness/updates/releases", s.handleListReleases)
+	mux.HandleFunc("GET /api/harness/updates/backups", s.handleListBackups)
 	mux.HandleFunc("POST /api/harness/updates/check", s.handleCheckUpdates)
 	mux.HandleFunc("POST /api/harness/updates/apply", s.handleApplyUpdate)
+	mux.HandleFunc("POST /api/harness/updates/rollback", s.handleRollbackUpdate)
+	mux.HandleFunc("POST /api/harness/updates/unpin", s.handleUnpinUpdate)
 	mux.HandleFunc("POST /api/harness/updates/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/check") {
 			s.handleCheckUpdates(w, r)
@@ -344,6 +610,14 @@ func (s *Server) Routes() http.Handler {
 		}
 		if strings.HasSuffix(r.URL.Path, "/apply") {
 			s.handleApplyUpdate(w, r)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/rollback") {
+			s.handleRollbackUpdate(w, r)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/unpin") {
+			s.handleUnpinUpdate(w, r)
 			return
 		}
 		http.NotFound(w, r)

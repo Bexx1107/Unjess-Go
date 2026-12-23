@@ -52,20 +52,42 @@ func checkPreExitSyntaxErrors(ctx context.Context, wsPath string, filesTouched [
 	return syntaxErrors
 }
 
+func isVerificationCommand(lowerCmd string) bool {
+	if strings.TrimSpace(lowerCmd) == "" {
+		return false
+	}
+	patterns := []string{
+		"go test", "go vet", "go build", "pytest", "python -m unittest", "python3 -m unittest",
+		"cargo test", "cargo check", "cargo build", "npm test", "npm run test", "pnpm test",
+		"yarn test", "bun test", "vitest", "jest", "mocha", "rspec", "phpunit", "mvn test",
+		"gradle test", "dotnet test", "make test", "ctest", "tsc --noemit", "mypy", "ruff check",
+		"eslint", "verify",
+	}
+	for _, pat := range patterns {
+		if strings.Contains(lowerCmd, pat) {
+			return true
+		}
+	}
+	return false
+}
+
 func analyzePreExitTestState(wsPath string, toolCalls []tools.ToolCallRecord, disabledTools map[string]bool) (hasFailedTest bool, lastFailedTestOutput string, hasUnverifiedCodeEdit bool) {
 	lastCodeEditIdx := -1
 	lastRunCmdIdx := -1
 	for i, tc := range toolCalls {
-		if tc.Name == "edit_file" || tc.Name == "write_file" {
+		if tc.Name == "edit_file" || tc.Name == "write_file" || tc.Name == "ast_edit_symbol" || tc.Name == "ast_rename_symbol" {
 			p := strings.ToLower(strings.TrimSpace(fmt.Sprint(tc.Arguments["path"])))
 			if p == "" || p == "<nil>" {
 				p = strings.ToLower(strings.TrimSpace(fmt.Sprint(tc.Arguments["file_path"])))
 			}
-			if isVerifiableSourceCodeFile(p) {
+			if isVerifiableSourceCodeFile(p) || tc.Name == "ast_edit_symbol" || tc.Name == "ast_rename_symbol" {
 				lastCodeEditIdx = i
 			}
 		} else if tc.Name == "run_command" {
-			lastRunCmdIdx = i
+			cmd := strings.ToLower(fmt.Sprintf("%v", tc.Arguments["command"]))
+			if isVerificationCommand(cmd) {
+				lastRunCmdIdx = i
+			}
 		}
 	}
 	for i := len(toolCalls) - 1; i >= 0; i-- {
@@ -73,7 +95,7 @@ func analyzePreExitTestState(wsPath string, toolCalls []tools.ToolCallRecord, di
 		if tc.Name == "run_command" {
 			cmd := fmt.Sprintf("%v", tc.Arguments["command"])
 			lowerCmd := strings.ToLower(cmd)
-			if strings.Contains(lowerCmd, "test") || strings.Contains(lowerCmd, "pytest") || strings.Contains(lowerCmd, "check") || strings.Contains(lowerCmd, "verify") {
+			if isVerificationCommand(lowerCmd) {
 				if tc.Status == "error" || strings.Contains(tc.Result, "FAILED") || strings.Contains(tc.Result, "AssertionError") ||
 					strings.Contains(tc.Result, "FAIL:") || strings.Contains(tc.Result, "[FAIL]") ||
 					strings.Contains(tc.Result, "privilege-dropped worker did not report success") {
@@ -113,7 +135,6 @@ func isScratchWritePath(args map[string]any) bool {
 		strings.HasPrefix(pClean, ".scratch/") ||
 		strings.HasPrefix(pClean, "tmp/") ||
 		strings.HasPrefix(pClean, ".tmp/") ||
-		strings.HasPrefix(pClean, "tools/") ||
 		strings.HasPrefix(pClean, ".unjess/tmp/") ||
 		strings.Contains(pClean, "/scratch/") ||
 		strings.Contains(pClean, "/tmp/")

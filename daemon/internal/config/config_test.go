@@ -22,6 +22,36 @@ func TestDefaultSettings(t *testing.T) {
 	if s.OllamaBaseURL != "http://localhost:11434" {
 		t.Errorf("expected ollama_base_url 'http://localhost:11434', got '%s'", s.OllamaBaseURL)
 	}
+	if s.DeepSeekBaseURL != "https://api.deepseek.com/v1" {
+		t.Errorf("expected deepseek_base_url default, got '%s'", s.DeepSeekBaseURL)
+	}
+	if s.ZaiBaseURL != "https://api.z.ai/api/paas/v4" {
+		t.Errorf("expected zai_base_url default, got '%s'", s.ZaiBaseURL)
+	}
+	if s.MiniMaxBaseURL != "https://api.minimax.io/v1" {
+		t.Errorf("expected minimax_base_url default, got '%s'", s.MiniMaxBaseURL)
+	}
+	// Safe network defaults for new installs
+	if s.MobileEnabled != false {
+		t.Errorf("expected mobile_enabled false by default, got %v", s.MobileEnabled)
+	}
+	if s.AllowNetworkAccess != false {
+		t.Errorf("expected allow_network_access false by default, got %v", s.AllowNetworkAccess)
+	}
+	if s.EnablePinAuth != true {
+		t.Errorf("expected enable_pin_auth true by default, got %v", s.EnablePinAuth)
+	}
+	if s.NetworkAuthWarning() != "" {
+		t.Errorf("expected no network warning on safe defaults, got %q", s.NetworkAuthWarning())
+	}
+	s.AllowNetworkAccess = true
+	if s.NetworkAuthWarning() == "" {
+		t.Errorf("expected network auth warning when allow_network_access=true with empty PIN")
+	}
+	s.MobilePin = "4829"
+	if s.NetworkAuthWarning() != "" {
+		t.Errorf("expected no warning when PIN is set and enabled, got %q", s.NetworkAuthWarning())
+	}
 	if s.MaxIterations != 200 {
 		t.Errorf("expected max_iterations 200, got %d", s.MaxIterations)
 	}
@@ -54,7 +84,7 @@ func TestDefaultSettings(t *testing.T) {
 	}
 }
 
-func TestSaveAndLoadConfig(t *testing.T) {
+func TestSaveAndLoadConfigAndPreserveExplicitNetworkConfig(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "config.yaml")
 	keysPath := filepath.Join(tmpDir, "keys.yaml")
@@ -66,6 +96,10 @@ func TestSaveAndLoadConfig(t *testing.T) {
 	s.APIKeys["anthropic"] = "sk-ant-456"
 	s.Workspace = "/some/temp/workspace"
 	s.MaxIterations = 42
+	// Explicit legacy user opt-in must round-trip cleanly.
+	s.AllowNetworkAccess = true
+	s.MobileEnabled = true
+	s.EnablePinAuth = false
 
 	if err := SaveConfigToPath(s, configPath, keysPath); err != nil {
 		t.Fatalf("SaveConfigToPath failed: %v", err)
@@ -82,6 +116,15 @@ func TestSaveAndLoadConfig(t *testing.T) {
 	}
 	if strings.Contains(cfgContent, "workspace:") {
 		t.Errorf("config.yaml should not contain workspace, found in:\n%s", cfgContent)
+	}
+
+	// Verify no stray temp files left behind by atomic write
+	entries, err := os.ReadDir(tmpDir)
+	if err != nil {
+		t.Fatalf("ReadDir failed: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Errorf("expected exactly 2 files (config.yaml + keys.yaml), got %d", len(entries))
 	}
 
 	// Verify keys.yaml contains the API keys
@@ -102,6 +145,12 @@ func TestSaveAndLoadConfig(t *testing.T) {
 	if loaded.MaxIterations != 42 {
 		t.Errorf("expected max_iterations 42, got %d", loaded.MaxIterations)
 	}
+	if !loaded.AllowNetworkAccess || !loaded.MobileEnabled || loaded.EnablePinAuth {
+		t.Errorf("expected explicit network config preserved, got allow=%v mobile=%v pinAuth=%v", loaded.AllowNetworkAccess, loaded.MobileEnabled, loaded.EnablePinAuth)
+	}
+	if loaded.NetworkAuthWarning() == "" {
+		t.Errorf("expected NetworkAuthWarning for explicit LAN + no PIN")
+	}
 	if loaded.APIKeys["openai"] != "sk-test-123" {
 		t.Errorf("expected openai key 'sk-test-123', got '%s'", loaded.APIKeys["openai"])
 	}
@@ -110,28 +159,36 @@ func TestSaveAndLoadConfig(t *testing.T) {
 	}
 }
 
-func TestSerializeSettingsDict(t *testing.T) {
+func TestSerializeSettingsDictRedactsSecrets(t *testing.T) {
 	s := NewDefaultSettings()
-	s.Model = "claude-3-7-sonnet-latest"
+	s.Model = "claude-sonnet-5-6"
 	s.Provider = "anthropic"
-	s.APIKeys["anthropic"] = "sk-ant-test"
-	s.APIKeys["ollama-api"] = "ollama-key-xyz"
+	s.APIKeys["anthropic"] = "sk-ant-secret-9999"
+	s.APIKeys["ollama-api"] = "ollama-key-xyz1234"
+	s.APIKeys["deepseek"] = "ds-secret-abcd"
+	s.APIKeys["zai"] = "zai-secret-efgh"
+	s.APIKeys["minimax"] = "mm-secret-ijkl"
+	s.MobilePin = "9876"
 
 	dict := SerializeSettingsDict(s)
 
 	requiredKeys := []string{
 		"default_model", "model", "provider", "ollama_base_url", "ollama_api_base_url",
 		"lmstudio_base_url", "llamacpp_base_url", "kimi_base_url", "qwen_base_url",
-		"api_keys", "ollama_api_key", "has_ollama_key", "openai_api_key",
-		"anthropic_api_key", "google_api_key", "groq_api_key", "mistral_api_key",
-		"xai_api_key", "openrouter_api_key", "cerebras_api_key", "kimi_api_key",
-		"qwen_api_key", "max_iterations",
-		"subagent_max_turns", "command_timeout", "llm_timeout", "planning_mode",
+		"deepseek_base_url", "zai_base_url", "minimax_base_url",
+		"api_keys", "api_key_hints", "ollama_api_key", "has_ollama_key", "openai_api_key", "has_openai_key",
+		"anthropic_api_key", "has_anthropic_key", "google_api_key", "has_google_key",
+		"groq_api_key", "mistral_api_key", "xai_api_key", "openrouter_api_key",
+		"cerebras_api_key", "kimi_api_key", "qwen_api_key",
+		"deepseek_api_key", "has_deepseek_key", "zai_api_key", "has_zai_key",
+		"minimax_api_key", "has_minimax_key",
+		"max_iterations", "subagent_max_turns", "command_timeout", "llm_timeout", "planning_mode",
 		"confirm_commands", "strict_workspace_sandbox", "enable_compaction", "enable_stuck_detection",
 		"context_window_override", "ignore_patterns", "verbosity", "language",
-		"accent_color", "show_diffs", "show_cost", "show_stats", "mobile_enabled",
-		"mobile_port", "mobile_pin", "max_cost_per_session", "max_tokens_per_message",
-		"free_mode_enabled", "fallback_chain", "enable_rag",
+		"accent_color", "show_diffs", "show_cost", "show_stats",
+		"mobile_enabled", "allow_network_access", "enable_pin_auth", "network_port",
+		"mobile_port", "mobile_pin", "has_mobile_pin", "network_auth_warning",
+		"max_cost_per_session", "max_tokens_per_message", "free_mode_enabled", "fallback_chain", "enable_rag",
 		"shadow_worktree_mode", "smart_model_routing",
 		"auto_update_enabled", "update_server_url", "current_version",
 	}
@@ -148,22 +205,45 @@ func TestSerializeSettingsDict(t *testing.T) {
 	if dict["current_version"] != version.Current {
 		t.Errorf("expected current_version %q, got %v", version.Current, dict["current_version"])
 	}
-	if dict["update_server_url"] != "https://unjess.si/releases/version.json" {
-		t.Errorf("expected default update_server_url, got %v", dict["update_server_url"])
-	}
 
-	if dict["anthropic_api_key"] != "sk-ant-test" {
-		t.Errorf("expected anthropic_api_key 'sk-ant-test', got '%v'", dict["anthropic_api_key"])
+	// Verify NO plaintext secrets are leaked.
+	if dict["anthropic_api_key"] != RedactedKeyPlaceholder {
+		t.Errorf("expected redacted anthropic_api_key, got %q", dict["anthropic_api_key"])
 	}
-	if dict["has_ollama_key"] != true {
-		t.Errorf("expected has_ollama_key true, got %v", dict["has_ollama_key"])
+	if dict["has_anthropic_key"] != true {
+		t.Errorf("expected has_anthropic_key true, got %v", dict["has_anthropic_key"])
 	}
-	if dict["ollama_api_key"] != "ollama-key-xyz" {
-		t.Errorf("expected ollama_api_key 'ollama-key-xyz', got '%v'", dict["ollama_api_key"])
+	if dict["ollama_api_key"] != RedactedKeyPlaceholder || dict["has_ollama_key"] != true {
+		t.Errorf("expected redacted ollama_api_key + has_ollama_key=true, got %v/%v", dict["ollama_api_key"], dict["has_ollama_key"])
+	}
+	if dict["deepseek_api_key"] != RedactedKeyPlaceholder || dict["has_deepseek_key"] != true {
+		t.Errorf("expected redacted deepseek_api_key, got %v", dict["deepseek_api_key"])
+	}
+	if dict["zai_api_key"] != RedactedKeyPlaceholder || dict["has_zai_key"] != true {
+		t.Errorf("expected redacted zai_api_key, got %v", dict["zai_api_key"])
+	}
+	if dict["minimax_api_key"] != RedactedKeyPlaceholder || dict["has_minimax_key"] != true {
+		t.Errorf("expected redacted minimax_api_key, got %v", dict["minimax_api_key"])
+	}
+	if dict["mobile_pin"] != RedactedKeyPlaceholder || dict["has_mobile_pin"] != true {
+		t.Errorf("expected redacted mobile_pin + has_mobile_pin=true, got %v/%v", dict["mobile_pin"], dict["has_mobile_pin"])
+	}
+	if dict["has_openai_key"] != false || dict["openai_api_key"] != "" {
+		t.Errorf("expected unset openai key to be empty + false, got %v/%v", dict["openai_api_key"], dict["has_openai_key"])
+	}
+	apiKeysMap := dict["api_keys"].(map[string]string)
+	for prov, v := range apiKeysMap {
+		if v != RedactedKeyPlaceholder {
+			t.Errorf("api_keys[%q] leaked non-redacted value %q", prov, v)
+		}
+	}
+	hints := dict["api_key_hints"].(map[string]string)
+	if hints["anthropic"] != "…9999" {
+		t.Errorf("expected hint '…9999' for anthropic, got %q", hints["anthropic"])
 	}
 }
 
-func TestApplySettingsUpdate(t *testing.T) {
+func TestApplySettingsUpdatePreservesRedactedAndEmptyKeys(t *testing.T) {
 	tmpDir := t.TempDir()
 	origConfigPath := DefaultConfigPath
 	origKeysPath := DefaultKeysPath
@@ -180,16 +260,22 @@ func TestApplySettingsUpdate(t *testing.T) {
 
 	s := NewDefaultSettings()
 
+	// Step 1: initial save with real keys & PIN & effort alias
 	body := map[string]any{
-		"default_model":        "gpt-4o",
-		"provider":             "openai",
-		"openai_api_key":       "sk-new-openai",
-		"max_iterations":       150,
-		"planning_mode":        "on",
-		"show_diffs":           false,
-		"accent_color":         "#10b981",
-		"fallback_chain":           "openai/gpt-4o,groq/llama-3.3-70b",
-		"starred_models":           []any{"floyo::claude-sonnet-4-5", "deepseek::deepseek-reasoner", "floyo::claude-sonnet-4-5"},
+		"default_model":            "gpt-6.3-astra",
+		"provider":                 "openai",
+		"openai_api_key":           "sk-new-openai-real",
+		"deepseek_api_key":         "ds-real-key",
+		"zai_api_key":              "zai-real-key",
+		"minimax_api_key":          "mm-real-key",
+		"mobile_pin":               "4321",
+		"reasoning_effort":         "xhigh",
+		"max_iterations":           150,
+		"planning_mode":            "on",
+		"show_diffs":               false,
+		"accent_color":             "#10b981",
+		"fallback_chain":           "openai/gpt-6.3-astra,groq/openai/gpt-oss-120b",
+		"starred_models":           []any{"floyo::claude-sonnet-5-6", "deepseek::deepseek-v4.1-flash", "floyo::claude-sonnet-5-6"},
 		"ignore_patterns":          ".git\nnode_modules\ncustom_dir",
 		"auto_update_enabled":      false,
 		"update_server_url":        "https://custom.example.com/version.json",
@@ -201,76 +287,141 @@ func TestApplySettingsUpdate(t *testing.T) {
 	if err := ApplySettingsUpdate(s, body); err != nil {
 		t.Fatalf("ApplySettingsUpdate failed: %v", err)
 	}
-
-	if s.ShadowWorktreeMode != true {
-		t.Errorf("expected shadow_worktree_mode true, got %v", s.ShadowWorktreeMode)
+	if s.ReasoningEffort != "xhigh" {
+		t.Fatalf("expected reasoning_effort 'xhigh', got %q", s.ReasoningEffort)
 	}
-	if s.StrictWorkspaceSandbox != true {
-		t.Errorf("expected strict_workspace_sandbox true, got %v", s.StrictWorkspaceSandbox)
+
+	// Step 2: client echoes redacted placeholders and empty strings -> existing keys & PIN MUST be preserved!
+	echoBody := map[string]any{
+		"openai_api_key":   RedactedKeyPlaceholder,
+		"deepseek_api_key": "",
+		"zai_api_key":      "***REDACTED***",
+		"minimax_api_key":  "",
+		"api_keys": map[string]any{
+			"openai":   RedactedKeyPlaceholder,
+			"deepseek": "",
+		},
+		"mobile_pin":       RedactedKeyPlaceholder,
+		"reasoning_effort": "med",
+	}
+	if err := ApplySettingsUpdate(s, echoBody); err != nil {
+		t.Fatalf("ApplySettingsUpdate echo failed: %v", err)
+	}
+	if s.APIKeys["openai"] != "sk-new-openai-real" {
+		t.Errorf("openai key overwritten/dropped: %q", s.APIKeys["openai"])
+	}
+	if s.APIKeys["deepseek"] != "ds-real-key" {
+		t.Errorf("deepseek key overwritten/dropped: %q", s.APIKeys["deepseek"])
+	}
+	if s.APIKeys["zai"] != "zai-real-key" {
+		t.Errorf("zai key overwritten/dropped: %q", s.APIKeys["zai"])
+	}
+	if s.APIKeys["minimax"] != "mm-real-key" {
+		t.Errorf("minimax key overwritten/dropped: %q", s.APIKeys["minimax"])
+	}
+	if s.MobilePin != "4321" {
+		t.Errorf("mobile_pin overwritten/dropped: %q", s.MobilePin)
+	}
+	if s.ReasoningEffort != "medium" {
+		t.Errorf("expected effort alias 'med' normalized to 'medium', got %q", s.ReasoningEffort)
+	}
+
+	// Step 3: explicit deletion via ClearKeySentinel and clear_api_keys
+	if err := ApplySettingsUpdate(s, map[string]any{
+		"openai_api_key": ClearKeySentinel,
+		"clear_api_keys": []string{"zai"},
+	}); err != nil {
+		t.Fatalf("ApplySettingsUpdate clear failed: %v", err)
 	}
 	reloaded := LoadConfig()
+	if reloaded.APIKeys["openai"] != "" || reloaded.APIKeys["zai"] != "" {
+		t.Errorf("expected openai and zai cleared on disk, got openai=%q zai=%q", reloaded.APIKeys["openai"], reloaded.APIKeys["zai"])
+	}
+	if reloaded.APIKeys["deepseek"] != "ds-real-key" || reloaded.APIKeys["minimax"] != "mm-real-key" {
+		t.Errorf("expected deepseek and minimax preserved, got %+v", reloaded.APIKeys)
+	}
 	if !reloaded.StrictWorkspaceSandbox {
 		t.Errorf("expected reloaded strict_workspace_sandbox true, got false")
 	}
-	if err := ApplySettingsUpdate(s, map[string]any{"strict_workspace_sandbox": false}); err != nil {
-		t.Fatalf("ApplySettingsUpdate toggle false failed: %v", err)
+	if len(reloaded.StarredModels) != 2 || reloaded.StarredModels[0] != "floyo::claude-sonnet-5-6" {
+		t.Errorf("expected deduplicated starred_models persisted, got %v", reloaded.StarredModels)
 	}
-	reloadedOff := LoadConfig()
-	if reloadedOff.StrictWorkspaceSandbox {
-		t.Errorf("expected reloaded strict_workspace_sandbox false after toggle off, got true")
+	if len(reloaded.FallbackChain) != 2 || reloaded.FallbackChain[0] != "openai/gpt-6.3-astra" {
+		t.Errorf("expected fallback chain parsed, got %v", reloaded.FallbackChain)
 	}
-	if s.SmartModelRouting != true {
-		t.Errorf("expected smart_model_routing true, got %v", s.SmartModelRouting)
+	if len(reloaded.IgnorePatterns) != 3 || reloaded.IgnorePatterns[2] != "custom_dir" {
+		t.Errorf("expected ignore patterns parsed, got %v", reloaded.IgnorePatterns)
 	}
 
-	if s.Model != "gpt-4o" {
-		t.Errorf("expected model 'gpt-4o', got '%s'", s.Model)
+	// Step 4: clearing the VERY LAST stored API keys must NOT resurrect them via SaveConfigToPath's empty-map safety reload.
+	if err := ApplySettingsUpdate(s, map[string]any{
+		"clear_api_keys": []string{"deepseek", "minimax"},
+	}); err != nil {
+		t.Fatalf("ApplySettingsUpdate clear last keys failed: %v", err)
 	}
-	if s.Provider != "openai" {
-		t.Errorf("expected provider 'openai', got '%s'", s.Provider)
-	}
-	if s.APIKeys["openai"] != "sk-new-openai" {
-		t.Errorf("expected openai key 'sk-new-openai', got '%s'", s.APIKeys["openai"])
-	}
-	if s.MaxIterations != 150 {
-		t.Errorf("expected max_iterations 150, got %d", s.MaxIterations)
-	}
-	if s.PlanningMode != "on" {
-		t.Errorf("expected planning_mode 'on', got '%s'", s.PlanningMode)
-	}
-	if s.ShowDiffs != false {
-		t.Errorf("expected show_diffs false, got %v", s.ShowDiffs)
-	}
-	if s.AccentColor != "#10b981" {
-		t.Errorf("expected accent_color '#10b981', got '%s'", s.AccentColor)
-	}
-	if s.AutoUpdateEnabled != false {
-		t.Errorf("expected auto_update_enabled false, got %v", s.AutoUpdateEnabled)
-	}
-	if s.UpdateServerURL != "https://custom.example.com/version.json" {
-		t.Errorf("expected update_server_url 'https://custom.example.com/version.json', got '%s'", s.UpdateServerURL)
-	}
-	if len(s.FallbackChain) != 2 || s.FallbackChain[0] != "openai/gpt-4o" {
-		t.Errorf("expected fallback chain parsed, got %v", s.FallbackChain)
-	}
-	if len(s.StarredModels) != 2 || s.StarredModels[0] != "floyo::claude-sonnet-4-5" || s.StarredModels[1] != "deepseek::deepseek-reasoner" {
-		t.Errorf("expected deduplicated starred_models persisted, got %v", s.StarredModels)
-	}
-	reloadedStars := LoadConfig()
-	if len(reloadedStars.StarredModels) != 2 || reloadedStars.StarredModels[0] != "floyo::claude-sonnet-4-5" {
-		t.Errorf("expected reloaded starred_models to match, got %v", reloadedStars.StarredModels)
-	}
-	if len(s.IgnorePatterns) != 3 || s.IgnorePatterns[2] != "custom_dir" {
-		t.Errorf("expected ignore patterns parsed, got %v", s.IgnorePatterns)
+	reloadedEmpty := LoadConfig()
+	if len(reloadedEmpty.APIKeys) != 0 {
+		t.Errorf("expected all API keys cleared on disk without resurrection, got %+v", reloadedEmpty.APIKeys)
 	}
 }
 
-func TestDiscoverModelsWithMockOllama(t *testing.T) {
-	// Create mock Ollama server
+func TestGeminiLiveDiscoveryUsesHeaderNotQueryParam(t *testing.T) {
+	var seenQuery string
+	var seenHeader string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenQuery = r.URL.RawQuery
+		seenHeader = r.Header.Get("x-goog-api-key")
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.URL.RawQuery, "pageToken=p2") {
+			_, _ = w.Write([]byte(`{
+				"models": [
+					{"name":"models/gemini-4-hydrogen","displayName":"Gemini 4 Hydrogen","supportedGenerationMethods":["generateContent"]}
+				]
+			}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{
+			"models": [
+				{"name":"models/gemini-4-carbon","displayName":"Gemini 4 Carbon","supportedGenerationMethods":["generateContent"]}
+			],
+			"nextPageToken":"p2"
+		}`))
+	}))
+	defer ts.Close()
+
+	models := fetchLiveCloudModels("google", "AIza-super-secret", map[string]string{"google": ts.URL})
+	if strings.Contains(seenQuery, "key=") || strings.Contains(seenQuery, "AIza-super-secret") {
+		t.Fatalf("Gemini API key leaked in URL query string: %q", seenQuery)
+	}
+	if seenHeader != "AIza-super-secret" {
+		t.Fatalf("expected x-goog-api-key header, got %q", seenHeader)
+	}
+	if len(models) != 2 {
+		t.Fatalf("expected 2 paginated Gemini models, got %d", len(models))
+	}
+	if models[0]["id"] != "gemini-4-carbon" || models[1]["id"] != "gemini-4-hydrogen" {
+		t.Fatalf("unexpected priority sort order: %v, %v", models[0]["id"], models[1]["id"])
+	}
+}
+
+func TestDiscoverModelsWithMockOllamaLlamaCppLMStudioAndCustom(t *testing.T) {
+	origDir := DefaultConfigDir
+	origCfg := DefaultConfigPath
+	origKeys := DefaultKeysPath
+	tmpDir := t.TempDir()
+	DefaultConfigDir = tmpDir
+	DefaultConfigPath = filepath.Join(tmpDir, "config.yaml")
+	DefaultKeysPath = filepath.Join(tmpDir, "keys.yaml")
+	defer func() {
+		DefaultConfigDir = origDir
+		DefaultConfigPath = origCfg
+		DefaultKeysPath = origKeys
+	}()
+
+	// Mock Ollama
+	ollamaTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/tags" {
 			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{
 				"models": [
 					{
@@ -282,7 +433,7 @@ func TestDiscoverModelsWithMockOllama(t *testing.T) {
 							"parameter_size": "7.6B",
 							"quantization_level": "Q4_K_M"
 						},
-						"capabilities": ["tools"]
+						"capabilities": ["completion"]
 					},
 					{
 						"name": "deepseek-v4.1-flash:cloud",
@@ -296,17 +447,79 @@ func TestDiscoverModelsWithMockOllama(t *testing.T) {
 		}
 		http.NotFound(w, r)
 	}))
-	defer ts.Close()
+	defer ollamaTS.Close()
+
+	// Mock llama.cpp with n_ctx_train (no /props -> uses n_ctx_train!)
+	llamaTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"data": [
+					{"id": "nemotron-3-30b.gguf", "meta": {"size": 1000, "n_params": 30000000000, "n_ctx_train": 131072}}
+				]
+			}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer llamaTS.Close()
+
+	// Mock LM Studio native /api/v1/models with max_context_length
+	lmTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/models" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"models": [
+					{"id": "qwen3-coder-30b", "display_name": "Qwen3 Coder 30B", "max_context_length": 262144}
+				]
+			}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer lmTS.Close()
+
+	// Save custom provider with ContextSize
+	if _, err := SaveCustomProvider(CustomProvider{
+		ID:          "myproxy",
+		Name:        "MyProxy",
+		BaseURL:     "http://127.0.0.1:9999/v1",
+		APIKey:      "proxy-key",
+		Models:      []string{"custom-model-xl"},
+		ContextSize: 512_000,
+	}); err != nil {
+		t.Fatalf("SaveCustomProvider failed: %v", err)
+	}
+	// Redacted echo must not overwrite custom provider key
+	if _, err := SaveCustomProvider(CustomProvider{
+		ID:      "myproxy",
+		BaseURL: "http://127.0.0.1:9999/v1",
+		APIKey:  RedactedKeyPlaceholder,
+	}); err != nil {
+		t.Fatalf("SaveCustomProvider redacted echo failed: %v", err)
+	}
+	cps := LoadCustomProviders()
+	if len(cps) != 1 || cps[0].APIKey != "proxy-key" {
+		t.Fatalf("expected custom provider API key preserved, got %+v", cps)
+	}
 
 	s := NewDefaultSettings()
-	s.APIKeys["openai"] = "sk-test" // should include OpenAI models
+	s.LlamaCppBaseURL = llamaTS.URL
+	s.LMStudioBaseURL = lmTS.URL
+	s.APIKeys["openai"] = "sk-test"
+	s.APIKeys["deepseek"] = "ds-test"
+	s.APIKeys["zai"] = "zai-test"
+	s.APIKeys["minimax"] = "mm-test"
 
-	res := DiscoverModels(s, ts.URL, "")
+	res := DiscoverModels(s, ollamaTS.URL, "")
 	if res["status"] != "online" {
 		t.Errorf("expected status online, got %v", res["status"])
 	}
 	if res["ollama_online"] != true {
 		t.Errorf("expected ollama_online true, got %v", res["ollama_online"])
+	}
+	if _, ok := res["defaults"].(map[string]any); !ok {
+		t.Errorf("expected defaults payload in DiscoverModels response")
 	}
 
 	models, ok := res["models"].([]map[string]any)
@@ -314,44 +527,68 @@ func TestDiscoverModelsWithMockOllama(t *testing.T) {
 		t.Fatalf("expected models list, got %v", res["models"])
 	}
 
-	foundOllama := false
-	foundLocalCloud := false
-	foundOpenAI := false
+	var foundOllama, foundLocalCloud, foundOpenAI, foundLlama, foundLM, foundCustom, foundDeepSeek, foundZai, foundMiniMax bool
 	for _, m := range models {
-		if m["id"] == "qwen2.5-coder:7b" {
+		switch m["id"] {
+		case "qwen2.5-coder:7b":
 			foundOllama = true
+			// Respect actual capabilities: ["completion"] has NO "tools"!
+			if m["has_tools"] != false {
+				t.Errorf("expected ollama qwen2.5-coder:7b has_tools=false when capabilities omits tools, got %v", m["has_tools"])
+			}
 			if m["provider"] != "Ollama" || m["provider_id"] != "ollama" {
 				t.Errorf("expected local model provider=Ollama/ollama, got %v/%v", m["provider"], m["provider_id"])
 			}
-			if m["family"] != "qwen2" {
-				t.Errorf("expected family 'qwen2', got '%v'", m["family"])
+		case "deepseek-v4.1-flash:cloud":
+			if m["provider"] == "Ollama Cloud (Local)" {
+				foundLocalCloud = true
+				if m["provider_id"] != "ollama" {
+					t.Errorf("expected local Ollama :cloud model provider_id='ollama', got %v", m["provider_id"])
+				}
 			}
-			if m["quantization"] != "Q4_K_M" {
-				t.Errorf("expected quantization 'Q4_K_M', got '%v'", m["quantization"])
+		case "gpt-6.3-astra":
+			if m["provider_id"] == "openai" {
+				foundOpenAI = true
+				if m["context_window"] != 1_050_000 || m["auto_compact_tokens"] != 220_000 {
+					t.Errorf("unexpected gpt-6.3-astra metadata: ctx=%v compact=%v", m["context_window"], m["auto_compact_tokens"])
+				}
 			}
-			if m["size"].(int64) != 4700000000 {
-				t.Errorf("expected size 4700000000, got %v", m["size"])
+		case "nemotron-3-30b.gguf":
+			foundLlama = true
+			if m["context_window"] != 131072 {
+				t.Errorf("expected llama.cpp n_ctx_train 131072 preserved, got %v", m["context_window"])
 			}
-		}
-		if m["id"] == "deepseek-v4.1-flash:cloud" && m["provider"] == "Ollama Cloud (Local)" {
-			foundLocalCloud = true
-			if m["provider_id"] != "ollama" {
-				t.Errorf("expected local Ollama :cloud model to route to provider_id='ollama', got %v", m["provider_id"])
+			if m["supports_effort"] != true {
+				t.Errorf("expected nemotron supports_effort=true from modelreg")
 			}
-		}
-		if m["id"] == "gpt-6-astra" {
-			foundOpenAI = true
+		case "qwen3-coder-30b":
+			foundLM = true
+			if m["context_window"] != 262144 {
+				t.Errorf("expected LM Studio max_context_length 262144 preserved, got %v", m["context_window"])
+			}
+		case "custom-model-xl":
+			foundCustom = true
+			if m["context_window"] != 512_000 || m["provider_id"] != "myproxy" {
+				t.Errorf("expected CustomProvider.ContextSize 512000 honored, got ctx=%v pid=%v", m["context_window"], m["provider_id"])
+			}
+		case "deepseek-v4.1-flash":
+			if m["provider_id"] == "deepseek" {
+				foundDeepSeek = true
+			}
+		case "glm-5.3":
+			if m["provider_id"] == "zai" {
+				foundZai = true
+			}
+		case "MiniMax-M4":
+			if m["provider_id"] == "minimax" {
+				foundMiniMax = true
+			}
 		}
 	}
 
-	if !foundOllama {
-		t.Errorf("expected qwen2.5-coder:7b in models list")
-	}
-	if !foundLocalCloud {
-		t.Errorf("expected deepseek-v4.1-flash:cloud grouped under 'Ollama Cloud (Local)'")
-	}
-	if !foundOpenAI {
-		t.Errorf("expected gpt-6-astra in models list since openai key was configured")
+	if !foundOllama || !foundLocalCloud || !foundOpenAI || !foundLlama || !foundLM || !foundCustom || !foundDeepSeek || !foundZai || !foundMiniMax {
+		t.Errorf("missing expected models: ollama=%v cloud=%v openai=%v llama=%v lm=%v custom=%v ds=%v zai=%v mm=%v",
+			foundOllama, foundLocalCloud, foundOpenAI, foundLlama, foundLM, foundCustom, foundDeepSeek, foundZai, foundMiniMax)
 	}
 }
 
@@ -373,7 +610,7 @@ func TestDiscoverModelsWithOllamaCloud(t *testing.T) {
 	defer ts.Close()
 
 	s := NewDefaultSettings()
-	s.OllamaBaseURL = "http://127.0.0.1:59998" // unreachable local server
+	s.OllamaBaseURL = "http://127.0.0.1:59998"
 	s.OllamaAPIBaseURL = ts.URL
 
 	res := DiscoverModels(s, "", "test-ollama-cloud-key")

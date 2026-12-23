@@ -65,10 +65,19 @@ print("PY_RESULT:" + args.get("msg", "none"))
 		t.Errorf("Output did not contain expected payload: %s", out)
 	}
 
-	// 4. CustomToolDefinitions
+	// 4. CustomToolDefinitions must expose top-level name/description/parameters matching function.*
 	defs := CustomToolDefinitions()
 	if len(defs) != 1 {
 		t.Fatalf("Expected 1 definition, got %d", len(defs))
+	}
+	if defs[0]["name"] != "custom_calc_hash" {
+		t.Errorf("Expected top-level name custom_calc_hash, got %+v", defs[0]["name"])
+	}
+	if defs[0]["description"] != "Calculates hash value" {
+		t.Errorf("Expected top-level description, got %+v", defs[0]["description"])
+	}
+	if _, ok := defs[0]["parameters"].(map[string]any); !ok {
+		t.Errorf("Expected top-level parameters map, got %+v", defs[0]["parameters"])
 	}
 	fnMap, ok := defs[0]["function"].(map[string]any)
 	if !ok || fnMap["name"] != "custom_calc_hash" {
@@ -168,6 +177,9 @@ Write-Output "PS_OUTPUT:$($json.tag)"
 }
 
 func TestContextCompactionAndPruning(t *testing.T) {
+	logsDir := t.TempDir()
+	t.Setenv("UNJESS_LOGS_DIR", logsDir)
+
 	// Test short output stays untouched
 	shortOutput := "Simple short text"
 	compactedShort := CompactOldToolOutput("run_command", shortOutput, 1200)
@@ -175,17 +187,70 @@ func TestContextCompactionAndPruning(t *testing.T) {
 		t.Errorf("Expected short output to remain unchanged, got: %s", compactedShort)
 	}
 
-	// Test long output gets compacted
+	// Test long output gets compacted and honors maxLen=1200 with disk offload path
 	longOutput := strings.Repeat("A", 600) + "MIDDLE_CONTENT" + strings.Repeat("Z", 700)
 	compactedLong := CompactOldToolOutput("read_file", longOutput, 1200)
 	if len(compactedLong) >= len(longOutput) {
-		t.Errorf("Expected compacted output to be shorter than original")
+		t.Errorf("Expected compacted output to be shorter than original (%d >= %d)", len(compactedLong), len(longOutput))
 	}
 	if !strings.Contains(compactedLong, "[Compacted earlier read_file output") {
 		t.Errorf("Compacted output missing prefix header")
 	}
 	if !strings.Contains(compactedLong, "... [pruned to save context window] ...") {
 		t.Errorf("Compacted output missing middle ellipsis marker")
+	}
+	if !strings.Contains(compactedLong, logsDir) {
+		t.Errorf("Compacted output missing global log offload path (%s), got: %s", logsDir, compactedLong)
+	}
+
+	// Verify maxLen=6000 is truly honored (not shredded to 800 bytes!) and error context is preserved
+	hugeLines := make([]string, 0, 500)
+	for i := 0; i < 500; i++ {
+		if i == 250 {
+			hugeLines = append(hugeLines, "Traceback (most recent call last): AssertionError: critical boundary mismatch 42")
+		} else {
+			hugeLines = append(hugeLines, strings.Repeat("x", 30)+" line")
+		}
+	}
+	hugeOutput := strings.Join(hugeLines, "\n")
+	compacted6k := CompactOldToolOutput("read_file", hugeOutput, 6000)
+	if len(compacted6k) < 4000 || len(compacted6k) > 6100 {
+		t.Errorf("Expected maxLen=6000 compaction to keep ~4000-6000 chars, got %d chars", len(compacted6k))
+	}
+	if !strings.Contains(compacted6k, "AssertionError: critical boundary mismatch 42") {
+		t.Errorf("Expected error/traceback context from omitted middle to be preserved")
+	}
+	if !strings.Contains(compacted6k, logsDir) {
+		t.Errorf("Expected full output path in %s", logsDir)
+	}
+
+	// Verify log file actually contains full uncompacted output
+	entries, err := os.ReadDir(logsDir)
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("Expected offloaded log files in %s, got err=%v count=%d", logsDir, err, len(entries))
+	}
+	foundFull := false
+	for _, e := range entries {
+		b, _ := os.ReadFile(filepath.Join(logsDir, e.Name()))
+		if strings.Contains(string(b), "AssertionError: critical boundary mismatch 42") && strings.Contains(string(b), hugeLines[10]) {
+			foundFull = true
+			break
+		}
+	}
+	if !foundFull {
+		t.Errorf("Expected offloaded log file to contain full uncompacted output")
+	}
+
+	// Verify UTF-8 rune-safe truncation (Slovenian chars + emoji)
+	utf8Text := strings.Repeat("čšž🚀", 800)
+	compactedUTF8 := CompactOldToolOutput("read_file", utf8Text, 1200)
+	for i := 0; i < len(compactedUTF8); i++ {
+		if compactedUTF8[i] == 0xFF {
+			t.Errorf("Invalid UTF-8 byte detected")
+		}
+	}
+	if !strings.Contains(compactedUTF8, "čšž🚀") {
+		t.Errorf("Expected valid multi-byte UTF-8 sequences to survive compaction")
 	}
 
 	// Test PruneIntraTurnToolOutputs
@@ -223,6 +288,25 @@ func TestContextCompactionAndPruning(t *testing.T) {
 	prompt := BuildRollingCompactionPrompt("Step 1 done. Step 2 modified auth.go.")
 	if !strings.Contains(prompt, "executive summary") || !strings.Contains(prompt, "Step 2 modified auth.go") {
 		t.Errorf("BuildRollingCompactionPrompt did not format expected content: %s", prompt)
+	}
+}
+
+func TestCustomToolDefinitionsDeterministicOrder(t *testing.T) {
+	tempDir := t.TempDir()
+	t.Setenv("UNJESS_CUSTOM_TOOLS_DIR", tempDir)
+
+	if _, err := SynthesizeTool("zebra_tool", "Z", "python", "print('z')", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SynthesizeTool("alpha_tool", "A", "python", "print('a')", nil); err != nil {
+		t.Fatal(err)
+	}
+	defs := CustomToolDefinitions()
+	if len(defs) != 2 {
+		t.Fatalf("expected 2 custom tools, got %d", len(defs))
+	}
+	if defs[0]["name"] != "custom_alpha_tool" || defs[1]["name"] != "custom_zebra_tool" {
+		t.Errorf("expected deterministic alphabetical order, got %v, %v", defs[0]["name"], defs[1]["name"])
 	}
 }
 

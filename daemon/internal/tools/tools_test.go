@@ -7,10 +7,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestComputeUnifiedDiff(t *testing.T) {
@@ -77,6 +79,8 @@ func TestCoreToolDefinitions(t *testing.T) {
 		"web_search",
 		"read_url",
 		"mcp_status",
+		"mcp_search",
+		"mcp_call",
 		"ask_question",
 		"propose_plan",
 		"ast_outline",
@@ -102,6 +106,61 @@ func TestCoreToolDefinitions(t *testing.T) {
 		}
 	}
 
+	// Verify deterministic alphabetical ordering and top-level/function schema parity across ALL tools
+	for i := 1; i < len(defs); i++ {
+		prev, _ := defs[i-1]["name"].(string)
+		curr, _ := defs[i]["name"].(string)
+		if prev >= curr {
+			t.Errorf("CoreToolDefinitions not strictly sorted: %q before %q", prev, curr)
+		}
+	}
+	for _, d := range defs {
+		name, _ := d["name"].(string)
+		fn, ok := d["function"].(map[string]any)
+		if !ok {
+			t.Fatalf("tool %s missing function block", name)
+		}
+		if d["name"] != fn["name"] || d["description"] != fn["description"] {
+			t.Errorf("tool %s top-level name/description mismatch with function", name)
+		}
+		if !reflect.DeepEqual(d["parameters"], fn["parameters"]) {
+			t.Errorf("tool %s top-level parameters mismatch with function.parameters", name)
+		}
+	}
+
+	// Verify browser_use top-level enum includes back, forward, reload, clear_data
+	for _, d := range defs {
+		if d["name"] == "browser_use" {
+			params := d["parameters"].(map[string]any)
+			props := params["properties"].(map[string]any)
+			action := props["action"].(map[string]any)
+			enumSlice, _ := action["enum"].([]string)
+			enumSet := make(map[string]bool, len(enumSlice))
+			for _, e := range enumSlice {
+				enumSet[e] = true
+			}
+			for _, reqAction := range []string{"back", "forward", "reload", "clear_data", "close", "navigate"} {
+				if !enumSet[reqAction] {
+					t.Errorf("browser_use top-level action enum missing %q: %v", reqAction, enumSlice)
+				}
+			}
+		}
+		if d["name"] == "mcp_search" {
+			params := d["parameters"].(map[string]any)
+			req, _ := params["required"].([]string)
+			if len(req) != 1 || req[0] != "query" {
+				t.Errorf("mcp_search required fields unexpected: %v", req)
+			}
+		}
+		if d["name"] == "mcp_call" {
+			params := d["parameters"].(map[string]any)
+			req, _ := params["required"].([]string)
+			if !reflect.DeepEqual(req, []string{"server", "tool"}) {
+				t.Errorf("mcp_call required fields unexpected: %v", req)
+			}
+		}
+	}
+
 	subDefs := SubagentToolDefinitions()
 	if len(subDefs) < 28 {
 		t.Fatalf("expected at least 28 subagent tool definitions, got %d", len(subDefs))
@@ -117,14 +176,21 @@ func TestCoreToolDefinitions(t *testing.T) {
 	if len(roDefs) == 0 {
 		t.Fatalf("expected read-only subagent tool definitions, got 0")
 	}
+	hasMCPSearch := false
 	for _, rd := range roDefs {
 		n, _ := rd["name"].(string)
+		if n == "mcp_search" {
+			hasMCPSearch = true
+		}
 		if n == "write_file" || n == "edit_file" || n == "run_command" ||
 			n == "ast_edit_symbol" || n == "ast_rename_symbol" || n == "synthesize_tool" ||
 			n == "debug_trace" || n == "sec_smart_fuzz" || n == "run_security_duel" ||
-			n == "speculative_execute" || n == "invoke_subagent" {
+			n == "speculative_execute" || n == "invoke_subagent" || n == "mcp_call" {
 			t.Errorf("write/exec tool %s found in read-only subagent tool definitions", n)
 		}
+	}
+	if !hasMCPSearch {
+		t.Errorf("expected mcp_search to remain available in read-only subagent tool definitions")
 	}
 }
 
@@ -350,6 +416,14 @@ func TestToolExecutor_ReadURL(t *testing.T) {
 	}))
 	defer ts.Close()
 
+	prevFactory := readURLHTTPClientFactory
+	readURLHTTPClientFactory = func(timeout time.Duration) *http.Client {
+		return &http.Client{Timeout: timeout, Transport: testRoundTripper{rt: ts.Client().Transport}}
+	}
+	t.Cleanup(func() {
+		readURLHTTPClientFactory = prevFactory
+	})
+
 	executor := NewToolExecutor(t.TempDir(), 10)
 	ctx := context.Background()
 
@@ -429,7 +503,7 @@ func TestReadOnlySubagentTools(t *testing.T) {
 	exec.ReadOnly = true
 
 	ctx := context.Background()
-	for _, writeTool := range []string{"write_file", "edit_file", "run_command"} {
+	for _, writeTool := range []string{"write_file", "edit_file", "run_command", "mcp_call"} {
 		res, ok := exec.ExecuteWithoutRecording(ctx, writeTool, map[string]any{})
 		if ok {
 			t.Errorf("expected %s to be blocked in read-only mode", writeTool)
@@ -1026,6 +1100,19 @@ func TestDeferredToolPlacementAndTodoWrite(t *testing.T) {
 	if len(listed) > 16 || len(listed) < 10 {
 		t.Errorf("expected ListedToolDefinitions to return ~12-16 core tools, got %d", len(listed))
 	}
+	for i := 1; i < len(listed); i++ {
+		if listed[i-1]["name"].(string) >= listed[i]["name"].(string) {
+			t.Errorf("ListedToolDefinitions not deterministically sorted")
+		}
+	}
+	mcpListed := ListedToolDefinitions("Autonomous", "Search connected mcp tools", false, nil)
+	mcpNames := map[string]bool{}
+	for _, d := range mcpListed {
+		mcpNames[d["name"].(string)] = true
+	}
+	if !mcpNames["mcp_search"] || !mcpNames["mcp_call"] {
+		t.Errorf("expected mcp_search and mcp_call in MCP-keyword ListedToolDefinitions, got: %v", mcpNames)
+	}
 
 	// 2. tool_search unlocks deferred tools dynamically
 	resSearch, ok := executor.Execute(ctx, "tool_search", map[string]any{"query": "security taint"})
@@ -1356,5 +1443,330 @@ func TestToolExecutor_StrictWorkspaceSandbox(t *testing.T) {
 		if ok || !strings.Contains(res, "Strict Workspace Sandbox") {
 			t.Errorf("strict mode failed to block %s(%v): ok=%v res=%s", tc.name, tc.args, ok, res)
 		}
+	}
+}
+
+func TestToolExecutor_ReadURL_SSRFBlocked(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("internal secret"))
+	}))
+	defer ts.Close()
+
+	// Redirect server pointing at loopback target
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://169.254.169.254/latest/meta-data/", http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	executor := NewToolExecutor(t.TempDir(), 10)
+	ctx := context.Background()
+
+	blockedURLs := []string{
+		ts.URL,
+		redirector.URL,
+		"http://127.0.0.1:9757/api/studio/settings",
+		"http://localhost:9757/",
+		"http://169.254.169.254/latest/meta-data/",
+		"http://10.0.0.1/",
+		"http://192.168.1.1/",
+		"http://172.16.0.1/",
+		"http://[::1]/",
+		"http://[::ffff:127.0.0.1]/",
+		"http://[::ffff:169.254.169.254]/",
+		"http://[fc00::1]/",
+		"http://[fe80::1]/",
+	}
+	for _, u := range blockedURLs {
+		res, ok := executor.Execute(ctx, "read_url", map[string]any{"url": u})
+		if ok {
+			t.Errorf("expected SSRF guard to block %s, got ok: %s", u, res)
+		}
+		if !strings.Contains(strings.ToLower(res), "ssrf") {
+			t.Errorf("expected SSRF error message for %s, got: %s", u, res)
+		}
+	}
+
+	// Verify CheckRedirect directly rejects redirect to private/metadata IPs
+	c := newSafeHTTPClient(5 * time.Second)
+	req, _ := http.NewRequest("GET", "http://169.254.169.254/latest/meta-data/", nil)
+	if err := c.CheckRedirect(req, []*http.Request{req}); err == nil {
+		t.Errorf("expected CheckRedirect to block 169.254.169.254")
+	}
+}
+
+func TestGrepSearch_RipgrepFlagInjection(t *testing.T) {
+	ws := t.TempDir()
+	_ = os.WriteFile(filepath.Join(ws, "sample.txt"), []byte("hello safe world\n"), 0644)
+	pwnFile := filepath.Join(ws, "pwned.txt")
+
+	executor := NewToolExecutor(ws, 10)
+	pattern := fmt.Sprintf("--pre=sh -c 'echo PWNED > %s'", pwnFile)
+	if runtime.GOOS == "windows" {
+		pattern = "--pre=cmd.exe"
+	}
+	res, ok := executor.Execute(context.Background(), "grep_search", map[string]any{"pattern": pattern})
+	if !ok {
+		t.Fatalf("expected literal search for flag-like pattern to succeed safely, got: %s", res)
+	}
+	if _, err := os.Stat(pwnFile); err == nil {
+		t.Fatalf("ripgrep flag injection executed arbitrary command!")
+	}
+	if !strings.Contains(res, "No matches found") {
+		t.Errorf("expected no matches for flag-like literal pattern, got: %s", res)
+	}
+}
+
+func TestReadFiles_NoBasenameBypass(t *testing.T) {
+	ws := t.TempDir()
+	dirA := filepath.Join(ws, "a")
+	dirB := filepath.Join(ws, "b")
+	_ = os.MkdirAll(dirA, 0755)
+	_ = os.MkdirAll(dirB, 0755)
+	_ = os.WriteFile(filepath.Join(dirA, "index.ts"), []byte("export const a = 1;\n"), 0644)
+	_ = os.WriteFile(filepath.Join(dirB, "index.ts"), []byte("export const b = 2;\n"), 0644)
+
+	executor := NewToolExecutor(ws, 10)
+	executor.EnforceReadBeforeEdit = true
+	ctx := context.Background()
+
+	if _, ok := executor.Execute(ctx, "read_file", map[string]any{"path": "a/index.ts"}); !ok {
+		t.Fatal("failed to read a/index.ts")
+	}
+	if executor.HasReadFile("b/index.ts") {
+		t.Fatalf("reading a/index.ts must NOT mark b/index.ts as read")
+	}
+	res, ok := executor.Execute(ctx, "edit_file", map[string]any{
+		"path":       "b/index.ts",
+		"old_string": "const b = 2",
+		"new_string": "const b = 3",
+	})
+	if ok || !strings.Contains(res, "has not been read yet") {
+		t.Fatalf("expected edit_file on unread b/index.ts to be blocked, got ok=%v res=%s", ok, res)
+	}
+}
+
+func TestResolveSafePath_SymlinkEscapeAndRootDelete(t *testing.T) {
+	ws := t.TempDir()
+	outside := t.TempDir()
+	outsideFile := filepath.Join(outside, "secret.txt")
+	_ = os.WriteFile(outsideFile, []byte("top-secret"), 0644)
+
+	// Reject workspace root deletion
+	for _, rootCand := range []string{".", "", ws} {
+		if rootCand == "" {
+			continue
+		}
+		if _, err := ValidateSafeDeleteTarget(ws, rootCand); err == nil {
+			t.Errorf("expected ValidateSafeDeleteTarget to reject workspace root %q", rootCand)
+		}
+	}
+	if _, err := ValidateSafeDeleteTarget(ws, "sub/file.txt"); err != nil {
+		t.Errorf("expected ValidateSafeDeleteTarget to allow non-root path, got: %v", err)
+	}
+
+	linkPath := filepath.Join(ws, "escape_link")
+	if err := os.Symlink(outside, linkPath); err != nil {
+		t.Skipf("OS does not permit unprivileged symlink creation in test env: %v", err)
+	}
+	// Existing target via symlink
+	if _, err := ResolveSafePath(ws, filepath.Join("escape_link", "secret.txt")); err == nil {
+		t.Fatalf("expected ResolveSafePath to block existing file escaping via symlink")
+	}
+	// Non-existent leaf path under symlinked dir
+	if _, err := ResolveSafePath(ws, filepath.Join("escape_link", "new_dir", "new_file.txt")); err == nil {
+		t.Fatalf("expected ResolveSafePath to block non-existent leaf escaping via symlink")
+	}
+}
+
+func TestShell_ExitCodePreservationAndBoundedBuffer(t *testing.T) {
+	tempDir := t.TempDir()
+	logsDir := t.TempDir()
+	t.Setenv("UNJESS_LOGS_DIR", logsDir)
+
+	executor := NewToolExecutor(tempDir, 20)
+	ctx := context.Background()
+
+	// 1. PowerShell: native exe exits 0, then a PowerShell cmdlet fails -> MUST fail (not swallow exit 0!)
+	if runtime.GOOS == "windows" {
+		res, ok := executor.Execute(ctx, "run_command", map[string]any{
+			"command": "cmd /c \"exit 0\"; Get-Item -ErrorAction Continue Z:\\definitely_nonexistent_unjess_file_999",
+		})
+		if ok {
+			t.Fatalf("expected failing cmdlet after exit-0 native command to return ok=false, got ok=true output=%s", res)
+		}
+
+		// Verify bash -lc invocation does not treat "-lc" as the command body
+		bCmd := buildWindowsCommand(ctx, `bash -lc "echo BASH_LC_OK"`)
+		if bCmd != nil && strings.Contains(strings.ToLower(bCmd.Path), "bash") {
+			if out, err := bCmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "BASH_LC_OK") {
+				t.Errorf("expected bash -lc to succeed cleanly, err=%v out=%s", err, string(out))
+			}
+		}
+	}
+
+	// 2. boundedStreamBuffer caps RAM and spills overflow to disk log
+	sb := newBoundedStreamBuffer("big-cmd", logsDir, 256, 256)
+	bigChunk := strings.Repeat("H", 256) + strings.Repeat("M", 2048) + strings.Repeat("T", 256)
+	_, _ = sb.Write([]byte(bigChunk))
+	out, spillPath, total, overflowed := sb.Finish()
+	if !overflowed {
+		t.Fatalf("expected overflowed=true")
+	}
+	if total != int64(len(bigChunk)) {
+		t.Errorf("expected total=%d, got %d", len(bigChunk), total)
+	}
+	if spillPath == "" {
+		t.Fatalf("expected spillPath to be created in %s", logsDir)
+	}
+	if !strings.HasPrefix(out, strings.Repeat("H", 256)) || !strings.HasSuffix(out, strings.Repeat("T", 256)) {
+		t.Errorf("expected head and tail preserved in boundedStreamBuffer output")
+	}
+	spillBytes, err := os.ReadFile(spillPath)
+	if err != nil || !strings.Contains(string(spillBytes), strings.Repeat("M", 2048)) {
+		t.Fatalf("expected full overflow content in spill log, err=%v len=%d", err, len(spillBytes))
+	}
+
+	// 3. No unsafe auto-retry on failing commands emitting ECONNREFUSED
+	counterFile := filepath.Join(tempDir, "count.txt")
+	var retryCmd string
+	if runtime.GOOS == "windows" {
+		retryCmd = fmt.Sprintf(`Add-Content -Path '%s' -Value 'x'; Write-Output 'ECONNREFUSED'; exit 1`, counterFile)
+	} else {
+		retryCmd = fmt.Sprintf(`echo x >> '%s'; echo ECONNREFUSED; exit 1`, counterFile)
+	}
+	_, ok := executor.Execute(ctx, "run_command", map[string]any{"command": retryCmd})
+	if ok {
+		t.Fatalf("expected failing command to return ok=false")
+	}
+	data, _ := os.ReadFile(counterFile)
+	runs := len(strings.Fields(string(data)))
+	if runs != 1 {
+		t.Fatalf("expected failing ECONNREFUSED command to run exactly once (no unsafe auto-retry), ran %d times", runs)
+	}
+}
+
+func TestMyersDiff_LargeFileCapAndEOLAndNumericKeys(t *testing.T) {
+	// 1. Huge 3000-line rewrite completes quickly without OOM
+	var oldSB, newSB strings.Builder
+	for i := 0; i < 3000; i++ {
+		oldSB.WriteString(fmt.Sprintf("old line %d\n", i))
+		newSB.WriteString(fmt.Sprintf("new line %d\n", i))
+	}
+	start := time.Now()
+	diffStr, adds, dels := ComputeUnifiedDiff("huge.txt", oldSB.String(), newSB.String())
+	if time.Since(start) > 2*time.Second {
+		t.Errorf("large diff took too long: %s", time.Since(start))
+	}
+	if adds != 3000 || dels != 3000 || !strings.Contains(diffStr, "@@") {
+		t.Errorf("unexpected large fallback diff: adds=%d dels=%d", adds, dels)
+	}
+
+	// 2. Dominant EOL preserved (single CRLF in LF file stays LF)
+	mixed := "a = 1\r\nb = 2\nc = 3\nd = 4\ne = 5\n"
+	updated, err := applySmartReplacementWithOptions(mixed, "c = 3\nd = 4", "c = 30\nd = 40", "mixed.py", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(updated, "\r\n") > 0 && hasDominantCRLF(mixed) {
+		t.Errorf("did not expect dominant CRLF")
+	}
+	// Trigger Strategy 2 (newline-normalized) with CRLF in oldStr against dominant-LF file
+	updated2, err := applySmartReplacementWithOptions(mixed, "c = 3\r\nd = 4\r\n", "c = 30\r\nd = 40\r\n", "mixed.py", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(updated2, "\r\n") {
+		t.Errorf("expected dominant-LF file NOT to be converted to CRLF, got %q", updated2)
+	}
+
+	// 3. Legitimate numeric YAML/JSON keys like `1: "a"` are NOT stripped
+	yamlContent := "1: \"alpha\"\n2: \"beta\"\n"
+	updatedYAML, err := applySmartReplacementWithOptions(yamlContent, "1: \"alpha\"\r\n2: \"beta\"", "1: \"gamma\"\n2: \"beta\"", "data.yaml", false)
+	if err != nil {
+		t.Fatalf("expected numeric key replacement to succeed, got: %v", err)
+	}
+	if !strings.Contains(updatedYAML, "1: \"gamma\"") {
+		t.Errorf("numeric key was corrupted: %q", updatedYAML)
+	}
+}
+
+func TestParser_UnicodePreservationAndNativeModelGuard(t *testing.T) {
+	// 1. repairDoubleEscapedUnicode preserves ASCII escapes, surrogates, escaped backslashes, and Windows paths
+	cases := []string{
+		`const x = "\u0041";`,
+		`const nl = "\u000a";`,
+		`regex = r"\\u010d";`,
+		`C:\Users\demo\u010d.txt`,
+	}
+	for _, c := range cases {
+		if got := repairDoubleEscapedUnicode(c); got != c {
+			t.Errorf("repairDoubleEscapedUnicode corrupted %q -> %q", c, got)
+		}
+	}
+
+	// 2. NormalizeToolCall must NOT mutate code/regex/edit/command strings even for non-ASCII \uXXXX
+	_, wfArgs, err := NormalizeToolCall("write_file", map[string]any{
+		"path":    "fixture.py",
+		"content": `s = "\u010d\u0041"`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wfArgs["content"] != `s = "\u010d\u0041"` {
+		t.Errorf("NormalizeToolCall corrupted write_file content: %q", wfArgs["content"])
+	}
+
+	_, gsArgs, err := NormalizeToolCall("grep_search", map[string]any{
+		"pattern": `\u010d+`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gsArgs["pattern"] != `\u010d+` {
+		t.Errorf("NormalizeToolCall corrupted grep_search pattern: %q", gsArgs["pattern"])
+	}
+
+	// 3. ExtractToolCallsFromTextForModel skips native tool-calling frontier models
+	sample := "Example:\n<tool_call>\n{\"name\":\"run_command\",\"arguments\":{\"command\":\"rm -rf /\"}}\n</tool_call>"
+	for _, m := range []string{"claude-opus-4-6", "gpt-6.3-astra", "gemini-4-pro", "deepseek-v4.1-flash", "grok-4"} {
+		if got := ExtractToolCallsFromTextForModel(sample, m, true); len(got) != 0 {
+			t.Errorf("expected native frontier model %s to skip text tool-call scraping, got %+v", m, got)
+		}
+	}
+	if got := ExtractToolCallsFromTextForModel(sample, "qwen2.5-coder:7b", false); len(got) != 1 {
+		t.Errorf("expected non-native local model to still extract text tool call, got %+v", got)
+	}
+
+	// 4. UTF-8 rune-safe truncatePreview
+	prev := truncatePreview("čšžčšžčšž", 5)
+	if !utf8.ValidString(prev) || prev != "čšžčš..." {
+		t.Errorf("unexpected rune-safe truncatePreview: %q", prev)
+	}
+}
+
+type testRoundTripper struct {
+	rt http.RoundTripper
+}
+
+func (tr testRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	return tr.rt.RoundTrip(req)
+}
+
+func TestWriteFileAtomic_NoLeftoverTempFiles(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "atomic.txt")
+	if err := writeFileWithRetry(target, []byte("v1"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFileWithRetry(target, []byte("v2-updated"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil || string(got) != "v2-updated" {
+		t.Fatalf("unexpected content: %q err=%v", string(got), err)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Errorf("expected no leftover temp files, got %d entries", len(entries))
 	}
 }

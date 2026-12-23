@@ -372,23 +372,138 @@ func (s *Server) handleSecurityDuel(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func findConvInState(state map[string]any, convID string) (map[string]any, string) {
+	if state == nil {
+		return nil, convID
+	}
+	resolved := strings.TrimSpace(convID)
+	if resolved == "" {
+		resolved, _ = state["active_conversation_id"].(string)
+	}
+	convs, _ := state["conversations"].([]any)
+	for _, c := range convs {
+		if cm, ok := c.(map[string]any); ok {
+			if id, _ := cm["id"].(string); id == resolved {
+				return cm, resolved
+			}
+		}
+	}
+	return nil, resolved
+}
+
+func estimateConvContextTokens(conv map[string]any) (tokens int, compactedUpTo int) {
+	if conv == nil {
+		return 0, 0
+	}
+	compactedUpTo = getInt(conv, "compacted_up_to")
+	summary, _ := conv["compacted_summary"].(string)
+	chars := len(summary)
+	turns, _ := conv["turns"].([]any)
+	if compactedUpTo < 0 || compactedUpTo > len(turns) {
+		compactedUpTo = 0
+	}
+	for i := compactedUpTo; i < len(turns); i++ {
+		tm, ok := turns[i].(map[string]any)
+		if !ok {
+			continue
+		}
+		if txt, ok := tm["text"].(string); ok {
+			chars += len(txt)
+		}
+		if th, ok := tm["thinking"].(string); ok {
+			chars += len(th)
+		}
+		tcs, ok := tm["tool_calls"].([]any)
+		if !ok {
+			tcs, _ = tm["toolCalls"].([]any)
+		}
+		if len(tcs) > 0 {
+			if b, err := json.Marshal(tcs); err == nil {
+				chars += len(b)
+			}
+		}
+	}
+	return chars / 4, compactedUpTo
+}
+
 func (s *Server) handleCompact(w http.ResponseWriter, r *http.Request) {
+	convID := r.PathValue("id")
+	if convID == "" && strings.HasPrefix(r.URL.Path, "/api/harness/conversations/") && strings.HasSuffix(r.URL.Path, "/compact") {
+		p := strings.TrimPrefix(r.URL.Path, "/api/harness/conversations/")
+		p = strings.TrimSuffix(p, "/compact")
+		convID = strings.Trim(p, "/")
+	}
+	if convID == "" {
+		convID = r.URL.Query().Get("conv_id")
+	}
+	if convID == "" {
+		convID = r.URL.Query().Get("conversation_id")
+	}
+	if convID == "" {
+		convID = r.URL.Query().Get("id")
+	}
+
 	var body map[string]any
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 	}
+	if convID == "" {
+		convID = getString(body, "conv_id", "conversation_id", "id")
+	}
 
-	convID := getString(body, "conv_id", "conversation_id", "id")
+	beforeConv, resolvedID := findConvInState(s.Harness.GetFullStatePayload(), convID)
+	beforeTokens, prevCompactedUpTo := estimateConvContextTokens(beforeConv)
+
 	conv, err := s.Harness.CompactConversation(convID)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":       "ok",
-		"conversation": conv,
-	})
+	afterConv, afterResolvedID := findConvInState(s.Harness.GetFullStatePayload(), convID)
+	if afterConv == nil {
+		afterConv = conv
+	}
+	if afterResolvedID != "" {
+		resolvedID = afterResolvedID
+	}
+	afterTokens, compactedUpTo := estimateConvContextTokens(afterConv)
+	savedTokens := beforeTokens - afterTokens
+	if savedTokens < 0 {
+		savedTokens = 0
+	}
+
+	if convMode, ok := conv["compaction_mode"].(string); !ok || convMode == "" {
+		if cm, ok := conv["compacted_mode"].(string); ok && cm != "" {
+			conv["compaction_mode"] = cm
+		}
+	}
+	compactionMode, _ := conv["compaction_mode"].(string)
+	summaryLen := getInt(conv, "summary_len")
+	if summaryLen == 0 {
+		if sm, ok := afterConv["compacted_summary"].(string); ok {
+			summaryLen = len(sm)
+		}
+	}
+	resp := map[string]any{
+		"status":          "ok",
+		"conv_id":         resolvedID,
+		"compacted":       compactedUpTo > prevCompactedUpTo,
+		"before_tokens":   beforeTokens,
+		"after_tokens":    afterTokens,
+		"saved_tokens":    savedTokens,
+		"compacted_up_to": compactedUpTo,
+		"compaction_mode": compactionMode,
+		"summary_len":     summaryLen,
+		"conversation":    conv,
+	}
+	if b1Before := getInt(conv, "before_tokens"); b1Before > 0 {
+		resp["before_tokens"] = b1Before
+	}
+	if b1After := getInt(conv, "after_tokens"); b1After > 0 {
+		resp["after_tokens"] = b1After
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleListBackgroundTasks(w http.ResponseWriter, r *http.Request) {

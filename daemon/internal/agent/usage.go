@@ -12,7 +12,11 @@ import (
 	"sync"
 	"time"
 
+	"unjess-daemon/internal/mcp"
 	"unjess-daemon/internal/memory"
+	"unjess-daemon/internal/modelreg"
+	"unjess-daemon/internal/skills"
+	"unjess-daemon/internal/tools"
 )
 
 // UsageRecord tracks token consumption and estimated cost for an agent or subagent turn.
@@ -92,148 +96,34 @@ func saveUsageLedgerLocked(records []UsageRecord) error {
 	return os.WriteFile(filePath, data, 0644)
 }
 
-// EstimateModelCostUSD returns estimated cost in USD along with input and output rates per 1M tokens.
+// EstimateModelCostUSD returns estimated cost in USD along with input and output rates per 1M tokens,
+// backed strictly by modelreg (local ollama/llamacpp/lmstudio = $0, DeepSeek, GPT-6 cliff, Claude 5.5/5.6, Gemini 4).
 func EstimateModelCostUSD(model, provider string, inputTokens, outputTokens int) (costUSD float64, inputRatePer1M float64, outputRatePer1M float64) {
-	lowerModel := strings.ToLower(model)
-	lowerProvider := strings.ToLower(provider)
-
-	// Local Ollama models (free)
-	if lowerProvider == "ollama" && !strings.HasSuffix(lowerModel, ":cloud") {
-		return 0.0, 0.0, 0.0
-	}
-
-	switch {
-	case strings.Contains(lowerModel, "claude-opus-5-5") || strings.Contains(lowerModel, "claude-opus-5.5"):
-		inputRatePer1M = 4.00
-		outputRatePer1M = 20.00
-	case strings.Contains(lowerModel, "claude-sonnet-5-5") || strings.Contains(lowerModel, "claude-sonnet-5.5"):
-		inputRatePer1M = 2.00
-		outputRatePer1M = 10.00
-	case strings.Contains(lowerModel, "claude-haiku-5-5") || strings.Contains(lowerModel, "claude-haiku-5.5"):
-		inputRatePer1M = 0.10
-		outputRatePer1M = 0.50
-	case strings.Contains(lowerModel, "claude-opus"):
-		inputRatePer1M = 15.00
-		outputRatePer1M = 75.00
-	case strings.Contains(lowerModel, "claude-sonnet"):
-		inputRatePer1M = 3.00
-		outputRatePer1M = 15.00
-	case strings.Contains(lowerModel, "claude-haiku"):
-		inputRatePer1M = 0.80
-		outputRatePer1M = 4.00
-	case strings.Contains(lowerModel, "gpt-6.3") || strings.Contains(lowerModel, "gpt-6-astra") || strings.Contains(lowerModel, "astra"):
-		inputRatePer1M = 16.00
-		outputRatePer1M = 50.00
-	case strings.Contains(lowerModel, "gemini-4-carbon") || strings.Contains(lowerModel, "gemini-4-neon") || strings.Contains(lowerModel, "gemini-4-argon") || strings.Contains(lowerModel, "gemini-2.5-pro") || (strings.Contains(lowerModel, "gemini") && strings.Contains(lowerModel, "pro")):
-		inputRatePer1M = 1.25
-		outputRatePer1M = 10.00
-	case strings.Contains(lowerModel, "gemini-3.8-flash") || (strings.Contains(lowerModel, "gemini") && strings.Contains(lowerModel, "flash")):
-		inputRatePer1M = 0.15
-		outputRatePer1M = 0.60
-	case strings.HasPrefix(lowerModel, "gpt-5") || strings.HasPrefix(lowerModel, "o3") || strings.Contains(lowerModel, "gpt-5") || strings.Contains(lowerModel, "o3"):
-		inputRatePer1M = 2.50
-		outputRatePer1M = 10.00
-	case strings.Contains(lowerModel, "qwen3.8-max") || (strings.Contains(lowerModel, "qwen") && strings.Contains(lowerModel, "max")):
-		inputRatePer1M = 1.60
-		outputRatePer1M = 6.40
-	case strings.Contains(lowerModel, "qwen3.8-flash") || (strings.Contains(lowerModel, "qwen") && (strings.Contains(lowerModel, "flash") || strings.Contains(lowerModel, "plus"))):
-		inputRatePer1M = 0.15
-		outputRatePer1M = 0.60
-	case strings.Contains(lowerModel, "kimi"):
-		inputRatePer1M = 1.00
-		outputRatePer1M = 3.00
-	case strings.HasSuffix(lowerModel, ":cloud"):
-		inputRatePer1M = 0.40
-		outputRatePer1M = 1.20
-	default:
-		inputRatePer1M = 1.00
-		outputRatePer1M = 3.00
-	}
-
-	costUSD = (float64(inputTokens)/1000000.0)*inputRatePer1M + (float64(outputTokens)/1000000.0)*outputRatePer1M
+	resolvedProv := modelreg.DetectProvider(model, provider)
+	costUSD, _, inputRatePer1M, outputRatePer1M = modelreg.CalcCost(resolvedProv, model, inputTokens, outputTokens, 0, 0)
 	return costUSD, inputRatePer1M, outputRatePer1M
 }
 
-// EstimateModelCostWithCacheUSD calculates cache-aware cost and estimated savings from prompt caching.
-// inputTokens is total prompt tokens (including cacheReadTokens and cacheWriteTokens).
+// EstimateModelCostWithCacheUSD calculates cache-aware cost and estimated savings from prompt caching
+// using modelreg as the single source of truth.
 func EstimateModelCostWithCacheUSD(model, provider string, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens int) (costUSD, savedUSD, inputRatePer1M, outputRatePer1M float64) {
-	baseCost, inRate, outRate := EstimateModelCostUSD(model, provider, inputTokens, outputTokens)
-	if inRate <= 0 || (cacheReadTokens <= 0 && cacheWriteTokens <= 0) {
-		return baseCost, 0.0, inRate, outRate
-	}
-
-	lower := strings.ToLower(model)
-	readMult := 0.10
-	writeMult := 1.00
-	switch {
-	case strings.Contains(lower, "claude-opus-5-5") || strings.Contains(lower, "claude-opus-5.5") ||
-		strings.Contains(lower, "claude-sonnet-5-5") || strings.Contains(lower, "claude-sonnet-5.5") ||
-		strings.Contains(lower, "claude-haiku-5-5") || strings.Contains(lower, "claude-haiku-5.5"):
-		readMult = 0.05
-		writeMult = 1.25
-	case strings.Contains(lower, "claude"):
-		readMult = 0.10
-		writeMult = 1.25
-	case strings.Contains(lower, "gemini"):
-		readMult = 0.25
-		writeMult = 1.00
-	}
-
-	if cacheReadTokens < 0 {
-		cacheReadTokens = 0
-	}
-	if cacheWriteTokens < 0 {
-		cacheWriteTokens = 0
-	}
-	uncachedIn := inputTokens - cacheReadTokens - cacheWriteTokens
-	if uncachedIn < 0 {
-		uncachedIn = 0
-	}
-
-	actualInCost := (float64(uncachedIn)/1000000.0)*inRate +
-		(float64(cacheReadTokens)/1000000.0)*(inRate*readMult) +
-		(float64(cacheWriteTokens)/1000000.0)*(inRate*writeMult)
-	outCost := (float64(outputTokens) / 1000000.0) * outRate
-	costUSD = actualInCost + outCost
-	savedUSD = baseCost - costUSD
-	if savedUSD < 0 {
-		savedUSD = 0
-	}
-	return costUSD, savedUSD, inRate, outRate
+	resolvedProv := modelreg.DetectProvider(model, provider)
+	return modelreg.CalcCost(resolvedProv, model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens)
 }
 
-// GetModelContextLimit determines model context window limit in tokens.
+// GetModelContextLimit determines model context window limit in tokens via modelreg.
 func GetModelContextLimit(model string, override int) int {
-	if override > 0 {
-		return override
-	}
-	lower := strings.ToLower(model)
-	switch {
-	case strings.Contains(lower, "gemini") ||
-		strings.Contains(lower, "claude-opus-5-5") || strings.Contains(lower, "claude-opus-5.5") ||
-		strings.Contains(lower, "claude-sonnet-5-5") || strings.Contains(lower, "claude-sonnet-5.5") ||
-		strings.Contains(lower, "claude-haiku-5-5") || strings.Contains(lower, "claude-haiku-5.5") ||
-		strings.Contains(lower, "gpt-6") || strings.Contains(lower, "astra") ||
-		strings.Contains(lower, "qwen4") || strings.Contains(lower, "qwen3.8-flash") ||
-		strings.Contains(lower, "deepseek-v4") || strings.Contains(lower, "deepseek-flash") || strings.Contains(lower, "dsflash") ||
-		strings.Contains(lower, "glm-5.3") || strings.Contains(lower, "kimi-k3") ||
-		strings.Contains(lower, "mistral-large-4") || strings.Contains(lower, "minimax-m2.7") ||
-		strings.Contains(lower, "grok-4.3") || strings.Contains(lower, "grok-4.20"):
-		return 1000000
-	case strings.Contains(lower, "grok-4.7") || strings.Contains(lower, "grok-4.5"):
-		return 500000
-	case strings.Contains(lower, "deepseek-r1") || strings.Contains(lower, "qwen3") || strings.Contains(lower, "kimi") || strings.Contains(lower, "glm-5") || strings.Contains(lower, "grok-4") || strings.HasSuffix(lower, ":cloud"):
-		return 262144
-	case strings.Contains(lower, "claude") || strings.Contains(lower, "gpt-5") || strings.Contains(lower, "o3") || strings.Contains(lower, "o4"):
-		return 200000
-	case strings.Contains(lower, "qwen"):
-		return 131072
-	default:
-		return 32768
-	}
+	return GetModelContextLimitForProvider("", model, override)
+}
+
+// GetModelContextLimitForProvider determines model context window limit in tokens with explicit provider hint.
+func GetModelContextLimitForProvider(provider, model string, override int) int {
+	resolvedProv := modelreg.DetectProvider(model, provider)
+	return modelreg.ContextWindow(resolvedProv, model, override)
 }
 
 // RecordUsage appends a new usage record to the local usage ledger.
+// Lock invariant: callers MUST NOT hold hm.mu when calling RecordUsage.
 func (hm *HarnessManager) RecordUsage(rec UsageRecord) {
 	usageLedgerMu.Lock()
 	defer usageLedgerMu.Unlock()
@@ -243,42 +133,60 @@ func (hm *HarnessManager) RecordUsage(rec UsageRecord) {
 	_ = saveUsageLedgerLocked(records)
 }
 
-// ensureUsageBackfilledLocked scans existing conversations to seed missing historical turns into the ledger.
-func (hm *HarnessManager) ensureUsageBackfilledLocked(records []UsageRecord) []UsageRecord {
-	seenConvs := make(map[string]bool)
-	for _, r := range records {
-		seenConvs[r.ConvID] = true
+type convBackfillTurn struct {
+	Role     string
+	TextLen  int
+	ThinkLen int
+	ToolLen  int
+	InTok    int
+	OutTok   int
+}
+
+type convBackfillSnapshot struct {
+	ID        string
+	Model     string
+	Provider  string
+	Workspace string
+	Timestamp int64
+	Turns     []convBackfillTurn
+}
+
+// snapshotConversationsForBackfill reads conversation metadata under hm.mu.RLock()
+// BEFORE acquiring usageLedgerMu, permanently eliminating the AB-BA deadlock.
+func (hm *HarnessManager) snapshotConversationsForBackfill() ([]convBackfillSnapshot, string) {
+	hm.mu.RLock()
+	defer hm.mu.RUnlock()
+
+	activeConvID, _ := hm.state["active_conversation_id"].(string)
+	defaultModel := modelreg.DefaultModel
+	defaultProvider := ""
+	if hm.settings != nil {
+		if strings.TrimSpace(hm.settings.Model) != "" {
+			defaultModel = hm.settings.Model
+		}
+		defaultProvider = hm.settings.Provider
 	}
 
-	hm.mu.RLock()
 	convs, _ := hm.state["conversations"].([]any)
-	hm.mu.RUnlock()
-
-	var newRecords []UsageRecord
+	snaps := make([]convBackfillSnapshot, 0, len(convs))
 	for _, c := range convs {
 		cm, ok := c.(map[string]any)
 		if !ok {
 			continue
 		}
 		cID := fmt.Sprint(cm["id"])
-		if cID == "" || seenConvs[cID] {
+		if cID == "" || cID == "<nil>" {
 			continue
 		}
-		seenConvs[cID] = true
-
-		cModel := fmt.Sprint(cm["model"])
+		cModel := strings.TrimSpace(fmt.Sprint(cm["model"]))
 		if cModel == "" || cModel == "<nil>" {
-			if hm.settings != nil {
-				cModel = hm.settings.Model
-			} else {
-				cModel = "claude-sonnet-3-5"
-			}
+			cModel = defaultModel
 		}
-		cProvider := ""
-		if hm.settings != nil {
-			cProvider = hm.settings.Provider
-		}
+		cProvider := modelreg.DetectProvider(cModel, defaultProvider)
 		cWS := fmt.Sprint(cm["workspace"])
+		if cWS == "<nil>" {
+			cWS = ""
+		}
 		ts := getInt64(cm["updated_at"])
 		if ts == 0 {
 			ts = getInt64(cm["created_at"])
@@ -288,7 +196,8 @@ func (hm *HarnessManager) ensureUsageBackfilledLocked(records []UsageRecord) []U
 		}
 
 		turns, _ := cm["turns"].([]any)
-		for idx, t := range turns {
+		turnSnaps := make([]convBackfillTurn, 0, len(turns))
+		for _, t := range turns {
 			tm, ok := t.(map[string]any)
 			if !ok {
 				continue
@@ -297,43 +206,97 @@ func (hm *HarnessManager) ensureUsageBackfilledLocked(records []UsageRecord) []U
 			if role != "agent" {
 				continue
 			}
-
-			text := fmt.Sprint(tm["text"])
-			thinking := fmt.Sprint(tm["thinking"])
-			var toolLen int
-			if tcs, ok := tm["tool_calls"].([]any); ok {
+			text := ""
+			if s, ok := tm["text"].(string); ok {
+				text = s
+			}
+			thinking := ""
+			if s, ok := tm["thinking"].(string); ok {
+				thinking = s
+			}
+			toolLen := 0
+			// Check camelCase "toolCalls" (actual persisted key in turn_finalize.go) first, then legacy "tool_calls".
+			if tcs, ok := tm["toolCalls"].([]any); ok {
 				for _, tc := range tcs {
+					if b, err := json.Marshal(tc); err == nil {
+						toolLen += len(b)
+					}
+				}
+			} else if tcsTyped, ok := tm["toolCalls"].([]tools.ToolCallRecord); ok {
+				for _, tc := range tcsTyped {
+					if b, err := json.Marshal(tc); err == nil {
+						toolLen += len(b)
+					}
+				}
+			} else if tcsLegacy, ok := tm["tool_calls"].([]any); ok {
+				for _, tc := range tcsLegacy {
 					if b, err := json.Marshal(tc); err == nil {
 						toolLen += len(b)
 					}
 				}
 			}
 
-			inTokens := 0
-			outTokens := 0
-
+			var inTok, outTok int
 			if stats, ok := tm["stats"].(map[string]any); ok {
-				inTokens = getInt(stats, "tokens_in")
-				outTokens = getInt(stats, "tokens_out")
+				inTok = getInt(stats, "tokens_in")
+				outTok = getInt(stats, "tokens_out")
 			}
+			turnSnaps = append(turnSnaps, convBackfillTurn{
+				Role:     role,
+				TextLen:  len(text),
+				ThinkLen: len(thinking),
+				ToolLen:  toolLen,
+				InTok:    inTok,
+				OutTok:   outTok,
+			})
+		}
+
+		snaps = append(snaps, convBackfillSnapshot{
+			ID:        cID,
+			Model:     cModel,
+			Provider:  cProvider,
+			Workspace: cWS,
+			Timestamp: ts,
+			Turns:     turnSnaps,
+		})
+	}
+	return snaps, activeConvID
+}
+
+// ensureUsageBackfilledFromSnapshotsLocked seeds missing historical turns into the ledger.
+// MUST be called with usageLedgerMu held; NEVER acquires hm.mu.
+func ensureUsageBackfilledFromSnapshotsLocked(records []UsageRecord, snaps []convBackfillSnapshot) []UsageRecord {
+	seenConvs := make(map[string]bool, len(records))
+	for _, r := range records {
+		seenConvs[r.ConvID] = true
+	}
+
+	var newRecords []UsageRecord
+	for _, cs := range snaps {
+		if cs.ID == "" || seenConvs[cs.ID] {
+			continue
+		}
+		seenConvs[cs.ID] = true
+		for idx, ts := range cs.Turns {
+			inTokens := ts.InTok
+			outTokens := ts.OutTok
 			if inTokens == 0 {
 				inTokens = 2500
 			}
 			if outTokens == 0 {
-				outTokens = (len(text) + len(thinking) + toolLen) / 4
+				outTokens = (ts.TextLen + ts.ThinkLen + ts.ToolLen) / 4
 				if outTokens < 20 {
 					outTokens = 20
 				}
 			}
-
-			cost, _, _ := EstimateModelCostUSD(cModel, cProvider, inTokens, outTokens)
+			cost, _, _ := EstimateModelCostUSD(cs.Model, cs.Provider, inTokens, outTokens)
 			newRecords = append(newRecords, UsageRecord{
-				ID:           fmt.Sprintf("backfill_%s_%d", cID, idx),
-				Timestamp:    ts,
-				ConvID:       cID,
-				Workspace:    cWS,
-				Model:        cModel,
-				Provider:     cProvider,
+				ID:           fmt.Sprintf("backfill_%s_%d", cs.ID, idx),
+				Timestamp:    cs.Timestamp,
+				ConvID:       cs.ID,
+				Workspace:    cs.Workspace,
+				Model:        cs.Model,
+				Provider:     cs.Provider,
 				InputTokens:  inTokens,
 				OutputTokens: outTokens,
 				TotalTokens:  inTokens + outTokens,
@@ -346,7 +309,6 @@ func (hm *HarnessManager) ensureUsageBackfilledLocked(records []UsageRecord) []U
 		records = append(records, newRecords...)
 		_ = saveUsageLedgerLocked(records)
 	}
-
 	return records
 }
 
@@ -397,20 +359,19 @@ func (b *usageBucket) toMap() map[string]any {
 	}
 }
 
-// GetUsageSummary returns bucketed usage metrics and clean markdown breakdown.
+// GetUsageSummary returns bucketed usage metrics and clean ASCII markdown breakdown.
 func (hm *HarnessManager) GetUsageSummary(convID string) map[string]any {
+	// Strict lock order: snapshot hm.mu FIRST, release hm.mu, THEN lock usageLedgerMu.
+	snaps, activeConvID := hm.snapshotConversationsForBackfill()
+
 	usageLedgerMu.Lock()
 	records, _ := loadUsageLedgerLocked()
-	records = hm.ensureUsageBackfilledLocked(records)
+	records = ensureUsageBackfilledFromSnapshotsLocked(records, snaps)
 	usageLedgerMu.Unlock()
 
 	targetConvID := strings.TrimSpace(convID)
 	if targetConvID == "" {
-		hm.mu.RLock()
-		if actID, ok := hm.state["active_conversation_id"].(string); ok {
-			targetConvID = actID
-		}
-		hm.mu.RUnlock()
+		targetConvID = activeConvID
 	}
 
 	now := time.Now()
@@ -486,28 +447,26 @@ func (hm *HarnessManager) GetUsageSummary(convID string) map[string]any {
 
 	var sb strings.Builder
 	sb.WriteString("# Token and Cost Usage Report\n\n")
-	sb.WriteString("| Scope | Turns | Input Tokens | Output Tokens | Total Tokens | Est. Cost (USD) |\n")
-	sb.WriteString("|---|---|---|---|---|---|\n")
-	sb.WriteString(fmt.Sprintf("| Active Session | %d | %s | %s | %s | $%.4f |\n",
-		sessionBucket.TurnsCount, formatNumber(sessionBucket.InputTokens), formatNumber(sessionBucket.OutputTokens), formatNumber(sessionBucket.TotalTokens), sessionBucket.CostUSD))
-	sb.WriteString(fmt.Sprintf("| Today | %d | %s | %s | %s | $%.4f |\n",
-		dayBucket.TurnsCount, formatNumber(dayBucket.InputTokens), formatNumber(dayBucket.OutputTokens), formatNumber(dayBucket.TotalTokens), dayBucket.CostUSD))
-	sb.WriteString(fmt.Sprintf("| Last 7 Days | %d | %s | %s | %s | $%.4f |\n",
-		weekBucket.TurnsCount, formatNumber(weekBucket.InputTokens), formatNumber(weekBucket.OutputTokens), formatNumber(weekBucket.TotalTokens), weekBucket.CostUSD))
-	sb.WriteString(fmt.Sprintf("| Last 30 Days | %d | %s | %s | %s | $%.4f |\n",
-		monthBucket.TurnsCount, formatNumber(monthBucket.InputTokens), formatNumber(monthBucket.OutputTokens), formatNumber(monthBucket.TotalTokens), monthBucket.CostUSD))
-	sb.WriteString(fmt.Sprintf("| Past Year | %d | %s | %s | %s | $%.4f |\n",
-		yearBucket.TurnsCount, formatNumber(yearBucket.InputTokens), formatNumber(yearBucket.OutputTokens), formatNumber(yearBucket.TotalTokens), yearBucket.CostUSD))
-	sb.WriteString(fmt.Sprintf("| All Time | %d | %s | %s | %s | $%.4f |\n",
-		allTimeBucket.TurnsCount, formatNumber(allTimeBucket.InputTokens), formatNumber(allTimeBucket.OutputTokens), formatNumber(allTimeBucket.TotalTokens), allTimeBucket.CostUSD))
+	sb.WriteString("| Scope | Turns | Input Tokens | Output Tokens | Cache Hit % | Cache Saved | Total Tokens | Est. Cost (USD) |\n")
+	sb.WriteString("|---|---|---|---|---|---|---|---|\n")
+	writeRow := func(label string, b usageBucket) {
+		sb.WriteString(fmt.Sprintf("| %s | %d | %s | %s | %.1f%% | $%.4f | %s | $%.4f |\n",
+			label, b.TurnsCount, formatNumber(b.InputTokens), formatNumber(b.OutputTokens), b.cacheHitPct(), b.CacheSavedUSD, formatNumber(b.TotalTokens), b.CostUSD))
+	}
+	writeRow("Active Session", sessionBucket)
+	writeRow("Today", dayBucket)
+	writeRow("Last 7 Days", weekBucket)
+	writeRow("Last 30 Days", monthBucket)
+	writeRow("Past Year", yearBucket)
+	writeRow("All Time", allTimeBucket)
 
 	if len(byModel) > 0 {
 		sb.WriteString("\n### Breakdown by Model\n")
-		sb.WriteString("| Model | Provider | Turns | Total Tokens | Est. Cost (USD) |\n")
-		sb.WriteString("|---|---|---|---|---|\n")
+		sb.WriteString("| Model | Provider | Turns | Cache Hit % | Cache Saved | Total Tokens | Est. Cost (USD) |\n")
+		sb.WriteString("|---|---|---|---|---|---|---|\n")
 		for _, m := range byModel {
-			sb.WriteString(fmt.Sprintf("| `%s` | %s | %d | %s | $%.4f |\n",
-				m["model"], m["provider"], m["turns_count"], formatNumber(m["total_tokens"].(int)), m["cost_usd"].(float64)))
+			sb.WriteString(fmt.Sprintf("| `%s` | %s | %d | %.1f%% | $%.4f | %s | $%.4f |\n",
+				m["model"], m["provider"], m["turns_count"], m["cache_hit_pct"].(float64), m["cache_saved_usd"].(float64), formatNumber(m["total_tokens"].(int)), m["cost_usd"].(float64)))
 		}
 	}
 
@@ -538,11 +497,118 @@ func (hm *HarnessManager) GetContextUsage(convID string) map[string]any {
 	return hm.GetContextUsageWithModel(convID, "")
 }
 
-// GetContextUsageWithModel analyzes context window capacity with an optional active model override.
-func (hm *HarnessManager) GetContextUsageWithModel(convID string, modelOverride string) map[string]any {
-	hm.mu.Lock()
-	defer hm.mu.Unlock()
+func extractTurnToolCallTokens(tm map[string]any) int {
+	var tok int
+	if tcs, ok := tm["toolCalls"].([]any); ok {
+		for _, tc := range tcs {
+			if b, err := json.Marshal(tc); err == nil {
+				tok += len(b) / 4
+			}
+		}
+		return tok
+	}
+	if tcsTyped, ok := tm["toolCalls"].([]tools.ToolCallRecord); ok {
+		for _, tc := range tcsTyped {
+			if b, err := json.Marshal(tc); err == nil {
+				tok += len(b) / 4
+			}
+		}
+		return tok
+	}
+	if tcsLegacy, ok := tm["tool_calls"].([]any); ok {
+		for _, tc := range tcsLegacy {
+			if b, err := json.Marshal(tc); err == nil {
+				tok += len(b) / 4
+			}
+		}
+	}
+	return tok
+}
 
+func computeConversationTurnTokens(cm map[string]any) (userTok, agentTok, toolOutTok, attachTok, summaryTok, turnsCount int, lastUserPrompt string) {
+	if cm == nil {
+		return 0, 0, 0, 0, 0, 0, ""
+	}
+	turns, _ := cm["turns"].([]any)
+	turnsCount = len(turns)
+
+	startIdx := 0
+	switch v := cm["compacted_up_to"].(type) {
+	case int:
+		startIdx = v
+	case int64:
+		startIdx = int(v)
+	case float64:
+		startIdx = int(v)
+	}
+	if startIdx < 0 || startIdx > len(turns) {
+		startIdx = 0
+	}
+	if summary, _ := cm["compacted_summary"].(string); strings.TrimSpace(summary) != "" {
+		summaryTok = len(summary) / 4
+	}
+
+	for i := startIdx; i < len(turns); i++ {
+		tm, ok := turns[i].(map[string]any)
+		if !ok {
+			continue
+		}
+		role := fmt.Sprint(tm["role"])
+		text := ""
+		if s, ok := tm["text"].(string); ok {
+			text = s
+		}
+		thinking := ""
+		if s, ok := tm["thinking"].(string); ok {
+			thinking = s
+		}
+		if imgs, ok := tm["images"].([]any); ok && len(imgs) > 0 {
+			attachTok += len(imgs) * 1024
+		}
+		if atts, ok := tm["attachments"].([]any); ok && len(atts) > 0 {
+			if b, err := json.Marshal(atts); err == nil {
+				attachTok += len(b) / 4
+			}
+		}
+		if role == "user" {
+			userTok += len(text) / 4
+			if strings.TrimSpace(text) != "" {
+				lastUserPrompt = strings.TrimSpace(text)
+			}
+		} else {
+			agentTok += (len(text) + len(thinking)) / 4
+			toolOutTok += extractTurnToolCallTokens(tm)
+		}
+	}
+	return userTok, agentTok, toolOutTok, attachTok, summaryTok, turnsCount, lastUserPrompt
+}
+
+func resolveLatestConvModelRO(cm map[string]any) string {
+	if cm == nil {
+		return ""
+	}
+	if turns, ok := cm["turns"].([]any); ok {
+		for i := len(turns) - 1; i >= 0; i-- {
+			if tm, ok := turns[i].(map[string]any); ok {
+				m := strings.TrimSpace(fmt.Sprint(tm["model"]))
+				if m != "" && m != "<nil>" && m != "system" {
+					return m
+				}
+			}
+		}
+	}
+	m := strings.TrimSpace(fmt.Sprint(cm["model"]))
+	if m != "" && m != "<nil>" {
+		return m
+	}
+	return ""
+}
+
+// GetContextUsageWithModel analyzes real context window capacity and breakdown without mutating state.
+// Reads real live telemetry when a turn is running for targetConvID so Popover and Details modal ALWAYS match.
+func (hm *HarnessManager) GetContextUsageWithModel(convID string, modelOverride string) map[string]any {
+	// Strict read-only snapshot under hm.mu.RLock() — NEVER mutates targetConv["model"] during GET.
+	hm.mu.RLock()
 	targetConvID := strings.TrimSpace(convID)
 	if targetConvID == "" {
 		if actID, ok := hm.state["active_conversation_id"].(string); ok {
@@ -565,53 +631,44 @@ func (hm *HarnessManager) GetContextUsageWithModel(convID string, modelOverride 
 		}
 	}
 
-	resolveLatestConvModel := func(cm map[string]any) string {
-		if cm == nil {
-			return ""
+	defaultModel := modelreg.DefaultModel
+	defaultProvider := ""
+	override := 0
+	turnMode := hm.agentMode
+	if hm.settings != nil {
+		if strings.TrimSpace(hm.settings.Model) != "" {
+			defaultModel = strings.TrimSpace(hm.settings.Model)
 		}
-		if turns, ok := cm["turns"].([]any); ok {
-			for i := len(turns) - 1; i >= 0; i-- {
-				if tm, ok := turns[i].(map[string]any); ok {
-					m := strings.TrimSpace(fmt.Sprint(tm["model"]))
-					if m != "" && m != "<nil>" && m != "system" {
-						return m
-					}
-				}
+		defaultProvider = hm.settings.Provider
+		override = hm.settings.ContextWindowOverride
+		if turnMode == "" {
+			if hm.settings.ConfirmCommands {
+				turnMode = "Supervised"
+			} else {
+				turnMode = "Coding"
 			}
 		}
-		m := strings.TrimSpace(fmt.Sprint(cm["model"]))
-		if m != "" && m != "<nil>" {
-			return m
-		}
-		return ""
+	}
+	if turnMode == "" {
+		turnMode = "Coding"
 	}
 
 	modelName := strings.TrimSpace(modelOverride)
-	if modelName != "" && targetConv != nil {
-		targetConv["model"] = modelName
-	}
 	wsPath := ""
 	if targetConv != nil {
 		if modelName == "" {
-			// Prefer explicit conv["model"] if updated, or latest turn model
+			latestTurnModel := resolveLatestConvModelRO(targetConv)
 			cmModel := strings.TrimSpace(fmt.Sprint(targetConv["model"]))
-			latestTurnModel := resolveLatestConvModel(targetConv)
-			if latestTurnModel != "" && cmModel != latestTurnModel {
-				// Update stale conv["model"] to match latest turn if user didn't override
+			if latestTurnModel != "" {
 				modelName = latestTurnModel
-				targetConv["model"] = latestTurnModel
-			} else {
+			} else if cmModel != "" && cmModel != "<nil>" {
 				modelName = cmModel
 			}
 		}
 		wsPath = fmt.Sprint(targetConv["workspace"])
 	}
 	if modelName == "" || modelName == "<nil>" {
-		if hm.settings != nil && strings.TrimSpace(hm.settings.Model) != "" {
-			modelName = strings.TrimSpace(hm.settings.Model)
-		} else {
-			modelName = "claude-sonnet-3-5"
-		}
+		modelName = defaultModel
 	}
 	if wsPath == "" || wsPath == "<nil>" {
 		if actWS, ok := hm.state["active_workspace"].(string); ok {
@@ -619,58 +676,23 @@ func (hm *HarnessManager) GetContextUsageWithModel(convID string, modelOverride 
 		}
 	}
 
-	override := 0
-	if hm.settings != nil {
-		override = hm.settings.ContextWindowOverride
+	historyUserTokens, historyAgentTokens, historyToolsTokens, historyAttachTokens, summaryTokens, _, lastUserPrompt := computeConversationTurnTokens(targetConv)
+
+	type sessionSnap struct {
+		ID         string
+		Title      string
+		Workspace  string
+		Model      string
+		TurnsCount int
+		UserTok    int
+		AgentTok   int
+		ToolsTok   int
+		AttachTok  int
+		SummaryTok int
+		LastPrompt string
+		UpdatedAt  any
 	}
-	limit := GetModelContextLimit(modelName, override)
-
-	// Breakdown estimation for active session
-	systemPromptTokens := 1650
-	toolsTokens := 1850
-	memoryTokens := len(memory.FormatForSystemPrompt(wsPath, 12)) / 4
-
-	extractTurnToolTokens := func(tm map[string]any) int {
-		var tok int
-		tcs, ok := tm["tool_calls"].([]any)
-		if !ok {
-			tcs, _ = tm["toolCalls"].([]any)
-		}
-		for _, tc := range tcs {
-			if b, err := json.Marshal(tc); err == nil {
-				tok += len(b) / 4
-			}
-		}
-		return tok
-	}
-
-	var historyUserTokens, historyAgentTokens, historyToolsTokens int
-	if targetConv != nil {
-		if turns, ok := targetConv["turns"].([]any); ok {
-			for _, t := range turns {
-				tm, ok := t.(map[string]any)
-				if !ok {
-					continue
-				}
-				role := fmt.Sprint(tm["role"])
-				text := fmt.Sprint(tm["text"])
-				thinking := fmt.Sprint(tm["thinking"])
-
-				if role == "user" {
-					historyUserTokens += len(text) / 4
-				} else {
-					historyAgentTokens += (len(text) + len(thinking)) / 4
-					historyToolsTokens += extractTurnToolTokens(tm)
-				}
-			}
-		}
-	}
-
-	totalActiveContext := systemPromptTokens + toolsTokens + memoryTokens + historyUserTokens + historyAgentTokens + historyToolsTokens
-	usagePercent := (float64(totalActiveContext) / float64(limit)) * 100.0
-
-	// Sessions list
-	var sessionsList []map[string]any
+	sessSnaps := make([]sessionSnap, 0, len(convs))
 	for _, c := range convs {
 		cm, ok := c.(map[string]any)
 		if !ok {
@@ -682,66 +704,203 @@ func (hm *HarnessManager) GetContextUsageWithModel(convID string, modelOverride 
 			continue
 		}
 		cWS := fmt.Sprint(cm["workspace"])
-		cModel := resolveLatestConvModel(cm)
+		if cWS == "<nil>" {
+			cWS = ""
+		}
+		cModel := resolveLatestConvModelRO(cm)
 		if cID == targetConvID && modelName != "" {
 			cModel = modelName
 		}
 		if cModel == "" || cModel == "<nil>" {
 			cModel = modelName
 		}
-		cLimit := GetModelContextLimit(cModel, override)
+		uTok, aTok, tTok, atTok, sTok, tCount, lp := computeConversationTurnTokens(cm)
+		sessSnaps = append(sessSnaps, sessionSnap{
+			ID:         cID,
+			Title:      cTitle,
+			Workspace:  cWS,
+			Model:      cModel,
+			TurnsCount: tCount,
+			UserTok:    uTok,
+			AgentTok:   aTok,
+			ToolsTok:   tTok,
+			AttachTok:  atTok,
+			SummaryTok: sTok,
+			LastPrompt: lp,
+			UpdatedAt:  cm["updated_at"],
+		})
+	}
+	hm.mu.RUnlock()
 
-		var cUser, cAgent, cTools int
-		var turnsCount int
-		if turns, ok := cm["turns"].([]any); ok {
-			turnsCount = len(turns)
-			for _, t := range turns {
-				tm, ok := t.(map[string]any)
-				if !ok {
-					continue
-				}
-				r := fmt.Sprint(tm["role"])
-				txt := fmt.Sprint(tm["text"])
-				th := fmt.Sprint(tm["thinking"])
-				if r == "user" {
-					cUser += len(txt) / 4
-				} else {
-					cAgent += (len(txt) + len(th)) / 4
-					cTools += extractTurnToolTokens(tm)
+	provider := modelreg.DetectProvider(modelName, defaultProvider)
+	spec := modelreg.LookupWithOverrides(provider, modelName, modelreg.Overrides{ContextWindowOverride: override})
+	limit := spec.ContextWindow
+	autoCompactBudget := spec.AutoCompactTokens
+	cliffTokens := spec.Pricing.LongContextThreshold
+	charsPerTok := spec.CharsPerToken
+	if charsPerTok <= 0 {
+		charsPerTok = 4.0
+	}
+
+	// Read live telemetry separately AFTER hm.mu.RUnlock() (strict lock ordering!).
+	var (
+		isLive             bool
+		liveContextTokens  int
+		liveSysTok         int
+		liveToolTok        int
+		liveMemTok         int
+		liveUserTok        int
+		liveAgentTok       int
+		liveToolsOutTok    int
+		liveAttachTok      int
+		liveMCPEager       int
+		liveMCPLazy        int
+		liveCompactMode    string
+		liveAutoCompactCnt int
+	)
+	hm.liveMu.RLock()
+	if hm.liveTurn != nil && hm.liveTurn.Running && hm.liveTurn.ConvID == targetConvID {
+		isLive = true
+		liveContextTokens = hm.liveTurn.ContextTokens
+		liveSysTok = hm.liveTurn.SystemPromptTokens
+		liveToolTok = hm.liveTurn.ToolSchemaTokens
+		liveMemTok = hm.liveTurn.MemoryTokens
+		liveUserTok = hm.liveTurn.UserTokens
+		liveAgentTok = hm.liveTurn.AssistantTokens
+		liveToolsOutTok = hm.liveTurn.ToolOutputTokens
+		liveAttachTok = hm.liveTurn.AttachmentTokens
+		liveMCPEager = hm.liveTurn.MCPEagerCount
+		liveMCPLazy = hm.liveTurn.MCPLazyCount
+		liveCompactMode = hm.liveTurn.CompactionMode
+		liveAutoCompactCnt = hm.liveTurn.AutoCompactCount
+	}
+	hm.liveMu.RUnlock()
+
+	var (
+		systemPromptTokens int
+		toolsTokens        int
+		memoryTokens       int
+		mcpEagerCount      int
+		mcpLazyCount       int
+		totalActiveContext int
+	)
+
+	if isLive && (liveSysTok > 0 || liveToolTok > 0 || liveContextTokens > 0) {
+		systemPromptTokens = liveSysTok
+		toolsTokens = liveToolTok
+		memoryTokens = liveMemTok
+		historyUserTokens = liveUserTok
+		historyAgentTokens = liveAgentTok
+		historyToolsTokens = liveToolsOutTok
+		historyAttachTokens = liveAttachTok
+		mcpEagerCount = liveMCPEager
+		mcpLazyCount = liveMCPLazy
+		totalActiveContext = liveContextTokens
+		if totalActiveContext <= 0 {
+			totalActiveContext = systemPromptTokens + toolsTokens + memoryTokens + historyUserTokens + historyAgentTokens + historyToolsTokens + historyAttachTokens
+		}
+	} else {
+		// Compute real static system prompt + active tool schema tokens (NO hardcoded 1650/1850!).
+		mcpEnabledServers := 0
+		var mcpSummaries []mcp.ServerSummary
+		if mcpCfgs, err := mcp.LoadMCPConfig(); err == nil {
+			names := make([]string, 0, len(mcpCfgs))
+			for n, cfg := range mcpCfgs {
+				if cfg.Enabled {
+					names = append(names, n)
+					mcpEnabledServers++
 				}
 			}
+			sort.Strings(names)
+			for _, n := range names {
+				cfg := mcpCfgs[n]
+				mcpSummaries = append(mcpSummaries, mcp.ServerSummary{
+					Name:      n,
+					Connected: false,
+					Eager:     cfg.Eager,
+					Summary:   cfg.Description,
+				})
+			}
 		}
-		cMem := len(memory.FormatForSystemPrompt(cWS, 12)) / 4
-		cTotal := systemPromptTokens + toolsTokens + cMem + cUser + cAgent + cTools
-		cPercent := (float64(cTotal) / float64(cLimit)) * 100.0
 
+		allSkills := skills.DiscoverSkills(wsPath)
+		staticPrompt := buildTurnSystemPrompt(hm, turnPromptParams{
+			wsPath:       wsPath,
+			convID:       targetConvID,
+			model:        modelName,
+			provider:     provider,
+			turnMode:     turnMode,
+			isChatMode:   strings.EqualFold(turnMode, "Chat"),
+			mcpSummaries: mcpSummaries,
+			allSkills:    allSkills,
+		})
+		systemPromptTokens = int(float64(len(staticPrompt)) / charsPerTok)
+
+		activeDefs := buildActiveToolDefinitions(turnMode, lastUserPrompt, historyAttachTokens > 0, nil, nil, nil, mcpEnabledServers > 0)
+		toolsTokens = estimateToolDefsTokens(activeDefs, charsPerTok)
+
+		memoryTokens = len(memory.FormatRelevantForSystemPrompt(wsPath, lastUserPrompt, 6)) / 4
+		totalActiveContext = systemPromptTokens + toolsTokens + memoryTokens + summaryTokens + historyUserTokens + historyAgentTokens + historyToolsTokens + historyAttachTokens
+	}
+
+	usagePercent := 0.0
+	if limit > 0 {
+		usagePercent = (float64(totalActiveContext) / float64(limit)) * 100.0
+	}
+	usagePercentRounded := math.Round(usagePercent*10) / 10
+	autoCompactPercent := 0.0
+	if autoCompactBudget > 0 {
+		autoCompactPercent = math.Round((float64(totalActiveContext)/float64(autoCompactBudget))*1000) / 10
+	}
+
+	// Build sessions breakdown using real modelreg limits and shared static/tool baseline.
+	sessionsList := make([]map[string]any, 0, len(sessSnaps))
+	for _, ss := range sessSnaps {
+		sProv := modelreg.DetectProvider(ss.Model, defaultProvider)
+		sSpec := modelreg.LookupWithOverrides(sProv, ss.Model, modelreg.Overrides{ContextWindowOverride: override})
+		cLimit := sSpec.ContextWindow
+		cMem := len(memory.FormatRelevantForSystemPrompt(ss.Workspace, ss.LastPrompt, 6)) / 4
+		cTotal := systemPromptTokens + toolsTokens + cMem + ss.SummaryTok + ss.UserTok + ss.AgentTok + ss.ToolsTok + ss.AttachTok
+		if isLive && ss.ID == targetConvID && liveContextTokens > 0 {
+			cTotal = liveContextTokens
+		}
+		cPercent := 0.0
+		if cLimit > 0 {
+			cPercent = math.Round((float64(cTotal)/float64(cLimit))*1000) / 10
+		}
 		sessionsList = append(sessionsList, map[string]any{
-			"id":                   cID,
-			"conv_id":              cID,
-			"title":                cTitle,
-			"workspace":            cWS,
-			"model":                cModel,
-			"turns_count":          turnsCount,
+			"id":                   ss.ID,
+			"conv_id":              ss.ID,
+			"title":                ss.Title,
+			"workspace":            ss.Workspace,
+			"model":                ss.Model,
+			"turns_count":          ss.TurnsCount,
 			"context_tokens":       cTotal,
 			"total_context_tokens": cTotal,
 			"context_limit":        cLimit,
-			"pct":                  math.Round(cPercent*10) / 10,
-			"usage_percent":        math.Round(cPercent*10) / 10,
-			"updated_at":           cm["updated_at"],
+			"auto_compact_budget":  sSpec.AutoCompactTokens,
+			"pct":                  cPercent,
+			"percent":              cPercent,
+			"usage_percent":        cPercent,
+			"updated_at":           ss.UpdatedAt,
 		})
 	}
 
 	var sb strings.Builder
 	sb.WriteString("# Context Window Analysis\n\n")
 	sb.WriteString("### Active Session Context Breakdown\n")
-	sb.WriteString(fmt.Sprintf("- System Prompt and Repo Map: %s tokens\n", formatNumber(systemPromptTokens)))
-	sb.WriteString(fmt.Sprintf("- Tool Schemas: %s tokens\n", formatNumber(toolsTokens)))
-	sb.WriteString(fmt.Sprintf("- Cross-Session Memory: %s tokens\n", formatNumber(memoryTokens)))
+	sb.WriteString(fmt.Sprintf("- System Prompt and Catalog: %s tokens\n", formatNumber(systemPromptTokens)))
+	sb.WriteString(fmt.Sprintf("- Tool Schemas (lazy MCP: %d eager, %d lazy): %s tokens\n", mcpEagerCount, mcpLazyCount, formatNumber(toolsTokens)))
+	sb.WriteString(fmt.Sprintf("- Relevant Memory: %s tokens\n", formatNumber(memoryTokens)))
+	if summaryTokens > 0 && !isLive {
+		sb.WriteString(fmt.Sprintf("- Compacted Summary: %s tokens\n", formatNumber(summaryTokens)))
+	}
 	sb.WriteString(fmt.Sprintf("- User History: %s tokens\n", formatNumber(historyUserTokens)))
 	sb.WriteString(fmt.Sprintf("- Agent Thinking and Responses: %s tokens\n", formatNumber(historyAgentTokens)))
-	sb.WriteString(fmt.Sprintf("- Tool Execution History: %s tokens\n", formatNumber(historyToolsTokens)))
-	sb.WriteString(fmt.Sprintf("- Total Active Context: %s / %s tokens (%.1f%%)\n\n",
-		formatNumber(totalActiveContext), formatNumber(limit), usagePercent))
+	sb.WriteString(fmt.Sprintf("- Tool Output History: %s tokens\n", formatNumber(historyToolsTokens)))
+	sb.WriteString(fmt.Sprintf("- Attachments and Images: %s tokens\n", formatNumber(historyAttachTokens)))
+	sb.WriteString(fmt.Sprintf("- Total Active Context: %s / %s tokens (%.1f%% of window, auto-compact @ %s)\n\n",
+		formatNumber(totalActiveContext), formatNumber(limit), usagePercentRounded, formatNumber(autoCompactBudget)))
 
 	if len(sessionsList) > 0 {
 		sb.WriteString("### Context Usage Across Sessions\n")
@@ -767,25 +926,44 @@ func (hm *HarnessManager) GetContextUsageWithModel(convID string, modelOverride 
 	return map[string]any{
 		"conv_id":              targetConvID,
 		"model":                modelName,
+		"provider":             provider,
 		"workspace":            wsPath,
+		"is_live":              isLive,
 		"system_prompt_tokens": systemPromptTokens,
 		"tools_tokens":         toolsTokens,
+		"tool_schema_tokens":   toolsTokens,
 		"memory_tokens":        memoryTokens,
+		"summary_tokens":       summaryTokens,
+		"user_tokens":          historyUserTokens,
+		"assistant_tokens":     historyAgentTokens,
+		"tool_output_tokens":   historyToolsTokens,
+		"attachment_tokens":    historyAttachTokens,
 		"history_user_tokens":  historyUserTokens,
 		"history_agent_tokens": historyAgentTokens,
 		"history_tools_tokens": historyToolsTokens,
+		"mcp_eager_count":      mcpEagerCount,
+		"mcp_lazy_count":       mcpLazyCount,
+		"compaction_mode":      liveCompactMode,
+		"auto_compact_count":   liveAutoCompactCnt,
 		"components": map[string]any{
 			"system_prompt":   systemPromptTokens,
 			"tool_schemas":    toolsTokens,
 			"memory":          memoryTokens,
+			"summary":         summaryTokens,
 			"user_prompts":    historyUserTokens,
 			"agent_responses": historyAgentTokens,
 			"tool_outputs":    historyToolsTokens,
+			"attachments":     historyAttachTokens,
 		},
+		"context_tokens":       totalActiveContext,
 		"total_context_tokens": totalActiveContext,
 		"context_limit":        limit,
-		"percentage":           math.Round(usagePercent*10) / 10,
-		"usage_percent":        math.Round(usagePercent*10) / 10,
+		"auto_compact_budget":  autoCompactBudget,
+		"cliff_tokens":         cliffTokens,
+		"percent":              usagePercentRounded,
+		"percentage":           usagePercentRounded,
+		"usage_percent":        usagePercentRounded,
+		"auto_compact_percent": autoCompactPercent,
 		"sessions":             sessionsList,
 		"markdown_report":      sb.String(),
 	}

@@ -81,14 +81,11 @@ func PrintBanner(version, model, provider, mode, effort, workspace, gitBranch st
 		badges = append(badges, fmt.Sprintf("%s%s[effort: %s]%s", ColorBold, ColorMagenta, effort, ColorReset))
 	}
 	if workspace != "" {
-		wsShort := workspace
-		if len(wsShort) > 35 {
-			wsShort = "..." + wsShort[len(wsShort)-32:]
-		}
+		wsShort := TruncateTailRunes(workspace, 35)
 		badges = append(badges, fmt.Sprintf("%s📂 %s%s", ColorDim, wsShort, ColorReset))
 	}
 	if gitBranch != "" {
-		badges = append(badges, fmt.Sprintf("%s %s%s", ColorGreen, gitBranch, ColorReset))
+		badges = append(badges, fmt.Sprintf("%sgit:%s%s", ColorGreen, gitBranch, ColorReset))
 	}
 	if caveman {
 		badges = append(badges, fmt.Sprintf("%s%s[🍖 caveman]%s", ColorBold, ColorYellow, ColorReset))

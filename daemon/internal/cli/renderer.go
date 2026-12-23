@@ -44,7 +44,7 @@ func RenderMarkdown(md string) string {
 					codeBlockLang = "code"
 				}
 				header := fmt.Sprintf("%s┌── [%s] %s%s",
-					ColorDim, codeBlockLang, strings.Repeat("─", maxInt(10, 52-len(codeBlockLang))), ColorReset)
+					ColorDim, codeBlockLang, strings.Repeat("─", maxInt(10, 52-DisplayWidth(codeBlockLang))), ColorReset)
 				result = append(result, header)
 				continue
 			} else {
@@ -73,7 +73,7 @@ func RenderMarkdown(md string) string {
 			title := strings.TrimPrefix(line, "# ")
 			formatted := formatInlineMarkdown(title)
 			result = append(result, fmt.Sprintf("\n%s%s%s%s", ColorBold, ColorAccent, formatted, ColorReset))
-			result = append(result, fmt.Sprintf("%s%s%s", ColorDim, strings.Repeat("━", maxInt(6, minInt(len(title)+2, 50))), ColorReset))
+			result = append(result, fmt.Sprintf("%s%s%s", ColorDim, strings.Repeat("━", maxInt(6, minInt(DisplayWidth(title)+2, 50))), ColorReset))
 			continue
 		}
 		if strings.HasPrefix(line, "## ") {
@@ -250,10 +250,7 @@ func RenderToolCall(tc tools.ToolCallRecord) string {
 	}
 
 	if strings.ToLower(tc.Status) == "error" && tc.Result != "" {
-		errPreview := strings.TrimSpace(tc.Result)
-		if len(errPreview) > 120 {
-			errPreview = errPreview[:117] + "..."
-		}
+		errPreview := TruncateRunes(strings.TrimSpace(tc.Result), 120)
 		sb.WriteString(fmt.Sprintf("\n  %s└─ Error: %s%s", ColorRedBright, errPreview, ColorReset))
 	}
 
@@ -270,10 +267,7 @@ func formatToolArgsPreview(name string, args map[string]any) string {
 	priorityKeys := []string{"path", "command", "pattern", "query", "url", "file_path", "symbol", "name"}
 	for _, k := range priorityKeys {
 		if val, ok := args[k]; ok {
-			strVal := fmt.Sprint(val)
-			if len(strVal) > 40 {
-				strVal = strVal[:37] + "..."
-			}
+			strVal := TruncateRunes(fmt.Sprint(val), 40)
 			return fmt.Sprintf("(%s=%q)", k, strVal)
 		}
 	}
@@ -291,10 +285,7 @@ func formatToolArgsPreview(name string, args map[string]any) string {
 			parts = append(parts, "...")
 			break
 		}
-		v := fmt.Sprint(args[k])
-		if len(v) > 20 {
-			v = v[:17] + "..."
-		}
+		v := TruncateRunes(fmt.Sprint(args[k]), 20)
 		parts = append(parts, fmt.Sprintf("%s=%s", k, v))
 	}
 	return "(" + strings.Join(parts, ", ") + ")"
@@ -317,7 +308,7 @@ func RenderSubagentStep(role string, step map[string]any) string {
 	status := fmt.Sprint(step["status"])
 	if title == "" || title == "<nil>" {
 		if stepType != "" && stepType != "<nil>" {
-			title = strings.Title(strings.ReplaceAll(stepType, "_", " "))
+			title = titleCase(strings.ReplaceAll(stepType, "_", " "))
 		} else {
 			title = "Step"
 		}
@@ -368,19 +359,13 @@ func RenderSubagentStep(role string, step map[string]any) string {
 	case "thinking":
 		content := fmt.Sprint(step["content"])
 		if content != "" && content != "<nil>" {
-			trimmed := strings.TrimSpace(content)
-			if len(trimmed) > 80 {
-				trimmed = trimmed[:77] + "..."
-			}
+			trimmed := TruncateRunes(strings.TrimSpace(content), 80)
 			sb.WriteString(fmt.Sprintf("\n   %s💭 %s%s", ColorDim, trimmed, ColorReset))
 		}
 	default:
 		content := fmt.Sprint(step["content"])
 		if content != "" && content != "<nil>" {
-			trimmed := strings.TrimSpace(content)
-			if len(trimmed) > 80 {
-				trimmed = trimmed[:77] + "..."
-			}
+			trimmed := TruncateRunes(strings.TrimSpace(content), 80)
 			sb.WriteString(fmt.Sprintf("\n   %s%s%s", ColorDim, trimmed, ColorReset))
 		}
 	}
@@ -429,7 +414,7 @@ func RenderSubagentSummary(sub map[string]any) string {
 
 	borderWidth := 58
 	titleStr := fmt.Sprintf("🤖 %s (%s)", role, id)
-	padLen := maxInt(2, borderWidth-len(titleStr)-6)
+	padLen := maxInt(2, borderWidth-DisplayWidth(titleStr)-6)
 
 	sb.WriteString(fmt.Sprintf("%s┌── %s%s%s %s%s\n",
 		ColorDim, ColorBold, ColorMagenta, titleStr, strings.Repeat("─", padLen), ColorReset))
@@ -457,9 +442,7 @@ func RenderSubagentSummary(sub map[string]any) string {
 				sb.WriteString(fmt.Sprintf("%s│%s    %s... (%d more lines)%s\n", ColorDim, ColorReset, ColorDim, len(lines)-4, ColorReset))
 				break
 			}
-			if len(l) > 85 {
-				l = l[:82] + "..."
-			}
+			l = TruncateRunes(l, 85)
 			sb.WriteString(fmt.Sprintf("%s│%s    %s%s%s\n", ColorDim, ColorReset, ColorWhite, l, ColorReset))
 		}
 	}

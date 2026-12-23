@@ -45,7 +45,7 @@
       </div>
       <button id="btn-header-version" type="button" class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-lg text-[10px] font-mono transition cursor-pointer select-none" style="background:var(--well);box-shadow:var(--recess);color:var(--fg-secondary);" title="Unjess Version & Updates (Click to check)">
         <span id="header-version-dot" class="hidden w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span id="header-version-text">v3.3.13</span>
+        <span id="header-version-text">v3.4.0</span>
       </button>
       <span id="backend-status-pill" class="!hidden">
         <span id="backend-status-dot"></span>
@@ -430,13 +430,15 @@
                           <button type="button" onclick="closeComposerContextPopover(); openUsageAndContextModal('context');" class="text-[10px] font-mono opacity-70 hover:opacity-100 underline cursor-pointer">Details</button>
                         </div>
                       </div>
-                      <div class="w-full h-1.5 rounded-full overflow-hidden mb-1.5" style="background:var(--well);">
+                      <div class="relative w-full h-1.5 rounded-full overflow-hidden mb-1.5" style="background:var(--well);">
                         <div id="composer-context-bar-fill" class="h-full rounded-full transition-all duration-200" style="width:0%;background:#94a3b8;"></div>
+                        <div id="composer-context-threshold-marker" class="inspector-context-cliff-marker hidden" style="left:25%;" title="Auto-compact threshold"></div>
                       </div>
-                      <div class="flex items-center justify-between text-[10px] font-mono mb-3" style="color:var(--fg-secondary);">
+                      <div class="flex items-center justify-between text-[10px] font-mono mb-1" style="color:var(--fg-secondary);">
                         <span id="composer-context-tokens-label">0 / 200k tokens</span>
                         <span id="composer-context-budget-label">Auto @ 130k</span>
                       </div>
+                      <div id="composer-context-cliff-label" class="hidden text-[9.5px] font-mono text-amber-400 mb-2"></div>
                       <div class="grid grid-cols-2 gap-1.5 mb-2.5">
                         <button type="button" onclick="closeComposerContextPopover(); compactActiveConversation();" class="flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition cursor-pointer" style="background:var(--primary-bg);color:var(--primary-fg);">
                           <span>Compact Now</span>
@@ -603,20 +605,24 @@
         <!-- Draggable Split Resizer: Right Inspector -->
         <div id="right-inspector-resizer" style="display: none;" class="w-1 hover:w-1.5 bg-transparent hover:bg-zinc-600/60 active:bg-zinc-400 cursor-col-resize flex-shrink-0 transition-all z-20 select-none -mr-0.5" title="Drag to resize inspector"></div>
 
-        <!-- COLUMN 3: RIGHT INSPECTOR / SIDEBAR BROWSER / CONTEXT PANEL (Hidden by default) -->
+        <!-- COLUMN 3: RIGHT INSPECTOR / SIDEBAR BROWSER / FILES VIEWER (Hidden by default) -->
         <aside id="right-inspector" class="hidden w-[280px] lg:w-[340px] bg-unjessSidebar border-l border-unjessBorder flex flex-col flex-shrink-0 overflow-hidden text-xs">
-          <!-- Top Bar Header with 2-Segment Switcher: Diffs | Browser -->
+          <!-- Top Bar Header with 3-Segment Switcher: Diffs | Browser | Files -->
           <div class="p-2.5 border-b border-unjessBorder flex items-center justify-between gap-2 flex-shrink-0 bg-unjessSidebar">
-            <div class="inline-flex items-center bg-zinc-950 border border-unjessBorder rounded-lg p-0.5 text-[10.5px] font-mono flex-1 min-w-0">
-              <button type="button" id="inspector-tab-diffs" onclick="toggleInspectorView('diffs')" class="flex-1 px-2 py-1 rounded-md bg-unjessCard text-white font-semibold transition flex items-center justify-center space-x-1 truncate" title="Code Changes & Unified Diffs">
+            <div class="inline-flex items-center bg-zinc-950 border border-unjessBorder rounded-lg p-0.5 text-[10.5px] font-mono flex-1 min-w-0 gap-0.5">
+              <button type="button" id="inspector-tab-diffs" onclick="toggleInspectorView('diffs')" class="flex-1 min-w-0 px-1.5 py-1 rounded-md bg-unjessCard text-white font-semibold transition flex items-center justify-center space-x-1 truncate" title="Code Changes & Unified Diffs">
                 <i data-lucide="file-diff" class="w-3 h-3 text-unjessEmerald flex-shrink-0"></i>
                 <span class="truncate">Diffs</span>
                 <span id="inspector-diffs-count-badge" class="hidden text-[9px] font-mono px-1 py-0.1 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/30 flex-shrink-0">0</span>
               </button>
-              <button type="button" id="inspector-tab-browser" onclick="toggleInspectorView('browser')" class="flex-1 px-2 py-1 rounded-md text-zinc-400 hover:text-white transition flex items-center justify-center space-x-1 truncate" title="Live Native Sidebar Browser (WebView2 — Persistent Session)">
+              <button type="button" id="inspector-tab-browser" onclick="toggleInspectorView('browser')" class="flex-1 min-w-0 px-1.5 py-1 rounded-md text-zinc-400 hover:text-white transition flex items-center justify-center space-x-1 truncate" title="Live Native Sidebar Browser (WebView2 — Persistent Session)">
                 <i data-lucide="globe" class="w-3 h-3 text-unjessCyan flex-shrink-0"></i>
                 <span class="truncate">Browser</span>
                 <span id="inspector-browser-agent-dot" class="hidden w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse flex-shrink-0"></span>
+              </button>
+              <button type="button" id="inspector-tab-files" onclick="toggleInspectorView('files')" class="flex-1 min-w-0 px-1.5 py-1 rounded-md text-zinc-400 hover:text-white transition flex items-center justify-center space-x-1 truncate" title="Inspect Local Files, Videos, Images & Code">
+                <i data-lucide="file-text" class="w-3 h-3 flex-shrink-0"></i>
+                <span class="truncate">Files</span>
               </button>
             </div>
             <span id="inspector-header-title" class="hidden">Changes & Diffs</span>
@@ -660,6 +666,16 @@
                 <p class="text-[10.5px] text-zinc-600 max-w-[240px] leading-relaxed">Sign in normally or ask the agent to browse — cookies and sessions persist across restarts without headless bot flags.</p>
               </div>
             </div>
+          </div>
+
+          <!-- Panel 0b: Antigravity-style Files Inspector View -->
+          <div id="inspector-files-panel" class="hidden flex-1 min-h-0 flex flex-col overflow-hidden bg-unjessSidebar">
+            <div id="inspector-files-empty" class="flex-1 flex flex-col items-center justify-center py-14 px-5 text-center text-zinc-500 space-y-2 select-none">
+              <i data-lucide="folder-open" class="w-8 h-8 text-zinc-600 stroke-[1.5]"></i>
+              <p class="text-xs font-medium text-zinc-400">No file selected</p>
+              <p class="text-[11px] text-zinc-600 max-w-[220px] leading-relaxed">Click any local file, video, image, or code link in chat to inspect it here beside the conversation.</p>
+            </div>
+            <div id="inspector-files-content" class="hidden flex-1 min-h-0 flex flex-col overflow-hidden"></div>
           </div>
 
           <!-- Panel 1: Diffs View (Default) -->
@@ -1682,7 +1698,7 @@
                   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-unjessBorder pb-4">
                     <div class="space-y-1">
                       <div class="flex items-center space-x-2.5">
-                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.3.13</span>
+                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.4.0</span>
                         <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60">
                           Go + Rust Native Engine • unjess.si
                         </span>
@@ -1694,7 +1710,7 @@
                       <!-- Status Pill -->
                       <span id="update-check-status-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center space-x-1.5 bg-zinc-900 border border-zinc-700/60 text-zinc-300">
                         <span id="update-status-badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span id="update-status-badge-text">Up to date (v3.3.13)</span>
+                        <span id="update-status-badge-text">Up to date (v3.4.0)</span>
                       </span>
 
                       <!-- Check for Updates Button -->

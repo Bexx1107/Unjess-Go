@@ -145,22 +145,456 @@ function removePendingAttachment(id) {
   renderPendingAttachments();
 }
 
+// -------------------------------------------------------------------------
+// LOCAL FILE / VIDEO / IMAGE LINK CLASSIFICATION & SAFE CHIP RENDERING
+// -------------------------------------------------------------------------
+function _escapeAttr(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function _safeDecodeUri(str) {
+  try {
+    return decodeURIComponent(str);
+  } catch (_) {
+    return str;
+  }
+}
+
+function parseLocalFileLineAnchor(rawPath) {
+  let p = String(rawPath || '').trim();
+  let line = 0;
+  let lineEnd = 0;
+  const anchorMatch = p.match(/#L(\d+)(?:-L?(\d+))?$/i);
+  if (anchorMatch) {
+    line = parseInt(anchorMatch[1], 10) || 0;
+    lineEnd = anchorMatch[2] ? (parseInt(anchorMatch[2], 10) || line) : line;
+    p = p.slice(0, -anchorMatch[0].length);
+  } else {
+    // Strip harmless trailing non-line hash fragments from file links
+    const hashIdx = p.indexOf('#');
+    if (hashIdx > 0 && !p.slice(hashIdx).includes('/') && !p.slice(hashIdx).includes('\\')) {
+      p = p.slice(0, hashIdx);
+    }
+  }
+  return { path: p, line, lineEnd };
+}
+window.parseLocalFileLineAnchor = parseLocalFileLineAnchor;
+
+function _getLocalFileKind(filePath) {
+  const extMatch = String(filePath || '').match(/\.([a-zA-Z0-9]{1,10})$/);
+  const ext = extMatch ? extMatch[1].toLowerCase() : '';
+  if (['mov', 'mp4', 'm4v', 'webm', 'mkv', 'avi', 'wmv', 'flv', 'mxf', 'r3d', 'braw', 'prores'].includes(ext)) return 'video';
+  if (['mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac'].includes(ext)) return 'audio';
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'ico', 'bmp'].includes(ext)) return 'image';
+  if (ext === 'pdf') return 'pdf';
+  return 'file';
+}
+
+function _getFileChipGlyph(kind, isUnc) {
+  if (isUnc) return '⊘';
+  if (kind === 'video') return '▶';
+  if (kind === 'audio') return '♪';
+  if (kind === 'image') return '▣';
+  if (kind === 'pdf') return '▤';
+  return '📄';
+}
+
+function _isUnjessAppRoute(pathname) {
+  const p = String(pathname || '/').toLowerCase();
+  if (p === '/' || p === '/desktop' || p.startsWith('/desktop/') || p === '/mobile' || p.startsWith('/mobile/')) return true;
+  if (p.startsWith('/api/') || p.startsWith('/assets/') || p === '/favicon.ico' || p === '/health') return true;
+  return false;
+}
+
+const _WEB_TLDS = new Set([
+  'com', 'org', 'net', 'io', 'dev', 'ai', 'co', 'app', 'si', 'gov', 'edu',
+  'me', 'xyz', 'gg', 'tv', 'uk', 'de', 'jp', 'fr', 'ca', 'au', 'info', 'biz', 'cloud', 'tech'
+]);
+
+const _POSIX_FILE_ROOTS_RE = /^\/(Users|home|mnt|tmp|var|opt|srv|root|Volumes|media|workspace|etc|usr|bin)\/.+/;
+
+function classifyLocalFileReference(rawInput, opts = {}) {
+  if (!rawInput || typeof rawInput !== 'string') return null;
+  const allowRelative = Boolean(opts.allowRelative);
+  const strictCodeSpan = Boolean(opts.strictCodeSpan);
+
+  let s = rawInput.replace(/&amp;/g, '&').trim();
+  if (!s) return null;
+
+  // Strip surrounding angle brackets <...> from Markdown destinations
+  if (s.startsWith('<') && s.endsWith('>')) {
+    s = s.slice(1, -1).trim();
+  }
+  if (!s || s.startsWith('#') || s.startsWith('?')) return null;
+
+  // Never treat executable/web-inline URI schemes as local files
+  if (/^(javascript|vbscript|data|mailto|tel|sms|blob|about|chrome|edge):/i.test(s)) return null;
+
+  // Guard inline code spans from matching shell commands or snippets
+  if (strictCodeSpan) {
+    if (s.length > 360 || /[\r\n;&|><$`"']/.test(s)) return null;
+    if (s.includes('://') && !/^file:\/\//i.test(s) && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(s)) {
+      return null;
+    }
+  }
+
+  // 1. file:// URLs (Windows drive, UNC, POSIX, or relative)
+  if (/^file:\/\//i.test(s)) {
+    const { path: noHash, line, lineEnd } = parseLocalFileLineAnchor(s);
+    const afterScheme = noHash.replace(/^file:\/\//i, '');
+    let decoded = _safeDecodeUri(afterScheme);
+    if (/^localhost\//i.test(decoded)) {
+      decoded = decoded.slice('localhost'.length);
+    }
+    // Windows drive: file:///C:/foo or /C:\foo
+    const winDrive = decoded.match(/^\/?([a-zA-Z]:[\\/].*)$/);
+    if (winDrive) {
+      const normalized = winDrive[1].replace(/\\/g, '/');
+      return {
+        isLocal: true,
+        isAbs: true,
+        isAbsOutside: true,
+        isUnc: false,
+        isMangled: false,
+        path: normalized,
+        line,
+        lineEnd,
+        kind: _getLocalFileKind(normalized),
+      };
+    }
+    // UNC: file://server/share/path
+    if (!decoded.startsWith('/') && /^[^/\\]+\/[^/\\]+/.test(decoded)) {
+      const uncPath = '\\\\' + decoded.replace(/\//g, '\\');
+      return {
+        isLocal: true,
+        isAbs: true,
+        isAbsOutside: true,
+        isUnc: true,
+        isMangled: false,
+        path: uncPath,
+        line,
+        lineEnd,
+        kind: 'file',
+      };
+    }
+    // POSIX absolute path: keep leading slash!
+    const posixPath = decoded.startsWith('/') ? decoded : '/' + decoded;
+    return {
+      isLocal: true,
+      isAbs: true,
+      isAbsOutside: true,
+      isUnc: false,
+      isMangled: false,
+      path: posixPath,
+      line,
+      lineEnd,
+      kind: _getLocalFileKind(posixPath),
+    };
+  }
+
+  // 2. Same-origin / daemon-port mangled HTTP(S) URLs (e.g. http://127.0.0.1:9757/F:/intro.mov)
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const urlObj = new URL(s);
+      const curPort = window.location.port || (window.location.protocol === 'http:' || window.location.protocol === 'https:' ? '' : '9757');
+      const urlPort = urlObj.port || (urlObj.protocol === 'https:' ? '443' : '80');
+      const isSameOrigin = (window.location.origin && window.location.origin !== 'null' && urlObj.origin === window.location.origin);
+      const isDaemonLoopback = (urlObj.hostname === '127.0.0.1' || urlObj.hostname === 'localhost') &&
+        (urlPort === (curPort || '9757') || urlPort === '9757');
+
+      if (!isSameOrigin && !isDaemonLoopback) {
+        return null;
+      }
+
+      // Direct /api/harness/raw?path=... or /api/harness/file?path=...
+      if (urlObj.pathname === '/api/harness/raw' || urlObj.pathname === '/api/harness/file') {
+        const qp = urlObj.searchParams.get('path');
+        if (qp) {
+          const inner = classifyLocalFileReference(qp, { allowRelative: true });
+          if (inner) {
+            inner.isMangled = true;
+            return inner;
+          }
+          const { path: cleanQp, line, lineEnd } = parseLocalFileLineAnchor(qp);
+          return {
+            isLocal: true,
+            isAbs: /^[a-zA-Z]:[\\/]/.test(cleanQp) || cleanQp.startsWith('/'),
+            isAbsOutside: false,
+            isUnc: false,
+            isMangled: true,
+            path: cleanQp,
+            line,
+            lineEnd,
+            kind: _getLocalFileKind(cleanQp),
+          };
+        }
+        return null;
+      }
+
+      if (_isUnjessAppRoute(urlObj.pathname)) {
+        return null;
+      }
+
+      const decodedPath = _safeDecodeUri(urlObj.pathname);
+      const { path: noHashPath, line: hashLine, lineEnd: hashLineEnd } = parseLocalFileLineAnchor(decodedPath + (urlObj.hash || ''));
+      const winDriveMatch = noHashPath.match(/^\/([a-zA-Z]:[\\/].*)$/);
+      if (winDriveMatch) {
+        const normalized = winDriveMatch[1].replace(/\\/g, '/');
+        return {
+          isLocal: true,
+          isAbs: true,
+          isAbsOutside: true,
+          isUnc: false,
+          isMangled: true,
+          path: normalized,
+          line: hashLine,
+          lineEnd: hashLineEnd,
+          kind: _getLocalFileKind(normalized),
+        };
+      }
+      if (_POSIX_FILE_ROOTS_RE.test(noHashPath)) {
+        return {
+          isLocal: true,
+          isAbs: true,
+          isAbsOutside: true,
+          isUnc: false,
+          isMangled: true,
+          path: noHashPath,
+          line: hashLine,
+          lineEnd: hashLineEnd,
+          kind: _getLocalFileKind(noHashPath),
+        };
+      }
+      // Non-route same-origin URL ending with a file extension (e.g., /renders/intro.mov)
+      if (/\.[a-zA-Z0-9]{1,12}$/.test(noHashPath)) {
+        const rel = noHashPath.replace(/^\/+/, '');
+        return {
+          isLocal: true,
+          isAbs: false,
+          isAbsOutside: false,
+          isUnc: false,
+          isMangled: true,
+          path: rel,
+          line: hashLine,
+          lineEnd: hashLineEnd,
+          kind: _getLocalFileKind(rel),
+        };
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // 3. Windows UNC path \\server\share\...
+  if (/^\\\\[^\\\s]+\\[^\\\s]+/.test(s)) {
+    const { path: noHash, line, lineEnd } = parseLocalFileLineAnchor(s);
+    return {
+      isLocal: true,
+      isAbs: true,
+      isAbsOutside: true,
+      isUnc: true,
+      isMangled: false,
+      path: noHash,
+      line,
+      lineEnd,
+      kind: 'file',
+    };
+  }
+
+  // 4. Bare Windows drive path (F:\..., C:/...) or leading-slash mangled (/F:/...)
+  const bareWin = s.match(/^\/?([a-zA-Z]:[\\/].+)$/);
+  if (bareWin) {
+    const { path: noHash, line, lineEnd } = parseLocalFileLineAnchor(_safeDecodeUri(bareWin[1]));
+    if (strictCodeSpan && !/[\\/].+/.test(noHash)) return null;
+    const normalized = noHash.replace(/\\/g, '/');
+    return {
+      isLocal: true,
+      isAbs: true,
+      isAbsOutside: true,
+      isUnc: false,
+      isMangled: s.startsWith('/'),
+      path: normalized,
+      line,
+      lineEnd,
+      kind: _getLocalFileKind(normalized),
+    };
+  }
+
+  // 5. POSIX absolute path (/Users/..., /home/..., /mnt/..., or non-route file path in markdown link)
+  if (s.startsWith('/') && !s.startsWith('//')) {
+    const decoded = _safeDecodeUri(s);
+    const { path: noHash, line, lineEnd } = parseLocalFileLineAnchor(decoded);
+    if (_isUnjessAppRoute(noHash)) return null;
+    if (_POSIX_FILE_ROOTS_RE.test(noHash) || (allowRelative && /\.[a-zA-Z0-9]{1,12}$/.test(noHash))) {
+      return {
+        isLocal: true,
+        isAbs: true,
+        isAbsOutside: true,
+        isUnc: false,
+        isMangled: false,
+        path: noHash,
+        line,
+        lineEnd,
+        kind: _getLocalFileKind(noHash),
+      };
+    }
+    return null;
+  }
+
+  // 6. Relative workspace file path (markdown links & explicit browser inputs)
+  if (allowRelative && !s.startsWith('//') && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s)) {
+    const decoded = _safeDecodeUri(s);
+    const { path: noHash, line, lineEnd } = parseLocalFileLineAnchor(decoded);
+    if (!noHash) return null;
+    const wsFiles = (typeof state !== 'undefined' && Array.isArray(state.workspaceFiles)) ? state.workspaceFiles : [];
+    const cleanRel = noHash.replace(/^\.\//, '').replace(/\\/g, '/');
+    const isKnownWs = wsFiles.some(f => String(f && (f.path || f) || '').replace(/\\/g, '/') === cleanRel);
+    if (!isKnownWs) {
+      // Avoid misclassifying bare web domains like github.com/foo/bar or example.com
+      const firstSeg = cleanRel.split('/')[0] || '';
+      const dotParts = firstSeg.split('.');
+      if (!noHash.startsWith('./') && !noHash.startsWith('../') && dotParts.length >= 2) {
+        const tld = dotParts[dotParts.length - 1].toLowerCase();
+        if (_WEB_TLDS.has(tld)) return null;
+      }
+      if (!noHash.startsWith('./') && !noHash.startsWith('../') && !noHash.includes('\\') && !/\.[a-zA-Z0-9]{1,10}$/.test(noHash)) {
+        return null;
+      }
+    }
+    return {
+      isLocal: true,
+      isAbs: false,
+      isAbsOutside: false,
+      isUnc: false,
+      isMangled: false,
+      path: cleanRel,
+      line,
+      lineEnd,
+      kind: _getLocalFileKind(cleanRel),
+    };
+  }
+
+  return null;
+}
+window.classifyLocalFileReference = classifyLocalFileReference;
+
+function _cleanChipLabelText(rawLabel, fallbackPath) {
+  let lbl = String(rawLabel || '').trim();
+  // Strip trivial wrapping markdown markers inside link labels like **`file.mov`**
+  lbl = lbl.replace(/^\*\*([\s\S]+)\*\*$/, '$1').replace(/^`([^`]+)`$/, '$1').trim();
+  if (!lbl) {
+    const parts = String(fallbackPath || '').split(/[/\\]/).filter(Boolean);
+    lbl = parts[parts.length - 1] || fallbackPath;
+  }
+  return lbl;
+}
+
+function buildLocalFileChipHtml(info, rawLabel, isImageSyntax = false) {
+  const pathVal = info.path || '';
+  const kind = info.kind || _getLocalFileKind(pathVal);
+  const glyph = _getFileChipGlyph(kind, info.isUnc);
+  const labelText = _cleanChipLabelText(rawLabel, pathVal);
+  const lineText = info.line > 0
+    ? (info.lineEnd && info.lineEnd > info.line ? `:L${info.line}-L${info.lineEnd}` : `:L${info.line}`)
+    : '';
+  const lineAttrs = info.line > 0
+    ? ` data-unjess-line="${info.line}"${info.lineEnd > info.line ? ` data-unjess-line-end="${info.lineEnd}"` : ''}`
+    : '';
+  const uncAttr = info.isUnc ? ' data-unjess-unc="1"' : '';
+  const titlePrefix = info.isUnc ? 'UNC path (blocked): ' : (isImageSyntax ? 'Open image in Files inspector: ' : 'Open in Files inspector: ');
+  const title = `${titlePrefix}${pathVal}${lineText}`;
+
+  return `<a href="#" data-unjess-file="${_escapeAttr(pathVal)}"${lineAttrs}${uncAttr} data-file-kind="${_escapeAttr(kind)}" class="unjess-file-chip" title="${_escapeAttr(title)}"><span class="unjess-file-chip-glyph" aria-hidden="true">${glyph}</span><span class="unjess-file-chip-label">${_escapeAttr(labelText)}</span>${lineText ? `<span class="unjess-file-chip-line">${_escapeAttr(lineText)}</span>` : ''}</a>`;
+}
+
+function rewriteLocalFileLinksPrePurify(mdSegment) {
+  if (!mdSegment) return mdSegment;
+  // Single-pass tokenizer skips HTML tags and handles:
+  //   1. Markdown links/images [label](target) (including <...>, file://, Windows paths with spaces)
+  //   2. Inline code spans `path`
+  //   3. Bare file:// URLs
+  //   4. Bare non-spaced Windows absolute paths with extension (e.g. F:\Videos\intro.mov)
+  const tokenRe = /(<[^>\r\n]+>)|(!?)\[([^\]\r\n]+)\]\((<[^>\r\n]+>|file:\/\/[^\r\n)]+|[a-zA-Z]:[\\/][^\r\n)]+|[^)\s]+)(?:\s+"([^"]*)")?\)|`([^`\r\n]+)`|(file:\/\/[^\s<>"'`)\]]+)|(?<![\\/\w:"'=-])([a-zA-Z]:[\\/][^\s<>"'`()\[\]{},;]+\.[a-zA-Z0-9]{1,10}(?:#L\d+(?:-L?\d+)?)?)/g;
+
+  return mdSegment.replace(tokenRe, (fullMatch, htmlTag, bang, label, rawTarget, _title, codeSpan, bareFileUrl, bareWinPath) => {
+    if (htmlTag) return fullMatch;
+
+    if (rawTarget !== undefined) {
+      let target = rawTarget.trim();
+      // Trim optional Markdown link title accidentally captured inside Windows/file:// branch
+      const inlineTitle = target.match(/^(.+?)\s+"[^"]*"$/);
+      if (inlineTitle) target = inlineTitle[1].trim();
+      const info = classifyLocalFileReference(target, { allowRelative: true });
+      if (info && info.isLocal) {
+        return buildLocalFileChipHtml(info, label, bang === '!');
+      }
+      return fullMatch;
+    }
+
+    if (codeSpan !== undefined) {
+      const info = classifyLocalFileReference(codeSpan, { allowRelative: false, strictCodeSpan: true });
+      if (info && info.isLocal) {
+        return buildLocalFileChipHtml(info, codeSpan, false);
+      }
+      return fullMatch;
+    }
+
+    if (bareFileUrl !== undefined) {
+      let url = bareFileUrl;
+      let trailing = '';
+      const trailMatch = url.match(/([.,;:!?]+)$/);
+      if (trailMatch) {
+        trailing = trailMatch[1];
+        url = url.slice(0, -trailing.length);
+      }
+      const info = classifyLocalFileReference(url, { allowRelative: false });
+      if (info && info.isLocal) {
+        return buildLocalFileChipHtml(info, '', false) + trailing;
+      }
+      return fullMatch;
+    }
+
+    if (bareWinPath !== undefined) {
+      const info = classifyLocalFileReference(bareWinPath, { allowRelative: false });
+      if (info && info.isLocal) {
+        return buildLocalFileChipHtml(info, bareWinPath, false);
+      }
+      return fullMatch;
+    }
+
+    return fullMatch;
+  });
+}
+
 // Helper: Rich GitHub-Flavored Markdown renderer for Agent responses (tables, lists, code, links, blockquotes)
 function formatInlineMarkdown(escapedLine) {
   let s = escapedLine;
-  // Inline code spans (`code`)
+  // Inline code spans (`code`) — convert local absolute paths into safe file chips
   const codeSpans = [];
   s = s.replace(/`([^`\n]+)`/g, (_, code) => {
     const token = `\x00CODE_${codeSpans.length}\x00`;
-    codeSpans.push(`<code class="px-1.5 py-0.5 rounded bg-zinc-900/90 text-sky-300 border border-white/10 font-mono text-[11px]">${code}</code>`);
+    const decodedCode = code.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
+    const info = classifyLocalFileReference(decodedCode, { allowRelative: false, strictCodeSpan: true });
+    if (info && info.isLocal) {
+      codeSpans.push(buildLocalFileChipHtml(info, decodedCode, false));
+    } else {
+      codeSpans.push(`<code class="px-1.5 py-0.5 rounded bg-zinc-900/90 text-sky-300 border border-white/10 font-mono text-[11px]">${code}</code>`);
+    }
     return token;
   });
-  // Markdown links [label](url)
-  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, rawUrl) => {
-    const cleanUrl = rawUrl.replace(/&amp;/g, '&');
-    if (cleanUrl.startsWith('file://')) {
-      const localPath = decodeURIComponent(cleanUrl.replace(/^file:\/\/\/?/, '')).replace(/#L\d+(?:-L?\d+)?$/, '');
-      return `<a href="javascript:void(0)" onclick="openFileInViewer('${localPath.replace(/\\/g, '/').replace(/'/g, "\\'")}')" class="inline-flex items-center space-x-1 px-1.5 py-0.2 rounded bg-sky-950/60 hover:bg-sky-900/70 text-sky-300 border border-sky-500/30 font-mono text-[11px] transition" title="${escapeHtml(localPath)}"><span>${label}</span></a>`;
+  // Markdown links [label](url) — safe data-unjess-file chips for local files, zero inline onclick
+  s = s.replace(/(!?)\[([^\]]+)\]\(([^)\r\n]+)\)/g, (_, bang, label, rawUrl) => {
+    const cleanUrl = rawUrl.replace(/&amp;/g, '&').trim();
+    const info = classifyLocalFileReference(cleanUrl, { allowRelative: true });
+    if (info && info.isLocal) {
+      const plainLabel = label.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
+      return buildLocalFileChipHtml(info, plainLabel, bang === '!');
     }
     if (/^https?:\/\//i.test(cleanUrl)) {
       return `<a href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:text-sky-300 underline underline-offset-2">${label}</a>`;
@@ -499,16 +933,35 @@ function enhanceMarkdownHtml(rawHtml) {
   const container = document.createElement('div');
   container.innerHTML = rawHtml;
 
-  // 1. Links: file:// opens in viewer, http(s):// opens in new tab
+  // 1. Links: safe data-unjess-file chips open in Files inspector, http(s):// opens in Sidebar Browser / new tab
   container.querySelectorAll('a').forEach((a) => {
-    const href = a.getAttribute('href') || '';
-    if (href.startsWith('file://')) {
-      const localPath = decodeURIComponent(href.replace(/^file:\/\/\/?/, '')).replace(/#L\d+(?:-L?\d+)?$/, '');
-      a.setAttribute('href', 'javascript:void(0)');
-      a.setAttribute('onclick', `openFileInViewer('${localPath.replace(/\\/g, '/').replace(/'/g, "\\'")}')`);
-      a.className = 'inline-flex items-center space-x-1 px-1.5 py-0.2 rounded bg-sky-950/60 hover:bg-sky-900/70 text-sky-300 border border-sky-500/30 font-mono text-[11px] transition no-underline';
-      a.title = localPath;
-    } else if (/^https?:\/\//i.test(href)) {
+    a.removeAttribute('onclick');
+    if (a.hasAttribute('data-unjess-file')) {
+      a.setAttribute('href', '#');
+      a.classList.add('unjess-file-chip');
+      if (!a.getAttribute('data-file-kind')) {
+        a.setAttribute('data-file-kind', _getLocalFileKind(a.getAttribute('data-unjess-file') || ''));
+      }
+      a.removeAttribute('target');
+      a.removeAttribute('rel');
+      return;
+    }
+    const href = (a.getAttribute('href') || '').trim();
+    const info = classifyLocalFileReference(href, { allowRelative: true });
+    if (info && info.isLocal) {
+      a.setAttribute('href', '#');
+      a.setAttribute('data-unjess-file', info.path);
+      if (info.line > 0) a.setAttribute('data-unjess-line', String(info.line));
+      if (info.lineEnd > info.line) a.setAttribute('data-unjess-line-end', String(info.lineEnd));
+      if (info.isUnc) a.setAttribute('data-unjess-unc', '1');
+      a.setAttribute('data-file-kind', info.kind || _getLocalFileKind(info.path));
+      a.className = 'unjess-file-chip';
+      a.title = info.isUnc ? `UNC path (blocked): ${info.path}` : `Open in Files inspector: ${info.path}`;
+      a.removeAttribute('target');
+      a.removeAttribute('rel');
+      return;
+    }
+    if (/^https?:\/\//i.test(href)) {
       a.setAttribute('target', '_blank');
       a.setAttribute('rel', 'noopener noreferrer');
       a.className = 'text-sky-400 hover:text-sky-300 underline underline-offset-2';
@@ -594,12 +1047,18 @@ function renderMarkdownText(md) {
     return `\n\nUNJESS_SPECIAL_BLOCK_${idx}_END\n\n`;
   });
 
+  // Rewrite local file/video/image links & code spans BEFORE marked/DOMPurify so file:// & drive paths are never stripped or mangled
+  const prePurified = tokenized
+    .split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g)
+    .map((part, i) => (i % 2 === 1 ? part : rewriteLocalFileLinksPrePurify(part)))
+    .join('');
+
   let renderedHtml = '';
   if (typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined') {
     try {
-      const parsed = marked.parse(tokenized, { gfm: true, breaks: true });
+      const parsed = marked.parse(prePurified, { gfm: true, breaks: true });
       const clean = DOMPurify.sanitize(parsed, {
-        ADD_ATTR: ['target', 'rel'],
+        ADD_ATTR: ['target', 'rel', 'data-unjess-file', 'data-unjess-line', 'data-unjess-line-end', 'data-unjess-unc', 'data-file-kind'],
         FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed'],
       });
       renderedHtml = enhanceMarkdownHtml(clean);

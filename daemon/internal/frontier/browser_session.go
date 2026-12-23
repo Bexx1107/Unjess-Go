@@ -762,7 +762,7 @@ func (s *BrowserUseSession) captureAndAnnotate(wsPath string, result *BrowserUse
 				_ = os.MkdirAll(screenshotsDir, 0755)
 				ts := time.Now().UnixNano()
 				ssPath := filepath.Join(screenshotsDir, fmt.Sprintf("browser_use_%d.png", ts))
-				if writeErr := os.WriteFile(ssPath, pngBytes, 0644); writeErr == nil {
+				if writeErr := os.WriteFile(ssPath, pngBytes, 0600); writeErr == nil {
 					result.ScreenshotPath = ssPath
 					dataURI, _, imgW, imgH, _, optSz, optErr := LoadAndOptimizeImageForVision(ssPath, 1568)
 					if optErr == nil && dataURI != "" {

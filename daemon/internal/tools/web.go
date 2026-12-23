@@ -2,16 +2,129 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os/exec"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
+	"unicode/utf8"
 )
+
+var (
+	_, cgnatCIDR, _ = net.ParseCIDR("100.64.0.0/10")
+
+	// readURLHTTPClientFactory creates the SSRF-hardened HTTP client for external web reads.
+	// Unexported so tests in package tools can stub HTTP transport without any runtime bypass flag.
+	readURLHTTPClientFactory = newSafeHTTPClient
+)
+
+// isDisallowedSSRFIp reports whether ip is loopback, RFC1918 private, CGNAT, link-local,
+// cloud metadata, multicast, unspecified, or IPv6 ULA/link-local (including IPv4-mapped IPv6).
+func isDisallowedSSRFIp(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	if cgnatCIDR != nil && cgnatCIDR.Contains(ip) {
+		return true
+	}
+	return false
+}
+
+// newSafeHTTPClient returns an http.Client that blocks connections to private, loopback,
+// link-local (including 169.254.169.254), multicast, CGNAT, and IPv6 ULA/mapped addresses
+// AFTER DNS resolution (via net.Dialer.Control) and across every HTTP redirect hop.
+func newSafeHTTPClient(timeout time.Duration) *http.Client {
+	dialer := &net.Dialer{
+		Timeout:   min(timeout, 10*time.Second),
+		KeepAlive: 15 * time.Second,
+		Control: func(network, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return fmt.Errorf("SSRF guard: invalid dial address %q", address)
+			}
+			ip := net.ParseIP(host)
+			if ip == nil {
+				return fmt.Errorf("SSRF guard: unresolved dial host %q", host)
+			}
+			if isDisallowedSSRFIp(ip) {
+				return fmt.Errorf("SSRF guard: blocked connection to private/loopback/link-local IP %s", ip.String())
+			}
+			return nil
+		},
+	}
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           dialer.DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          16,
+		IdleConnTimeout:       30 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+	}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			scheme := strings.ToLower(req.URL.Scheme)
+			if scheme != "http" && scheme != "https" {
+				return fmt.Errorf("SSRF guard: blocked redirect to unsupported scheme %q", req.URL.Scheme)
+			}
+			host := strings.ToLower(strings.TrimSpace(req.URL.Hostname()))
+			if host == "localhost" {
+				return errors.New("SSRF guard: blocked redirect to localhost")
+			}
+			if ip := net.ParseIP(host); ip != nil && isDisallowedSSRFIp(ip) {
+				return fmt.Errorf("SSRF guard: blocked redirect to restricted IP %s", ip.String())
+			}
+			return nil
+		},
+	}
+}
+
+func validatePublicURLHost(ctx context.Context, parsed *url.URL) error {
+	host := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
+	if host == "" {
+		return errors.New("invalid URL: empty host")
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || host == "metadata.google.internal" || host == "metadata.goog" || host == "metadata.azure.internal" {
+		return fmt.Errorf("SSRF guard: access to restricted host '%s' is blocked", host)
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if isDisallowedSSRFIp(ip) {
+			return fmt.Errorf("SSRF guard: access to private/loopback/link-local IP '%s' is blocked", ip.String())
+		}
+		return nil
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupIPAddr(lookupCtx, host)
+	if err != nil {
+		// Let HTTP dialer surface DNS failure cleanly (and Control will still guard resolved IP).
+		return nil
+	}
+	for _, addr := range addrs {
+		if isDisallowedSSRFIp(addr.IP) {
+			return fmt.Errorf("SSRF guard: host '%s' resolves to restricted IP '%s'", host, addr.IP.String())
+		}
+	}
+	return nil
+}
 
 type webSearchResult struct {
 	Title   string
@@ -187,9 +300,7 @@ func (t *ToolExecutor) executeWebSearch(ctx context.Context, args map[string]any
 	searchCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 
-	client := &http.Client{
-		Timeout: 12 * time.Second,
-	}
+	client := newSafeHTTPClient(12 * time.Second)
 
 	searchURL := "https://html.duckduckgo.com/html/?q=" + url.QueryEscape(query)
 	req, err := http.NewRequestWithContext(searchCtx, "GET", searchURL, nil)
@@ -240,36 +351,21 @@ func (t *ToolExecutor) executeWebSearch(ctx context.Context, args map[string]any
 	// Fallback to lite.duckduckgo.com if html.duckduckgo.com returned challenge or 0 results
 	if len(results) == 0 && searchCtx.Err() == nil {
 		liteURL := "https://lite.duckduckgo.com/lite/"
-		postData := url.Values{"q": {query}}
-		liteReq, liteErr := http.NewRequestWithContext(searchCtx, "POST", liteURL, strings.NewReader(postData.Encode()))
-		if liteErr == nil {
+		postBody := url.Values{"q": {query}}.Encode()
+
+		for attempt := 0; attempt < 2; attempt++ {
+			liteReq, liteErr := http.NewRequestWithContext(searchCtx, "POST", liteURL, strings.NewReader(postBody))
+			if liteErr != nil {
+				break
+			}
 			liteReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			liteReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 			liteReq.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 
-			for attempt := 0; attempt < 2; attempt++ {
-				liteResp, doErr := client.Do(liteReq)
-				if doErr == nil && liteResp != nil {
-					if liteResp.StatusCode == 429 || liteResp.StatusCode == 502 || liteResp.StatusCode == 503 || liteResp.StatusCode == 504 {
-						_ = liteResp.Body.Close()
-						if attempt == 0 {
-							select {
-							case <-searchCtx.Done():
-							case <-time.After(600 * time.Millisecond):
-								continue
-							}
-						}
-						break
-					}
-					if liteResp.StatusCode == http.StatusOK {
-						liteBody, _ := io.ReadAll(io.LimitReader(liteResp.Body, 512*1024))
-						_ = liteResp.Body.Close()
-						results = parseDuckDuckGoHTML(string(liteBody), maxResults)
-					} else {
-						_ = liteResp.Body.Close()
-					}
-					break
-				} else {
+			liteResp, doErr := client.Do(liteReq)
+			if doErr == nil && liteResp != nil {
+				if liteResp.StatusCode == 429 || liteResp.StatusCode == 502 || liteResp.StatusCode == 503 || liteResp.StatusCode == 504 {
+					_ = liteResp.Body.Close()
 					if attempt == 0 {
 						select {
 						case <-searchCtx.Done():
@@ -279,7 +375,23 @@ func (t *ToolExecutor) executeWebSearch(ctx context.Context, args map[string]any
 					}
 					break
 				}
+				if liteResp.StatusCode == http.StatusOK {
+					liteBody, _ := io.ReadAll(io.LimitReader(liteResp.Body, 512*1024))
+					_ = liteResp.Body.Close()
+					results = parseDuckDuckGoHTML(string(liteBody), maxResults)
+				} else {
+					_ = liteResp.Body.Close()
+				}
+				break
 			}
+			if attempt == 0 {
+				select {
+				case <-searchCtx.Done():
+				case <-time.After(600 * time.Millisecond):
+					continue
+				}
+			}
+			break
 		}
 	}
 
@@ -373,7 +485,14 @@ func fetchLiveWeatherIfWeatherQuery(ctx context.Context, client *http.Client, qu
 	location := strings.Join(locTokens, " ")
 	wCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	wURL := fmt.Sprintf("https://wttr.in/%s?format=%%l:+%%C,+temperatura+%%t+(obcutek+%%f),+veter+%%w,+vlaga+%%h,+padavine+%%p&lang=sl", url.PathEscape(location))
+	isSlovenian := strings.Contains(lower, "vreme") || strings.Contains(lower, "temperatura") || strings.Contains(lower, "napoved") ||
+		strings.Contains(lower, "danes") || strings.Contains(lower, "jutri") || strings.Contains(lower, "kakšno") || strings.Contains(lower, "kaksno")
+	wURL := fmt.Sprintf("https://wttr.in/%s?format=%%l:+%%C,+temp+%%t+(feels+%%f),+wind+%%w,+humidity+%%h,+precip+%%p&lang=en", url.PathEscape(location))
+	label := "Live Weather"
+	if isSlovenian {
+		wURL = fmt.Sprintf("https://wttr.in/%s?format=%%l:+%%C,+temperatura+%%t+(obcutek+%%f),+veter+%%w,+vlaga+%%h,+padavine+%%p&lang=sl", url.PathEscape(location))
+		label = "Trenutno vreme v živo"
+	}
 	req, err := http.NewRequestWithContext(wCtx, "GET", wURL, nil)
 	if err != nil {
 		return ""
@@ -392,7 +511,7 @@ func fetchLiveWeatherIfWeatherQuery(ctx context.Context, client *http.Client, qu
 	if line == "" || strings.Contains(strings.ToLower(line), "unknown location") || strings.HasPrefix(line, "<") {
 		return ""
 	}
-	return fmt.Sprintf("**[Trenutno vreme v živo / Live Weather (%s)]**: %s", location, line)
+	return fmt.Sprintf("**[%s (%s)]**: %s", label, location, line)
 }
 
 func cleanHTMLContent(htmlStr string, maxChars int) string {
@@ -449,8 +568,8 @@ func cleanHTMLContent(htmlStr string, maxChars int) string {
 	if maxChars <= 0 {
 		maxChars = 25000
 	}
-	if len(result) > maxChars {
-		result = result[:maxChars] + fmt.Sprintf("\n\n...[content truncated to %d characters]", maxChars)
+	if utf8.RuneCountInString(result) > maxChars {
+		result = truncateRunesHead(result, maxChars) + fmt.Sprintf("\n\n...[content truncated to %d characters]", maxChars)
 	}
 	return result
 }
@@ -470,8 +589,11 @@ func (t *ToolExecutor) executeReadURL(ctx context.Context, args map[string]any) 
 	readCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	client := &http.Client{
-		Timeout: 15 * time.Second,
+	client := readURLHTTPClientFactory(15 * time.Second)
+	if isDefaultSafeTransport(client) {
+		if err := validatePublicURLHost(readCtx, parsed); err != nil {
+			return fmt.Sprintf("Error: %v", err), false
+		}
 	}
 
 	req, err := http.NewRequestWithContext(readCtx, "GET", targetURL, nil)
@@ -531,8 +653,8 @@ func (t *ToolExecutor) executeReadURL(ctx context.Context, args map[string]any) 
 								content += fmt.Sprintf("\n\n--- %s ---\n%s", docName, string(docOut))
 							}
 						}
-						if len(content) > 25000 {
-							content = content[:25000] + "\n\n...[content truncated to 25,000 characters]"
+						if utf8.RuneCountInString(content) > 25000 {
+							content = truncateRunesHead(content, 25000) + "\n\n...[content truncated to 25,000 characters]"
 						}
 						return fmt.Sprintf("### Content from %s (via authenticated gh CLI)\n\n%s", targetURL, content), true
 					}
@@ -551,13 +673,21 @@ func (t *ToolExecutor) executeReadURL(ctx context.Context, args map[string]any) 
 	contentType := resp.Header.Get("Content-Type")
 	var cleaned string
 	if strings.Contains(contentType, "text/plain") || strings.Contains(contentType, "application/json") {
-		cleaned = string(data)
-		if len(cleaned) > 25000 {
-			cleaned = cleaned[:25000] + "\n\n...[content truncated to 25,000 characters]"
+		cleaned = strings.ToValidUTF8(string(data), "")
+		if utf8.RuneCountInString(cleaned) > 25000 {
+			cleaned = truncateRunesHead(cleaned, 25000) + "\n\n...[content truncated to 25,000 characters]"
 		}
 	} else {
-		cleaned = cleanHTMLContent(string(data), 25000)
+		cleaned = cleanHTMLContent(strings.ToValidUTF8(string(data), ""), 25000)
 	}
 
 	return fmt.Sprintf("### Content from %s\n\n%s", targetURL, cleaned), true
+}
+
+func isDefaultSafeTransport(client *http.Client) bool {
+	if client == nil {
+		return true
+	}
+	t, ok := client.Transport.(*http.Transport)
+	return ok && t != nil && t.DialContext != nil
 }

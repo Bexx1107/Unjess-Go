@@ -80,6 +80,7 @@ func (s *Server) handleWebAssets() http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", getMimeType(rel, data))
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(data)
@@ -107,14 +108,56 @@ func getMimeType(filePath string, data []byte) string {
 		return "image/gif"
 	case ".webp":
 		return "image/webp"
-	case ".md", ".txt":
+	case ".avif":
+		return "image/avif"
+	case ".ico":
+		return "image/x-icon"
+	case ".bmp":
+		return "image/bmp"
+	case ".mp4":
+		return "video/mp4"
+	case ".m4v":
+		return "video/x-m4v"
+	case ".webm":
+		return "video/webm"
+	case ".mov":
+		return "video/quicktime"
+	case ".mkv":
+		return "video/x-matroska"
+	case ".avi":
+		return "video/x-msvideo"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".wav":
+		return "audio/wav"
+	case ".flac":
+		return "audio/flac"
+	case ".ogg":
+		return "audio/ogg"
+	case ".m4a":
+		return "audio/mp4"
+	case ".aac":
+		return "audio/aac"
+	case ".pdf":
+		return "application/pdf"
+	case ".md", ".txt", ".log", ".csv", ".yaml", ".yml", ".toml":
 		return "text/plain; charset=utf-8"
 	}
 	if t := mime.TypeByExtension(ext); t != "" {
-		return t
+		// Prevent non-HTML extensions mapped via OS registry from rendering active HTML.
+		lt := strings.ToLower(t)
+		if !strings.HasPrefix(lt, "text/html") && !strings.HasPrefix(lt, "application/xhtml") {
+			return t
+		}
+		return "application/octet-stream"
 	}
 	if len(data) > 0 {
-		return http.DetectContentType(data)
+		detected := http.DetectContentType(data)
+		ld := strings.ToLower(detected)
+		if strings.HasPrefix(ld, "text/html") || strings.HasPrefix(ld, "application/xhtml") {
+			return "application/octet-stream"
+		}
+		return detected
 	}
 	return "application/octet-stream"
 }

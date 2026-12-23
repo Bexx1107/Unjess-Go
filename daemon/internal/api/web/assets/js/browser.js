@@ -20,7 +20,12 @@ function isNativeWebViewHost() {
 function sendNativeIpc(payload) {
   if (!isNativeWebViewHost()) return false;
   try {
-    window.ipc.postMessage(JSON.stringify(payload));
+    const msg = (payload && typeof payload === 'object') ? Object.assign({}, payload) : payload;
+    const tok = window.__UNJESS_IPC_TOKEN__;
+    if (msg && typeof msg === 'object' && tok && !msg.token) {
+      msg.token = tok;
+    }
+    window.ipc.postMessage(JSON.stringify(msg));
     return true;
   } catch (e) {
     return false;
@@ -229,6 +234,14 @@ function navigateSidebarBrowser(targetInput, pushHistory = true) {
   const mainInput = document.getElementById('browser-url-input');
   const raw = targetInput !== undefined ? targetInput : (sbInput?.value || mainInput?.value || '');
   const resolved = resolveBrowserInputTarget(raw, isNativeWebViewHost());
+  if (resolved.kind === 'local_file') {
+    if (typeof openFileInSidebar === 'function') {
+      openFileInSidebar(resolved.path, { line: resolved.line, lineEnd: resolved.lineEnd });
+    } else if (typeof openFileViewer === 'function') {
+      openFileViewer(resolved.path, { line: resolved.line, lineEnd: resolved.lineEnd });
+    }
+    return;
+  }
   if (sbInput) sbInput.value = resolved.display;
   if (mainInput) mainInput.value = resolved.display;
   state.nativeBrowserUrl = resolved.url;
@@ -299,7 +312,26 @@ function openCurrentBrowserExternal() {
   const raw = state.nativeBrowserUrl || document.getElementById('sidebar-browser-url-input')?.value || document.getElementById('browser-url-input')?.value || '';
   if (!raw || raw === 'about:blank') return;
   const resolved = resolveBrowserInputTarget(raw, true);
-  if (resolved.url) window.open(resolved.url, '_blank');
+  if (resolved.kind === 'local_file') {
+    if (typeof openFileInSidebar === 'function') {
+      openFileInSidebar(resolved.path, { line: resolved.line, lineEnd: resolved.lineEnd });
+    }
+    return;
+  }
+  if (!resolved.url || !/^https?:\/\//i.test(resolved.url)) {
+    if (typeof showToast === 'function') showToast('Only http/https URLs can be opened externally.', 'error');
+    return;
+  }
+  if (isNativeWebViewHost() && window.__UNJESS_IPC_TOKEN__) {
+    sendNativeIpc({
+      type: 'open_external_url',
+      url: resolved.url,
+      token: window.__UNJESS_IPC_TOKEN__,
+      request_id: 'url_' + Date.now().toString(36)
+    });
+    return;
+  }
+  window.open(resolved.url, '_blank', 'noopener,noreferrer');
 }
 window.openCurrentBrowserExternal = openCurrentBrowserExternal;
 
@@ -417,7 +449,49 @@ function resolveBrowserInputTarget(rawInput, useRealSearchEngine = false) {
 
   const cleanRel = raw.replace(/^workspace:\/\//, '').replace(/^\/+/, '');
   const isKnownWsFile = wsFiles.some(f => (f.path || f) === cleanRel) || htmlFiles.includes(cleanRel);
-  const looksLikeLocalFile = !raw.startsWith('http://') && !raw.startsWith('https://') && (isKnownWsFile || /\.(html|htm|svg|pdf)$/i.test(cleanRel));
+  const localInfo = (typeof classifyLocalFileReference === 'function')
+    ? classifyLocalFileReference(raw, { allowRelative: false })
+    : null;
+  if (localInfo && localInfo.isLocal) {
+    // Allow explicit workspace HTML previews in browser when relative/in-workspace
+    if (!localInfo.isAbsOutside && /\.(html|htm)$/i.test(localInfo.path)) {
+      return {
+        kind: 'workspace',
+        display: localInfo.path,
+        url: `${API_BASE}/api/harness/raw?workspace=${encodeURIComponent(state.activeWorkspace)}&path=${encodeURIComponent(localInfo.path)}`
+      };
+    }
+    return {
+      kind: 'local_file',
+      display: localInfo.path,
+      path: localInfo.path,
+      line: localInfo.line || 0,
+      lineEnd: localInfo.lineEnd || 0,
+      url: ''
+    };
+  }
+  if (!/^https?:\/\//i.test(raw) && isKnownWsFile && !/\.(html|htm)$/i.test(cleanRel)) {
+    return {
+      kind: 'local_file',
+      display: cleanRel,
+      path: cleanRel,
+      line: 0,
+      lineEnd: 0,
+      url: ''
+    };
+  }
+  // Catch bare relative/non-HTML local files (e.g. intro.mov, src/app.go) instead of searching DuckDuckGo
+  if (!/^https?:\/\//i.test(raw) && !raw.includes(' ') && /^[a-zA-Z0-9._/\\-]+\.(mov|mp4|m4v|webm|mkv|avi|wav|mp3|flac|ogg|png|jpe?g|gif|webp|pdf|go|rs|py|js|ts|tsx|jsx|json|yaml|yml|toml|md|txt|css|flotion|blend|psd|zip)$/i.test(raw)) {
+    return {
+      kind: 'local_file',
+      display: cleanRel,
+      path: cleanRel,
+      line: 0,
+      lineEnd: 0,
+      url: ''
+    };
+  }
+  const looksLikeLocalFile = !raw.startsWith('http://') && !raw.startsWith('https://') && (isKnownWsFile || /\.(html|htm)$/i.test(cleanRel));
 
   if (looksLikeLocalFile) {
     return {
@@ -456,6 +530,14 @@ function navigateBrowser(targetInput, pushHistory = true) {
 
   const useReal = state.browserEngineMode === 'native' && isNativeWebViewHost();
   const resolved = resolveBrowserInputTarget(targetInput !== undefined ? targetInput : urlInput?.value, useReal);
+  if (resolved.kind === 'local_file') {
+    if (typeof openFileInSidebar === 'function') {
+      openFileInSidebar(resolved.path, { line: resolved.line, lineEnd: resolved.lineEnd });
+    } else if (typeof openFileViewer === 'function') {
+      openFileViewer(resolved.path, { line: resolved.line, lineEnd: resolved.lineEnd });
+    }
+    return;
+  }
   if (urlInput) urlInput.value = resolved.display;
   if (sbInput) sbInput.value = resolved.display;
 

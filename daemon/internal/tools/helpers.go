@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 func hashBytesFNV1a(data []byte) uint64 {
@@ -18,11 +19,36 @@ func hashBytesFNV1a(data []byte) uint64 {
 	return h
 }
 
-func truncatePreview(s string, max int) string {
-	if len(s) <= max {
+func truncateRunesHead(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(s) <= maxRunes {
 		return s
 	}
-	return s[:max] + "..."
+	r := []rune(s)
+	return string(r[:maxRunes])
+}
+
+func truncateRunesTail(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	r := []rune(s)
+	return string(r[len(r)-maxRunes:])
+}
+
+func truncatePreview(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	return truncateRunesHead(s, max) + "..."
 }
 
 func normalizeNewlines(s string) string {

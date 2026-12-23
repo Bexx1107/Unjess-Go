@@ -1,10 +1,12 @@
 // Package updater provides automatic update checks, manifest parsing, changelog merging,
-// and safe binary staging for Unjess Desktop & Daemon.
+// SHA-256 verified binary staging, GitHub Releases discovery, and atomic rollback for Unjess.
 package updater
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +28,7 @@ const (
 	CurrentVersion          = version.Current
 	DefaultUpdateURL        = "https://unjess.si/releases/version.json"
 	GitHubFallbackUpdateURL = "https://raw.githubusercontent.com/Bexx1107/Unjess-Go/main/version.json"
+	maxBinaryDownloadBytes  = 250 * 1024 * 1024 // 250 MB safety cap
 )
 
 var (
@@ -44,21 +48,26 @@ func fileExists(p string) bool {
 	return err == nil && !fi.IsDir()
 }
 
-func init() {
-	// Clean up any leftover .old binary from a previous update on startup
-	if exe, err := os.Executable(); err == nil {
-		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-			oldExe := resolved + ".old"
-			if _, err := os.Stat(oldExe); err == nil {
-				_ = os.Remove(oldExe)
-			}
-			dir := filepath.Dir(resolved)
-			for _, name := range []string{"Unjess.exe.old", "unjess-desktop.exe.old", "unjessd.exe.old", "unjess-cli.exe.old", "WebView2Loader.dll.old"} {
-				p := filepath.Join(dir, name)
-				if _, err := os.Stat(p); err == nil {
-					_ = os.Remove(p)
-				}
-			}
+func cleanVersionTag(v string) string {
+	s := strings.TrimSpace(v)
+	s = strings.TrimPrefix(s, "v")
+	s = strings.TrimPrefix(s, "V")
+	return strings.TrimSpace(s)
+}
+
+// CleanupTransientOldFiles removes leftover .old binaries from dir only when explicitly invoked
+// after a verified startup. It is deliberately NOT called automatically in init().
+func CleanupTransientOldFiles(dir string) {
+	if strings.TrimSpace(dir) == "" {
+		return
+	}
+	for _, name := range []string{
+		"Unjess.exe.old", "unjess-desktop.exe.old", "unjessd.exe.old", "unjess-cli.exe.old", "WebView2Loader.dll.old",
+		"unjess-gui.old", "unjessd.old", "unjess.old",
+	} {
+		p := filepath.Join(dir, name)
+		if fileExists(p) {
+			_ = os.Remove(p)
 		}
 	}
 }
@@ -74,26 +83,101 @@ type ChangelogEntry struct {
 
 // VersionManifest defines the structure of version.json hosted on the update server or mirror.
 type VersionManifest struct {
-	Version           string           `json:"version"`
-	PublishedAt       string           `json:"published_at"`
-	Channel           string           `json:"channel"`
-	DownloadURL       string           `json:"download_url"`
-	InstallerURL      string           `json:"installer_url"`
-	WebView2LoaderURL string           `json:"webview2_loader_url,omitempty"`
-	DaemonURL         string           `json:"daemon_url"`
-	SHA256            string           `json:"sha256,omitempty"`
-	Notes             string           `json:"notes"`
-	Changelog         []ChangelogEntry `json:"changelog"`
+	Version                 string           `json:"version"`
+	PublishedAt             string           `json:"published_at"`
+	Channel                 string           `json:"channel"`
+	DownloadURL             string           `json:"download_url"`
+	InstallerURL            string           `json:"installer_url"`
+	PortableURL             string           `json:"portable_url,omitempty"`
+	WebView2LoaderURL       string           `json:"webview2_loader_url,omitempty"`
+	DaemonURL               string           `json:"daemon_url"`
+	CLIURL                  string           `json:"cli_url,omitempty"`
+	DesktopLinuxAMD64URL    string           `json:"desktop_linux_amd64_url,omitempty"`
+	DesktopLinuxAMD64SHA256 string           `json:"desktop_linux_amd64_sha256,omitempty"`
+	CLILinuxAMD64URL        string           `json:"cli_linux_amd64_url,omitempty"`
+	CLILinuxAMD64SHA256     string           `json:"cli_linux_amd64_sha256,omitempty"`
+	CLILinuxARM64URL        string           `json:"cli_linux_arm64_url,omitempty"`
+	CLILinuxARM64SHA256     string           `json:"cli_linux_arm64_sha256,omitempty"`
+	DaemonLinuxAMD64URL     string           `json:"daemon_linux_amd64_url,omitempty"`
+	DaemonLinuxAMD64SHA256  string           `json:"daemon_linux_amd64_sha256,omitempty"`
+	DaemonLinuxARM64URL     string           `json:"daemon_linux_arm64_url,omitempty"`
+	DaemonLinuxARM64SHA256  string           `json:"daemon_linux_arm64_sha256,omitempty"`
+	SHA256                  string           `json:"sha256,omitempty"`
+	InstallerSHA256         string           `json:"installer_sha256,omitempty"`
+	PortableSHA256          string           `json:"portable_sha256,omitempty"`
+	DaemonSHA256            string           `json:"daemon_sha256,omitempty"`
+	CLISHA256               string           `json:"cli_sha256,omitempty"`
+	DesktopSHA256           string           `json:"desktop_sha256,omitempty"`
+	WebView2LoaderSHA256    string           `json:"webview2_loader_sha256,omitempty"`
+	Notes                   string           `json:"notes"`
+	Changelog               []ChangelogEntry `json:"changelog"`
+}
+
+func (m VersionManifest) assetURLAndDigest(assetName string) (string, string) {
+	switch assetName {
+	case "Unjess.exe":
+		d := m.DesktopSHA256
+		if d == "" {
+			d = m.SHA256
+		}
+		return m.DownloadURL, d
+	case "unjessd.exe":
+		return m.DaemonURL, m.DaemonSHA256
+	case "unjess-cli.exe":
+		u := m.CLIURL
+		if u == "" && m.DaemonURL != "" {
+			u = strings.Replace(m.DaemonURL, "unjessd.exe", "unjess-cli.exe", 1)
+		}
+		return u, m.CLISHA256
+	case "WebView2Loader.dll":
+		u := m.WebView2LoaderURL
+		if u == "" && m.DaemonURL != "" {
+			u = strings.Replace(m.DaemonURL, "unjessd.exe", "WebView2Loader.dll", 1)
+		}
+		return u, m.WebView2LoaderSHA256
+	case "Unjess-Setup.exe":
+		return m.InstallerURL, m.InstallerSHA256
+	case "Unjess-Portable-win64.zip":
+		return m.PortableURL, m.PortableSHA256
+	case "unjess-linux-desktop-amd64":
+		return m.DesktopLinuxAMD64URL, m.DesktopLinuxAMD64SHA256
+	case "unjess-linux-amd64":
+		return m.CLILinuxAMD64URL, m.CLILinuxAMD64SHA256
+	case "unjess-linux-arm64":
+		return m.CLILinuxARM64URL, m.CLILinuxARM64SHA256
+	case "unjessd-linux-amd64":
+		return m.DaemonLinuxAMD64URL, m.DaemonLinuxAMD64SHA256
+	case "unjessd-linux-arm64":
+		return m.DaemonLinuxARM64URL, m.DaemonLinuxARM64SHA256
+	default:
+		return "", ""
+	}
 }
 
 // BuiltinChangelog returns rich, detailed release notes for recent Unjess versions.
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.4.0",
+			Date:    "2026-12-23",
+			Title:   "Unjess v3.4.0 - Lazy MCP, Dec 2026 APIs, Unified Context, Files Tab, Skill Updates, Rollback & Hardening",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Switched MCP tool loading to Lazy mode (mcp_search + mcp_call + compact server summaries + deterministic ordering + per-server Lazy/Eager toggle), eliminating ~300k eager schema bloat and per-turn cache busts",
+				"Added canonical modelreg catalog and Dec 2026 provider APIs: OpenAI POST /v1/responses + /compact + prompt_cache_options + encrypted_content (gpt-6.3-astra 220k auto-compact under 272K cliff), Anthropic 2026-10-21 adaptive thinking + StopReason + ttl:1h, Gemini x-goog-api-key + finishReason + Interactions API, Ollama \"think\" + prompt_eval_cached_count + /api/show + keep_alive, first-class DeepSeek/Z.ai/MiniMax, and no silent tool/effort stripping",
+				"Fixed context compaction and unified telemetry: LLM compaction (no deterministic stub) handling parallel tool batches, batch watermark immutability, MaxTokens>=8192 + 120s + tool_choice=none, progress-based auto-compact (no <3 drift cap), frontier CompactOldToolOutput honoring maxLen with global log offload, subagent compaction/usage recording, single Caveman/Ponytail injection, BM25 memory relevance, and matching Popover + Details modal breakdowns",
+				"Added Antigravity-style Files inspector tab with pre-DOMPurify local/file:// links, HTTP Range (206) media streaming, ProRes .mov external-player cards, and authenticated shell-free Reveal in Explorer / Open Externally (executable denylist)",
+				"Added Skills Auto-Updater (.unjess-skill.json sidecar, Check Updates, Update All, Link Repo, 409 Conflict Diff modal, strict containment & git protocol guards, slim 96-rune catalog)",
+				"Added Version History & Rollback (~/.unjess/rollback/<ver>/ snapshots, GitHub native sha256: digests, downgrade rollback, pinned_version/Unpin, mandatory SHA-256 + PE/ELF update verification, Linux self-update fix, encoded Windows restart, release.yml CI)",
+				"Upgraded interactive CLI with zero-dep raw-mode editor, bracketed paste, UTF-8 rune safety, instant / popup + Tab cycling, cached /model autocomplete with fuzzy typo suggestions and --force, -p fix, /skills install fix, and /rollback",
+				"Hardened security & reliability: safe network/PIN defaults, redacted API keys with ClearKeySentinel fix, HMAC session auth on /raw /web-proxy /exec, hardened CORS, SSRF guards, rg --, EvalSymlinks containment, DebugTraceCommand sandbox, RevertHunkInFile traversal fix, AB-BA deadlock fix, scheduler inFlight + cron OR fix, and Rust Job Object + CSPRNG IPC + SmartScreen",
+			},
+		},
+		{
 			Version: "3.3.13",
 			Date:    "2026-12-18",
 			Title:   "Unjess v3.3.13 - Clean Workspaces (Global Command & Task Logs)",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Stored truncated command and background task logs in global ~/.unjess/logs in standard mode so Unjess no longer creates .unjess/ folders inside every new project (strict workspace sandbox still keeps logs inside the workspace)",
 				"Printed full absolute log paths in command truncation banners so models never join relative .unjess/logs paths onto skill directories",
@@ -567,13 +651,8 @@ func BuiltinChangelog() []ChangelogEntry {
 // It returns 1 if v1 > v2, -1 if v1 < v2, and 0 if equal.
 // Leading 'v' or 'V' prefixes and surrounding whitespaces are stripped.
 func CompareVersions(v1, v2 string) int {
-	clean1 := strings.TrimSpace(v1)
-	clean1 = strings.TrimPrefix(clean1, "v")
-	clean1 = strings.TrimPrefix(clean1, "V")
-
-	clean2 := strings.TrimSpace(v2)
-	clean2 = strings.TrimPrefix(clean2, "v")
-	clean2 = strings.TrimPrefix(clean2, "V")
+	clean1 := cleanVersionTag(v1)
+	clean2 := cleanVersionTag(v2)
 
 	parts1 := strings.Split(clean1, ".")
 	parts2 := strings.Split(clean2, ".")
@@ -603,17 +682,14 @@ func CompareVersions(v1, v2 string) int {
 	return 0
 }
 
-// CheckForUpdates queries the update server or local mirror for newer versions and manifests.
-func CheckForUpdates(updateURL string, autoUpdateEnabled bool) map[string]any {
+func fetchManifest(updateURL string) (VersionManifest, string, bool) {
 	if strings.TrimSpace(updateURL) == "" {
 		updateURL = DefaultUpdateURL
 	}
-
 	var manifest VersionManifest
 	source := "builtin"
 	fetched := false
 
-	// 1. Try remote HTTP GET with 4s timeout (and check GitHub canonical manifest when using DefaultUpdateURL so CDN lag never hides a newer release)
 	client := &http.Client{Timeout: 4 * time.Second}
 	trimmedUpdateURL := strings.TrimSpace(updateURL)
 	candidateURLs := []string{trimmedUpdateURL}
@@ -630,7 +706,7 @@ func CheckForUpdates(updateURL string, autoUpdateEnabled bool) map[string]any {
 		if err != nil {
 			continue
 		}
-		data, readErr := io.ReadAll(resp.Body)
+		data, readErr := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
 		_ = resp.Body.Close()
 		if resp.StatusCode == http.StatusOK && readErr == nil {
 			data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
@@ -645,7 +721,6 @@ func CheckForUpdates(updateURL string, autoUpdateEnabled bool) map[string]any {
 		}
 	}
 
-	// 2. If remote fetch failed, check local mirror fallback if configured via UNJESS_UPDATE_MIRROR_DIR
 	if !fetched {
 		if mirrorDir := strings.TrimSpace(os.Getenv("UNJESS_UPDATE_MIRROR_DIR")); mirrorDir != "" {
 			mirrorPath := filepath.Join(mirrorDir, "version.json")
@@ -658,17 +733,38 @@ func CheckForUpdates(updateURL string, autoUpdateEnabled bool) map[string]any {
 			}
 		}
 	}
+	return manifest, source, fetched
+}
 
-	// If no manifest found, default latest version to CurrentVersion
+// CheckForUpdates queries the update server or local mirror for newer versions and manifests.
+// It honors pinned_version in ~/.unjess/rollback/state.json so reverted installs are not nagged.
+func CheckForUpdates(updateURL string, autoUpdateEnabled bool) map[string]any {
+	if strings.TrimSpace(updateURL) == "" {
+		updateURL = DefaultUpdateURL
+	}
+
+	manifest, source, fetched := fetchManifest(updateURL)
+
 	latestVersion := CurrentVersion
 	if fetched && manifest.Version != "" {
-		latestVersion = manifest.Version
+		latestVersion = cleanVersionTag(manifest.Version)
 	}
 	if CompareVersions(CurrentVersion, latestVersion) > 0 {
 		latestVersion = CurrentVersion
 	}
 
-	updateAvailable := CompareVersions(latestVersion, CurrentVersion) > 0
+	rawUpdateAvailable := CompareVersions(latestVersion, CurrentVersion) > 0
+	pinnedVersion := GetPinnedVersion()
+	pinned := pinnedVersion != ""
+	updateAvailable := rawUpdateAvailable
+	if pinned && rawUpdateAvailable {
+		updateAvailable = false
+	}
+
+	var latestBackupVersion string
+	if backups, err := ListLocalBackups(); err == nil && len(backups) > 0 {
+		latestBackupVersion = backups[0].Version
+	}
 
 	manifest.Notes = sanitizeMojibake(manifest.Notes)
 
@@ -696,12 +792,10 @@ func CheckForUpdates(updateURL string, autoUpdateEnabled bool) map[string]any {
 		}
 	}
 
-	// Sort merged changelog strictly descending by version so the newest is always on top!
 	sort.SliceStable(mergedChangelog, func(i, j int) bool {
 		return CompareVersions(mergedChangelog[i].Version, mergedChangelog[j].Version) > 0
 	})
 
-	// Ensure the newest entry has Tag = "LATEST" and older entries do NOT retain "LATEST"
 	for i := range mergedChangelog {
 		if i == 0 {
 			if mergedChangelog[i].Tag == "" || mergedChangelog[i].Tag == "UPDATE" {
@@ -715,25 +809,32 @@ func CheckForUpdates(updateURL string, autoUpdateEnabled bool) map[string]any {
 	}
 
 	return map[string]any{
-		"status":              "ok",
-		"current_version":     CurrentVersion,
-		"latest_version":      latestVersion,
-		"update_available":    updateAvailable,
-		"auto_update_enabled": autoUpdateEnabled,
-		"update_server_url":   updateURL,
-		"download_url":        manifest.DownloadURL,
-		"installer_url":       manifest.InstallerURL,
-		"webview2_loader_url": manifest.WebView2LoaderURL,
-		"daemon_url":          manifest.DaemonURL,
-		"published_at":        manifest.PublishedAt,
-		"notes":               manifest.Notes,
-		"checked_at":          time.Now().Format("2006-01-02 15:04:05"),
-		"source":              source,
-		"changelog":           mergedChangelog,
+		"status":                "ok",
+		"current_version":       CurrentVersion,
+		"latest_version":        latestVersion,
+		"available_version":     latestVersion,
+		"update_available":      updateAvailable,
+		"pinned":                pinned,
+		"pinned_version":        pinnedVersion,
+		"has_local_backup":      latestBackupVersion != "",
+		"latest_backup_version": latestBackupVersion,
+		"auto_update_enabled":   autoUpdateEnabled,
+		"update_server_url":     updateURL,
+		"download_url":          manifest.DownloadURL,
+		"installer_url":         manifest.InstallerURL,
+		"portable_url":          manifest.PortableURL,
+		"webview2_loader_url":   manifest.WebView2LoaderURL,
+		"daemon_url":            manifest.DaemonURL,
+		"cli_url":               manifest.CLIURL,
+		"published_at":          manifest.PublishedAt,
+		"notes":                 manifest.Notes,
+		"checked_at":            time.Now().Format("2006-01-02 15:04:05"),
+		"source":                source,
+		"changelog":             mergedChangelog,
 	}
 }
 
-// sanitizeMojibake cleans up any double-encoded UTF-8 / Windows-1252 sequences (such as â€” or Ã¢â‚¬â€) in changelog text.
+// sanitizeMojibake cleans up any double-encoded UTF-8 / Windows-1252 sequences in changelog text.
 func sanitizeMojibake(s string) string {
 	if s == "" {
 		return s
@@ -756,22 +857,147 @@ func sanitizeMojibake(s string) string {
 	return out
 }
 
-// stageBinary downloads or reads binary bytes and safely writes to targetPath via .old rename.
-func stageBinary(sourceURL string, targetPath string, localMirrorFileName string) error {
-	var newBytes []byte
+// normalizeSHA256 strips an optional "sha256:" prefix and verifies a 64-character lowercase hex digest.
+func normalizeSHA256(digest string) (string, error) {
+	d := strings.ToLower(strings.TrimSpace(digest))
+	d = strings.TrimPrefix(d, "sha256:")
+	if len(d) != 64 {
+		return "", fmt.Errorf("missing or invalid SHA-256 digest (expected 64 hex chars, got %d)", len(d))
+	}
+	for i := 0; i < len(d); i++ {
+		c := d[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return "", fmt.Errorf("invalid non-hex character in SHA-256 digest")
+		}
+	}
+	return d, nil
+}
 
-	// 1. Check local mirror directory if configured via UNJESS_UPDATE_MIRROR_DIR
+func checkBinaryMagicHeader(filePath string, assetName string) error {
+	lower := strings.ToLower(filepath.Base(assetName))
+	needsPE := strings.HasSuffix(lower, ".exe") || strings.HasSuffix(lower, ".dll")
+	needsELF := strings.HasPrefix(lower, "unjess-linux-") || strings.HasPrefix(lower, "unjessd-linux-") ||
+		lower == "unjess-gui" || lower == "unjessd" || lower == "unjess"
+	if !needsPE && !needsELF {
+		return nil
+	}
+	if needsELF && runtime.GOOS != "linux" && !strings.HasPrefix(lower, "unjess-linux-") && !strings.HasPrefix(lower, "unjessd-linux-") {
+		return nil
+	}
+
+	f, err := os.Open(filePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var hdr [4]byte
+	n, err := io.ReadFull(f, hdr[:])
+	if err != nil && err != io.ErrUnexpectedEOF {
+		return fmt.Errorf("reading header of %s: %w", assetName, err)
+	}
+	if needsPE {
+		if n < 2 || hdr[0] != 'M' || hdr[1] != 'Z' {
+			return fmt.Errorf("invalid Windows PE header for %s (missing MZ signature)", assetName)
+		}
+	} else if needsELF {
+		if n < 4 || hdr[0] != 0x7f || hdr[1] != 'E' || hdr[2] != 'L' || hdr[3] != 'F' {
+			return fmt.Errorf("invalid Linux ELF header for %s", assetName)
+		}
+	}
+	return nil
+}
+
+func verifyFileDigestAndHeader(filePath string, expectedSHA256 string, assetName string) (string, error) {
+	expected, err := normalizeSHA256(expectedSHA256)
+	if err != nil {
+		return "", err
+	}
+	f, err := os.Open(filePath)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	closeErr := f.Close()
+	if err != nil {
+		return "", fmt.Errorf("hashing %s: %w", assetName, err)
+	}
+	if closeErr != nil {
+		return "", closeErr
+	}
+	if n == 0 {
+		return "", fmt.Errorf("empty binary payload for %s", assetName)
+	}
+	actual := hex.EncodeToString(h.Sum(nil))
+	if subtle.ConstantTimeCompare([]byte(actual), []byte(expected)) != 1 {
+		return "", fmt.Errorf("SHA-256 mismatch for %s: expected %s, got %s", assetName, expected, actual)
+	}
+	if err := checkBinaryMagicHeader(filePath, assetName); err != nil {
+		return "", err
+	}
+	return actual, nil
+}
+
+func copyFileWithSHA256(srcPath, dstPath string, perm os.FileMode) (string, int64, error) {
+	src, err := os.Open(srcPath)
+	if err != nil {
+		return "", 0, err
+	}
+	defer src.Close()
+
+	dst, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+	if err != nil {
+		return "", 0, err
+	}
+	h := sha256.New()
+	n, copyErr := io.Copy(io.MultiWriter(dst, h), src)
+	closeErr := dst.Close()
+	if copyErr != nil {
+		_ = os.Remove(dstPath)
+		return "", 0, copyErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(dstPath)
+		return "", 0, closeErr
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, nil
+}
+
+func downloadAndVerify(ctx context.Context, sourceURL string, destPartPath string, expectedSHA256 string, assetName string) error {
+	expected, err := normalizeSHA256(expectedSHA256)
+	if err != nil {
+		return fmt.Errorf("refusing unverified download for %s: %w", assetName, err)
+	}
+	if strings.TrimSpace(sourceURL) == "" {
+		return fmt.Errorf("empty download URL for %s", assetName)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	// Optional local mirror directory (still strictly SHA-256 & header verified!)
 	if mirrorDir := strings.TrimSpace(os.Getenv("UNJESS_UPDATE_MIRROR_DIR")); mirrorDir != "" {
-		mirrorPath := filepath.Join(mirrorDir, localMirrorFileName)
-		if data, err := os.ReadFile(mirrorPath); err == nil && len(data) > 0 {
-			newBytes = data
+		mirrorPath := filepath.Join(mirrorDir, assetName)
+		if fileExists(mirrorPath) {
+			if _, _, err := copyFileWithSHA256(mirrorPath, destPartPath, 0755); err == nil {
+				if _, err := verifyFileDigestAndHeader(destPartPath, expected, assetName); err == nil {
+					return nil
+				}
+				_ = os.Remove(destPartPath)
+			}
 		}
 	}
 
-	// 2. Download from remote HTTP URL
-	if len(newBytes) == 0 && (strings.HasPrefix(sourceURL, "http://") || strings.HasPrefix(sourceURL, "https://")) {
+	if strings.HasPrefix(sourceURL, "http://") || strings.HasPrefix(sourceURL, "https://") {
+		reqCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, sourceURL, nil)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("User-Agent", "unjess-updater/"+CurrentVersion)
 		client := &http.Client{Timeout: 90 * time.Second}
-		resp, err := client.Get(sourceURL)
+		resp, err := client.Do(req)
 		if err != nil {
 			return fmt.Errorf("failed downloading from %s: %w", sourceURL, err)
 		}
@@ -779,63 +1005,250 @@ func stageBinary(sourceURL string, targetPath string, localMirrorFileName string
 		if resp.StatusCode != http.StatusOK {
 			return fmt.Errorf("download from %s returned HTTP %d", sourceURL, resp.StatusCode)
 		}
-		data, err := io.ReadAll(resp.Body)
+
+		out, err := os.OpenFile(destPartPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
 		if err != nil {
-			return fmt.Errorf("reading download stream: %w", err)
+			return fmt.Errorf("creating temp file %s: %w", destPartPath, err)
 		}
-		newBytes = data
-	} else if len(newBytes) == 0 && sourceURL != "" {
-		// Local file path fallback
-		if data, err := os.ReadFile(sourceURL); err == nil && len(data) > 0 {
-			newBytes = data
+		h := sha256.New()
+		n, copyErr := io.Copy(io.MultiWriter(out, h), io.LimitReader(resp.Body, maxBinaryDownloadBytes+1))
+		closeErr := out.Close()
+		if copyErr != nil {
+			_ = os.Remove(destPartPath)
+			return fmt.Errorf("streaming download from %s: %w", sourceURL, copyErr)
 		}
-	}
-
-	if len(newBytes) == 0 {
-		return fmt.Errorf("no binary data received from %s", sourceURL)
-	}
-
-	// Ensure target directory exists
-	if err := os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
-		return fmt.Errorf("creating directory for %s: %w", targetPath, err)
-	}
-
-	// Rename current target to .old
-	oldExe := targetPath + ".old"
-	hasOld := false
-	if _, err := os.Stat(targetPath); err == nil {
-		_ = os.Remove(oldExe) // Remove stale .old
-		if err := os.Rename(targetPath, oldExe); err != nil {
-			return fmt.Errorf("renaming %s to %s: %w", targetPath, oldExe, err)
+		if closeErr != nil {
+			_ = os.Remove(destPartPath)
+			return closeErr
 		}
-		hasOld = true
-	}
-
-	// Write new binary
-	if err := os.WriteFile(targetPath, newBytes, 0755); err != nil {
-		if hasOld {
-			_ = os.Rename(oldExe, targetPath)
+		if n == 0 {
+			_ = os.Remove(destPartPath)
+			return fmt.Errorf("no binary data received from %s", sourceURL)
 		}
-		return fmt.Errorf("writing new binary to %s: %w", targetPath, err)
+		if n > maxBinaryDownloadBytes {
+			_ = os.Remove(destPartPath)
+			return fmt.Errorf("binary from %s exceeds safety limit (%d bytes)", sourceURL, maxBinaryDownloadBytes)
+		}
+		actual := hex.EncodeToString(h.Sum(nil))
+		if subtle.ConstantTimeCompare([]byte(actual), []byte(expected)) != 1 {
+			_ = os.Remove(destPartPath)
+			return fmt.Errorf("SHA-256 mismatch for %s: expected %s, got %s", assetName, expected, actual)
+		}
+		if err := checkBinaryMagicHeader(destPartPath, assetName); err != nil {
+			_ = os.Remove(destPartPath)
+			return err
+		}
+		return nil
 	}
 
+	// Local file fallback (still strictly SHA-256 & header verified!)
+	if _, _, err := copyFileWithSHA256(sourceURL, destPartPath, 0755); err != nil {
+		return fmt.Errorf("reading local update source %s: %w", sourceURL, err)
+	}
+	if _, err := verifyFileDigestAndHeader(destPartPath, expected, assetName); err != nil {
+		_ = os.Remove(destPartPath)
+		return err
+	}
 	return nil
 }
 
-// ApplyUpdate downloads and stages the newest binary release for the current running executable.
-func ApplyUpdate(updateURL string) (map[string]any, error) {
-	info := CheckForUpdates(updateURL, true)
-	latestVersion, _ := info["latest_version"].(string)
-	if latestVersion == "" {
-		latestVersion = CurrentVersion
+type swapPlan struct {
+	assetName  string
+	targetPath string
+	stagedPath string
+	sha256     string
+}
+
+func renameWithRetry(src, dst string) error {
+	var lastErr error
+	for attempt := 0; attempt < 6; attempt++ {
+		err := os.Rename(src, dst)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		time.Sleep(time.Duration(100*(attempt+1)) * time.Millisecond)
+	}
+	return lastErr
+}
+
+// atomicSwapFiles swaps every staged binary into its target path using .old backup renames.
+// On ANY failure, every already-swapped target is restored immediately from its .old copy.
+func atomicSwapFiles(plans []swapPlan) error {
+	type doneEntry struct {
+		targetPath string
+		oldPath    string
+		hadOld     bool
+		movedNew   bool
+	}
+	done := make([]doneEntry, 0, len(plans))
+
+	rollbackDone := func() {
+		for i := len(done) - 1; i >= 0; i-- {
+			d := done[i]
+			if d.movedNew {
+				_ = os.Remove(d.targetPath)
+			}
+			if d.hadOld {
+				_ = renameWithRetry(d.oldPath, d.targetPath)
+			}
+		}
 	}
 
-	downloadURL, _ := info["download_url"].(string)
-	daemonURL, _ := info["daemon_url"].(string)
-	installerURL, _ := info["installer_url"].(string)
+	for _, p := range plans {
+		oldPath := p.targetPath + ".old"
+		hadOld := false
+		if _, err := os.Stat(p.targetPath); err == nil {
+			_ = os.Remove(oldPath)
+			if err := renameWithRetry(p.targetPath, oldPath); err != nil {
+				rollbackDone()
+				return fmt.Errorf("backing up %s to %s: %w", p.targetPath, oldPath, err)
+			}
+			hadOld = true
+		}
+		entry := doneEntry{targetPath: p.targetPath, oldPath: oldPath, hadOld: hadOld}
+		if err := renameWithRetry(p.stagedPath, p.targetPath); err != nil {
+			done = append(done, entry)
+			rollbackDone()
+			return fmt.Errorf("moving staged %s to %s: %w", p.stagedPath, p.targetPath, err)
+		}
+		entry.movedNew = true
+		done = append(done, entry)
+	}
+	return nil
+}
 
-	isAvailable, _ := info["update_available"].(bool)
-	if !isAvailable && CompareVersions(latestVersion, CurrentVersion) <= 0 {
+type assetTarget struct {
+	assetName  string
+	targetPath string
+	isDesktop  bool
+	required   bool
+}
+
+func resolvePlatformInstallTargets(goos, goarch string) ([]assetTarget, error) {
+	desktopExe := FindDesktopExecutable()
+	daemonExe, _ := os.Executable()
+	if daemonExe != "" {
+		if resolved, err := filepath.EvalSymlinks(daemonExe); err == nil {
+			daemonExe = resolved
+		}
+	}
+	return buildPlatformAssetTargets(goos, goarch, desktopExe, daemonExe)
+}
+
+// buildPlatformAssetTargets computes OS/arch-appropriate release asset names and install paths.
+// Linux targets never emit Windows .exe/.dll names.
+func buildPlatformAssetTargets(goos, goarch, desktopExe, daemonExe string) ([]assetTarget, error) {
+	var targets []assetTarget
+	addUnique := func(t assetTarget) {
+		if strings.TrimSpace(t.targetPath) == "" {
+			return
+		}
+		clean := filepath.Clean(t.targetPath)
+		for _, existing := range targets {
+			if filepath.Clean(existing.targetPath) == clean {
+				return
+			}
+		}
+		t.targetPath = clean
+		targets = append(targets, t)
+	}
+
+	switch goos {
+	case "windows":
+		if goarch != "amd64" {
+			return nil, fmt.Errorf("unsupported Windows architecture: %s", goarch)
+		}
+		if desktopExe != "" {
+			addUnique(assetTarget{assetName: "Unjess.exe", targetPath: desktopExe, isDesktop: true, required: true})
+			desktopDir := filepath.Dir(desktopExe)
+			for _, alt := range []string{"Unjess.exe", "unjess-desktop.exe"} {
+				altPath := filepath.Join(desktopDir, alt)
+				if filepath.Clean(altPath) != filepath.Clean(desktopExe) && fileExists(altPath) {
+					addUnique(assetTarget{assetName: "Unjess.exe", targetPath: altPath, isDesktop: true, required: false})
+				}
+			}
+			addUnique(assetTarget{assetName: "unjessd.exe", targetPath: filepath.Join(desktopDir, "unjessd.exe"), required: true})
+			addUnique(assetTarget{assetName: "unjess-cli.exe", targetPath: filepath.Join(desktopDir, "unjess-cli.exe"), required: false})
+			addUnique(assetTarget{assetName: "WebView2Loader.dll", targetPath: filepath.Join(desktopDir, "WebView2Loader.dll"), required: false})
+		}
+		if daemonExe != "" {
+			addUnique(assetTarget{assetName: "unjessd.exe", targetPath: daemonExe, required: true})
+		}
+		if len(targets) == 0 {
+			return nil, fmt.Errorf("no Windows update target paths found")
+		}
+		return targets, nil
+
+	case "linux":
+		var cliAsset, daemonAsset, desktopAsset string
+		switch goarch {
+		case "amd64":
+			cliAsset = "unjess-linux-amd64"
+			daemonAsset = "unjessd-linux-amd64"
+			desktopAsset = "unjess-linux-desktop-amd64"
+		case "arm64":
+			cliAsset = "unjess-linux-arm64"
+			daemonAsset = "unjessd-linux-arm64"
+		default:
+			return nil, fmt.Errorf("unsupported Linux architecture: %s", goarch)
+		}
+		if desktopExe != "" && desktopAsset != "" {
+			addUnique(assetTarget{assetName: desktopAsset, targetPath: desktopExe, isDesktop: true, required: false})
+		}
+		if daemonExe != "" {
+			addUnique(assetTarget{assetName: daemonAsset, targetPath: daemonExe, required: true})
+			siblingCLI := filepath.Join(filepath.Dir(daemonExe), "unjess")
+			if fileExists(siblingCLI) {
+				addUnique(assetTarget{assetName: cliAsset, targetPath: siblingCLI, required: false})
+			}
+		}
+		if desktopExe != "" {
+			siblingCLI := filepath.Join(filepath.Dir(desktopExe), "unjess")
+			if fileExists(siblingCLI) {
+				addUnique(assetTarget{assetName: cliAsset, targetPath: siblingCLI, required: false})
+			}
+		}
+		if len(targets) == 0 {
+			return nil, fmt.Errorf("no Linux update target paths found")
+		}
+		return targets, nil
+
+	default:
+		return nil, fmt.Errorf("unsupported platform for self-update: %s/%s", goos, goarch)
+	}
+}
+
+func resolveDigestForAsset(ctx context.Context, manifest VersionManifest, version string, assetName string, ghDigests map[string]string) (string, map[string]string, error) {
+	_, manifestDigest := manifest.assetURLAndDigest(assetName)
+	if d, err := normalizeSHA256(manifestDigest); err == nil {
+		return d, ghDigests, nil
+	}
+	if ghDigests == nil {
+		if rel, err := findReleaseByVersion(ctx, version, runtime.GOOS, runtime.GOARCH); err == nil {
+			ghDigests = releaseAssetDigestMap(rel)
+		} else {
+			ghDigests = map[string]string{}
+		}
+	}
+	if d, err := normalizeSHA256(ghDigests[assetName]); err == nil {
+		return d, ghDigests, nil
+	}
+	return "", ghDigests, fmt.Errorf("missing SHA-256 digest for %s (v%s)", assetName, version)
+}
+
+// ApplyUpdate downloads, SHA-256 verifies, snapshots current binaries, and atomically stages
+// the newest binary release for the current platform.
+func ApplyUpdate(updateURL string) (map[string]any, error) {
+	if strings.TrimSpace(updateURL) == "" {
+		updateURL = DefaultUpdateURL
+	}
+	manifest, _, fetched := fetchManifest(updateURL)
+	latestVersion := CurrentVersion
+	if fetched && manifest.Version != "" {
+		latestVersion = cleanVersionTag(manifest.Version)
+	}
+	if CompareVersions(latestVersion, CurrentVersion) <= 0 {
 		return map[string]any{
 			"status":          "ok",
 			"current_version": CurrentVersion,
@@ -845,137 +1258,201 @@ func ApplyUpdate(updateURL string) (map[string]any, error) {
 		}, nil
 	}
 
-	desktopExe := FindDesktopExecutable()
-	daemonExe, _ := os.Executable()
-	if daemonExe != "" {
-		if resolved, err := filepath.EvalSymlinks(daemonExe); err == nil {
-			daemonExe = resolved
+	targets, err := resolvePlatformInstallTargets(runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		return nil, err
+	}
+
+	tmpDir := filepath.Join(RollbackDir(), ".tmp-update-"+latestVersion)
+	if err := os.MkdirAll(tmpDir, 0755); err != nil {
+		return nil, fmt.Errorf("creating temp update dir: %w", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	ctx := context.Background()
+	var ghDigests map[string]string
+	var staged []swapPlan
+	cleanupStaged := func() {
+		for _, p := range staged {
+			_ = os.Remove(p.stagedPath)
+		}
+	}
+	defer func() {
+		cleanupStaged()
+	}()
+
+	var snapshotTargets []string
+	var restartExe string
+
+	for _, t := range targets {
+		assetURL, _ := manifest.assetURLAndDigest(t.assetName)
+		if assetURL == "" {
+			if t.required {
+				return nil, fmt.Errorf("manifest for v%s is missing required URL for %s", latestVersion, t.assetName)
+			}
+			continue
+		}
+		var expectedHash string
+		expectedHash, ghDigests, err = resolveDigestForAsset(ctx, manifest, latestVersion, t.assetName, ghDigests)
+		if err != nil {
+			if t.required {
+				return nil, err
+			}
+			return nil, fmt.Errorf("refusing unverified update asset: %w", err)
+		}
+
+		partPath := filepath.Join(tmpDir, filepath.Base(t.targetPath)+"."+t.assetName+".part")
+		if err := downloadAndVerify(ctx, assetURL, partPath, expectedHash, t.assetName); err != nil {
+			return nil, fmt.Errorf("failed verifying %s for v%s: %w", t.assetName, latestVersion, err)
+		}
+
+		if err := os.MkdirAll(filepath.Dir(t.targetPath), 0755); err != nil {
+			return nil, fmt.Errorf("creating directory for %s: %w", t.targetPath, err)
+		}
+		stagedPath := t.targetPath + ".staged"
+		if _, _, err := copyFileWithSHA256(partPath, stagedPath, 0755); err != nil {
+			return nil, fmt.Errorf("staging %s: %w", t.assetName, err)
+		}
+		if _, err := verifyFileDigestAndHeader(stagedPath, expectedHash, t.assetName); err != nil {
+			_ = os.Remove(stagedPath)
+			return nil, fmt.Errorf("post-stage verification failed for %s: %w", t.assetName, err)
+		}
+
+		staged = append(staged, swapPlan{
+			assetName:  t.assetName,
+			targetPath: t.targetPath,
+			stagedPath: stagedPath,
+			sha256:     expectedHash,
+		})
+		snapshotTargets = append(snapshotTargets, t.targetPath)
+		if t.isDesktop {
+			restartExe = t.targetPath
 		}
 	}
 
-	var updatedAny bool
+	if len(staged) == 0 {
+		return nil, fmt.Errorf("no update targets could be staged for version %s", latestVersion)
+	}
 
-	// 1. Stage desktop executable if found (and keep sibling Unjess.exe / unjess-desktop.exe in sync)
-	if desktopExe != "" && downloadURL != "" {
-		if err := stageBinary(downloadURL, desktopExe, "Unjess.exe"); err == nil {
-			updatedAny = true
-		}
-		desktopDir := filepath.Dir(desktopExe)
-		for _, altName := range []string{"Unjess.exe", "unjess-desktop.exe"} {
-			altPath := filepath.Join(desktopDir, altName)
-			if filepath.Clean(altPath) != filepath.Clean(desktopExe) && fileExists(altPath) {
-				_ = stageBinary(downloadURL, altPath, "Unjess.exe")
+	// Snapshot current binaries BEFORE replacing so user can always roll back instantly.
+	if _, err := SnapshotCurrentVersion(CurrentVersion, snapshotTargets, DefaultMaxRollbackBackups); err != nil {
+		// Only warn-ignore if nothing existed yet (fresh install); otherwise return error so we never lose rollback.
+		for _, tp := range snapshotTargets {
+			if fileExists(tp) {
+				return nil, fmt.Errorf("failed creating rollback snapshot of v%s before update: %w", CurrentVersion, err)
 			}
 		}
 	}
 
-	// 2. Stage daemon executable
-	if daemonExe != "" {
-		targetURL := daemonURL
-		mirrorName := "unjessd.exe"
-		if targetURL == "" {
-			targetURL = downloadURL
-			mirrorName = "Unjess.exe"
-		}
-		if targetURL != "" {
-			if err := stageBinary(targetURL, daemonExe, mirrorName); err == nil {
-				updatedAny = true
-			}
-		}
+	if err := atomicSwapFiles(staged); err != nil {
+		return nil, fmt.Errorf("failed swapping update binaries: %w", err)
+	}
+	staged = nil
+
+	// Clear stale version pin automatically when user explicitly updates past the pinned build.
+	if pinned := GetPinnedVersion(); pinned != "" && CompareVersions(latestVersion, pinned) > 0 {
+		_ = SetPinnedVersion("")
 	}
 
-	// 3. Ensure sibling daemon & CLI are staged next to desktop executable
-	// This permanently eliminates runtime dropper extraction for existing users upgrading via auto-update.
-	if desktopExe != "" {
-		desktopDir := filepath.Dir(desktopExe)
-		if daemonURL != "" {
-			siblingDaemon := filepath.Join(desktopDir, "unjessd.exe")
-			if filepath.Clean(siblingDaemon) != filepath.Clean(daemonExe) {
-				_ = stageBinary(daemonURL, siblingDaemon, "unjessd.exe")
-			}
-			siblingCli := filepath.Join(desktopDir, "unjess-cli.exe")
-			if filepath.Clean(siblingCli) != filepath.Clean(daemonExe) {
-				cliURL := strings.Replace(daemonURL, "unjessd.exe", "unjess-cli.exe", 1)
-				if cliURL != daemonURL && cliURL != "" {
-					_ = stageBinary(cliURL, siblingCli, "unjess-cli.exe")
-				}
-			}
-			siblingWebView2 := filepath.Join(desktopDir, "WebView2Loader.dll")
-			wv2URL, _ := info["webview2_loader_url"].(string)
-			if wv2URL == "" {
-				wv2URL = strings.Replace(daemonURL, "unjessd.exe", "WebView2Loader.dll", 1)
-			}
-			if wv2URL != daemonURL && wv2URL != "" {
-				_ = stageBinary(wv2URL, siblingWebView2, "WebView2Loader.dll")
-			}
-		}
-	}
-
-	if !updatedAny {
-		// Fallback: try staging downloadURL or installerURL into daemonExe
-		fallbackURL := downloadURL
-		if fallbackURL == "" {
-			fallbackURL = installerURL
-		}
-		if daemonExe != "" && fallbackURL != "" {
-			if err := stageBinary(fallbackURL, daemonExe, "Unjess.exe"); err != nil {
-				return nil, fmt.Errorf("failed to stage update: %w", err)
-			}
-			updatedAny = true
-		} else {
-			return nil, fmt.Errorf("no update targets could be staged for version %s", latestVersion)
-		}
-	}
-
-	restartExe := desktopExe
 	if restartExe == "" {
-		restartExe = daemonExe
+		restartExe = FindDesktopExecutable()
+	}
+	if restartExe == "" {
+		if exe, err := os.Executable(); err == nil {
+			restartExe = exe
+		}
 	}
 
 	return map[string]any{
 		"status":          "ok",
 		"current_version": CurrentVersion,
 		"updated_to":      latestVersion,
+		"sha256_verified": true,
 		"restarting":      true,
 		"target_exe":      restartExe,
-		"message":         fmt.Sprintf("Update v%s applied successfully. Restarting Unjess...", latestVersion),
+		"message":         fmt.Sprintf("Update v%s applied successfully (SHA-256 verified). Restarting Unjess...", latestVersion),
 	}, nil
 }
 
-// ApplyUpdateToTarget stages an update into targetExe using safe Windows rename replacement.
+// ApplyUpdateToTarget downloads, SHA-256 verifies, snapshots, and atomically stages an update
+// into targetExe using safe .old rename replacement.
 func ApplyUpdateToTarget(updateURL string, targetExe string) (map[string]any, error) {
-	info := CheckForUpdates(updateURL, true)
-	latestVersion, _ := info["latest_version"].(string)
-	if latestVersion == "" {
-		latestVersion = CurrentVersion
+	if strings.TrimSpace(updateURL) == "" {
+		updateURL = DefaultUpdateURL
+	}
+	manifest, _, fetched := fetchManifest(updateURL)
+	latestVersion := CurrentVersion
+	if fetched && manifest.Version != "" {
+		latestVersion = cleanVersionTag(manifest.Version)
 	}
 
-	downloadURL, _ := info["download_url"].(string)
+	assetName := filepath.Base(targetExe)
+	downloadURL, rawDigest := manifest.assetURLAndDigest(assetName)
 	if downloadURL == "" {
-		downloadURL, _ = info["daemon_url"].(string)
-	}
-	if downloadURL == "" {
-		downloadURL, _ = info["installer_url"].(string)
-	}
-
-	if err := stageBinary(downloadURL, targetExe, "Unjess.exe"); err != nil {
-		if !info["update_available"].(bool) {
-			return map[string]any{
-				"status":          "ok",
-				"updated_to":      CurrentVersion,
-				"message":         "Unjess is already up to date.",
-				"current_version": CurrentVersion,
-			}, nil
+		downloadURL = manifest.DownloadURL
+		assetName = "Unjess.exe"
+		if rawDigest == "" {
+			rawDigest = manifest.DesktopSHA256
+			if rawDigest == "" {
+				rawDigest = manifest.SHA256
+			}
 		}
+	}
+	if downloadURL == "" {
+		downloadURL = manifest.DaemonURL
+		assetName = "unjessd.exe"
+		rawDigest = manifest.DaemonSHA256
+	}
+	if downloadURL == "" {
+		downloadURL = manifest.InstallerURL
+		assetName = "Unjess-Setup.exe"
+		rawDigest = manifest.InstallerSHA256
+	}
+	if downloadURL == "" {
+		return nil, fmt.Errorf("no download URL found for v%s", latestVersion)
+	}
+
+	expectedHash, err := normalizeSHA256(rawDigest)
+	if err != nil {
+		return nil, fmt.Errorf("refusing unverified update for %s: %w", assetName, err)
+	}
+
+	cleanTarget := filepath.Clean(targetExe)
+	if err := os.MkdirAll(filepath.Dir(cleanTarget), 0755); err != nil {
+		return nil, fmt.Errorf("creating directory for %s: %w", cleanTarget, err)
+	}
+
+	partPath := cleanTarget + ".part"
+	if err := downloadAndVerify(context.Background(), downloadURL, partPath, expectedHash, assetName); err != nil {
+		return nil, err
+	}
+	stagedPath := cleanTarget + ".staged"
+	if err := renameWithRetry(partPath, stagedPath); err != nil {
+		_ = os.Remove(partPath)
+		return nil, fmt.Errorf("preparing staged binary for %s: %w", cleanTarget, err)
+	}
+	defer os.Remove(stagedPath)
+
+	if fileExists(cleanTarget) {
+		_, _ = SnapshotCurrentVersion(CurrentVersion, []string{cleanTarget}, DefaultMaxRollbackBackups)
+	}
+
+	if err := atomicSwapFiles([]swapPlan{{
+		assetName:  assetName,
+		targetPath: cleanTarget,
+		stagedPath: stagedPath,
+		sha256:     expectedHash,
+	}}); err != nil {
 		return nil, err
 	}
 
 	return map[string]any{
-		"status":     "ok",
-		"updated_to": latestVersion,
-		"restarting": false,
-		"target_exe": targetExe,
-		"message":    "Update downloaded and staged. Restart Unjess to complete.",
+		"status":          "ok",
+		"updated_to":      latestVersion,
+		"sha256_verified": true,
+		"restarting":      false,
+		"target_exe":      cleanTarget,
+		"message":         "Update downloaded and staged (SHA-256 verified). Restart Unjess to complete.",
 	}, nil
 }
 

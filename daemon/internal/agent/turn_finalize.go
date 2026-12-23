@@ -24,6 +24,7 @@ type turnFinalizeParams struct {
 	activeCaveman         bool
 	activePonytail        bool
 	systemPrompt          string
+	toolDefs              []map[string]any
 	messages              []llm.Message
 	finalAssistantText    string
 	lastCommentary        string
@@ -32,6 +33,11 @@ type turnFinalizeParams struct {
 	totalTokensOut        int
 	totalCacheReadTokens  int
 	totalCacheWriteTokens int
+	lastCompactionMode    string
+	autoCompactsThisTurn  int
+	modelLimit            int
+	autoCompactBudget     int
+	cliffTokens           int
 }
 
 func drainVisionAttachmentMessage(executor *tools.ToolExecutor) (llm.Message, bool) {
@@ -87,11 +93,18 @@ func (hm *HarnessManager) finalizeAgentTurn(p turnFinalizeParams) map[string]any
 		}
 		planningSteps = append(planningSteps, cp)
 	}
+	liveThinking := p.live.Thinking
+	liveStartedAt := p.live.StartedAt
+	liveContextTokens := p.live.ContextTokens
+	subagentsCopy := make([]*SubagentRun, len(p.live.Subagents))
+	copy(subagentsCopy, p.live.Subagents)
 	hm.liveMu.RUnlock()
 
-	normalizedFiles := make([]map[string]any, 0, len(p.executor.FilesTouched))
+	toolCallsSnap, filesTouchedSnap, diffsSnap := p.executor.Snapshot()
+
+	normalizedFiles := make([]map[string]any, 0, len(filesTouchedSnap))
 	seenPaths := make(map[string]bool)
-	for _, f := range p.executor.FilesTouched {
+	for _, f := range filesTouchedSnap {
 		relPath := f.Path
 		if filepath.IsAbs(relPath) {
 			if rel, err := filepath.Rel(p.wsPath, relPath); err == nil {
@@ -109,17 +122,45 @@ func (hm *HarnessManager) finalizeAgentTurn(p turnFinalizeParams) map[string]any
 		}
 	}
 
-	var turnSubagents []map[string]any
-	if p.live.Subagents != nil {
-		turnSubagents = make([]map[string]any, 0, len(p.live.Subagents))
-		for _, sr := range p.live.Subagents {
-			turnSubagents = append(turnSubagents, serializeSubagentRun(sr))
-		}
-	} else {
-		turnSubagents = make([]map[string]any, 0)
+	turnSubagents := make([]map[string]any, 0, len(subagentsCopy))
+	for _, sr := range subagentsCopy {
+		turnSubagents = append(turnSubagents, serializeSubagentRun(sr))
 	}
 
-	elapsedS := time.Since(p.live.StartedAt).Seconds()
+	elapsedS := time.Since(liveStartedAt).Seconds()
+	recInputTokens := p.totalTokensIn
+	recOutputTokens := p.totalTokensOut
+	if recInputTokens == 0 {
+		recInputTokens = estimateFullTurnTokens(p.systemPrompt, p.toolDefs, p.messages, p.provider, p.model)
+		if recInputTokens < 10 {
+			recInputTokens = 10
+		}
+	}
+	if recOutputTokens == 0 {
+		recOutputTokens = (len(finalAssistantText) + len(liveThinking)) / 4
+		if recOutputTokens < 5 {
+			recOutputTokens = 5
+		}
+	}
+	turnCost, turnCacheSaved, _, _ := EstimateModelCostWithCacheUSD(p.model, p.provider, recInputTokens, recOutputTokens, p.totalCacheReadTokens, p.totalCacheWriteTokens)
+
+	stats := map[string]any{
+		"tokens_in":           p.totalTokensIn,
+		"tokens_out":          p.totalTokensOut,
+		"cache_read_tokens":   p.totalCacheReadTokens,
+		"cache_write_tokens":  p.totalCacheWriteTokens,
+		"total_tokens":        p.totalTokensIn + p.totalTokensOut,
+		"cost_usd":            turnCost,
+		"cache_saved_usd":     turnCacheSaved,
+		"elapsed_s":           elapsedS,
+		"context_tokens":      liveContextTokens,
+		"context_limit":       p.modelLimit,
+		"auto_compact_budget": p.autoCompactBudget,
+		"cliff_tokens":        p.cliffTokens,
+		"compaction_mode":     p.lastCompactionMode,
+		"auto_compact_count":  p.autoCompactsThisTurn,
+	}
+
 	assistantTurn := map[string]any{
 		"id":               "turn_" + generateID(8),
 		"role":             "agent",
@@ -130,14 +171,18 @@ func (hm *HarnessManager) finalizeAgentTurn(p turnFinalizeParams) map[string]any
 		"caveman_mode":     p.activeCaveman,
 		"ponytail_mode":    p.activePonytail,
 		"planningSteps":    planningSteps,
-		"toolCalls":        p.executor.ToolCalls,
+		"toolCalls":        toolCallsSnap,
 		"filesCreated":     normalizedFiles,
-		"diffs":            p.executor.Diffs,
+		"diffs":            diffsSnap,
 		"snapshots":        p.executor.Snapshots,
 		"subagents":        turnSubagents,
-		"thinking":         p.live.Thinking,
+		"thinking":         liveThinking,
 		"text":             finalAssistantText,
 		"elapsed_s":        elapsedS,
+		"stats":            stats,
+	}
+	if p.lastCompactionMode != "" {
+		assistantTurn["compaction_mode"] = p.lastCompactionMode
 	}
 	compactTurnInPlace(assistantTurn)
 
@@ -162,25 +207,29 @@ func (hm *HarnessManager) finalizeAgentTurn(p turnFinalizeParams) map[string]any
 	}
 	hm.state["total_tokens"] = int(curTokens) + p.totalTokensIn + p.totalTokensOut
 
-	recInputTokens := p.totalTokensIn
-	recOutputTokens := p.totalTokensOut
-	if recInputTokens == 0 {
-		promptLen := len(p.systemPrompt)
-		for _, m := range p.messages {
-			promptLen += len(m.Content)
-		}
-		recInputTokens = promptLen / 4
-		if recInputTokens < 10 {
-			recInputTokens = 10
+	if p.req.AgentID != "" {
+		agents, _ := hm.state["custom_agents"].([]any)
+		for _, a := range agents {
+			if am, ok := a.(map[string]any); ok && am["id"] == p.req.AgentID {
+				am["status"] = "idle"
+				am["current_task"] = fmt.Sprintf("Last completed: %s", p.req.Prompt)
+				subLogs, _ := am["logs"].([]any)
+				subLogs = append([]any{
+					map[string]any{
+						"time":  time.Now().Format("15:04:05"),
+						"event": fmt.Sprintf("Finished task (%d tool calls, %d files touched).", len(toolCallsSnap), len(normalizedFiles)),
+					},
+				}, subLogs...)
+				am["logs"] = subLogs
+				break
+			}
 		}
 	}
-	if recOutputTokens == 0 {
-		recOutputTokens = (len(finalAssistantText) + len(p.live.Thinking)) / 4
-		if recOutputTokens < 5 {
-			recOutputTokens = 5
-		}
-	}
-	turnCost, turnCacheSaved, _, _ := EstimateModelCostWithCacheUSD(p.model, p.provider, recInputTokens, recOutputTokens, p.totalCacheReadTokens, p.totalCacheWriteTokens)
+
+	_ = hm.saveStateLocked()
+	hm.mu.Unlock()
+
+	// Strict lock ordering: ALWAYS call RecordUsage (usageLedgerMu) AFTER releasing hm.mu!
 	hm.RecordUsage(UsageRecord{
 		ID:               "use_" + generateID(8),
 		Timestamp:        time.Now().Unix(),
@@ -196,35 +245,6 @@ func (hm *HarnessManager) finalizeAgentTurn(p turnFinalizeParams) map[string]any
 		CostUSD:          turnCost,
 		CacheSavedUSD:    turnCacheSaved,
 	})
-
-	if p.req.AgentID != "" {
-		agents, _ := hm.state["custom_agents"].([]any)
-		for _, a := range agents {
-			if am, ok := a.(map[string]any); ok && am["id"] == p.req.AgentID {
-				am["status"] = "idle"
-				am["current_task"] = fmt.Sprintf("Last completed: %s", p.req.Prompt)
-				subLogs, _ := am["logs"].([]any)
-				subLogs = append([]any{
-					map[string]any{
-						"time":  time.Now().Format("15:04:05"),
-						"event": fmt.Sprintf("Finished task (%d tool calls, %d files touched).", len(p.executor.ToolCalls), len(normalizedFiles)),
-					},
-				}, subLogs...)
-				am["logs"] = subLogs
-				break
-			}
-		}
-	}
-
-	_ = hm.saveStateLocked()
-	hm.mu.Unlock()
-
-	stats := map[string]any{
-		"tokens_in":    p.totalTokensIn,
-		"tokens_out":   p.totalTokensOut,
-		"total_tokens": p.totalTokensIn + p.totalTokensOut,
-		"elapsed_s":    elapsedS,
-	}
 
 	status := "ok"
 	if p.loopErr != nil && finalAssistantText == "" {

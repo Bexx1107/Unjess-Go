@@ -214,10 +214,7 @@ func PromptSubagentApproval(reader *bufio.Reader, subAppr *agent.PendingSubagent
 			fmt.Printf("%s│%s     Model:  %s%s\n", ColorMagenta, ColorReset, model, ColorReset)
 		}
 		if prompt != "" {
-			preview := prompt
-			if len(preview) > 65 {
-				preview = preview[:62] + "..."
-			}
+			preview := TruncateRunes(prompt, 65)
 			fmt.Printf("%s│%s     Prompt: %s%s\n", ColorMagenta, ColorReset, preview, ColorReset)
 		}
 		if idx < len(subAppr.Specs)-1 {

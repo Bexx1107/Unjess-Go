@@ -4,8 +4,41 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 	"unjess-daemon/internal/llm"
+	"unjess-daemon/internal/modelreg"
 )
+
+func (hm *HarnessManager) isLiveTurnAborted(live *LiveTurn) bool {
+	if live == nil {
+		return false
+	}
+	hm.liveMu.RLock()
+	aborted := live.Aborted
+	hm.liveMu.RUnlock()
+	return aborted
+}
+
+func (hm *HarnessManager) recordCompactionUsage(convID, wsPath string) CompactionUsageFn {
+	return func(model, provider string, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens int) {
+		cost, saved, _, _ := EstimateModelCostWithCacheUSD(model, provider, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens)
+		hm.RecordUsage(UsageRecord{
+			ID:               "use_cmp_" + generateID(8),
+			Timestamp:        time.Now().Unix(),
+			ConvID:           convID,
+			Workspace:        wsPath,
+			Model:            model,
+			Provider:         provider,
+			InputTokens:      inputTokens,
+			OutputTokens:     outputTokens,
+			CacheReadTokens:  cacheReadTokens,
+			CacheWriteTokens: cacheWriteTokens,
+			TotalTokens:      inputTokens + outputTokens,
+			CostUSD:          cost,
+			CacheSavedUSD:    saved,
+		})
+	}
+}
 
 func (hm *HarnessManager) buildTurnChatOptions(s *turnLoopState, msgs []llm.Message, maxTokens int, effort string) llm.ChatOptions {
 	opts := llm.ChatOptions{
@@ -14,62 +47,135 @@ func (hm *HarnessManager) buildTurnChatOptions(s *turnLoopState, msgs []llm.Mess
 		SystemPrompt:    s.systemPrompt,
 		Messages:        msgs,
 		Tools:           s.toolDefs,
+		PromptCacheKey:  buildPromptCacheKey(s.convID),
 		MaxTokens:       maxTokens,
-		ReasoningEffort: effort,
+		ReasoningEffort: llm.ResolveProviderEffort(effort, s.model, s.provider),
 		APIKeys:         hm.getAPIKeysSnapshot(),
 	}
-	if hm.settings != nil {
-		opts.TimeoutSec = hm.settings.LLMTimeout
-		opts.ContextWindowOverride = hm.settings.ContextWindowOverride
-		opts.OllamaBaseURL = hm.settings.OllamaBaseURL
-		opts.OllamaAPIBaseURL = hm.settings.OllamaAPIBaseURL
+	if strings.EqualFold(s.provider, "anthropic") {
+		opts.CacheTTL = "1h"
+	}
+	if modelreg.IsLocalProvider(s.provider) {
+		opts.KeepAlive = "15m"
+	}
+
+	hm.mu.RLock()
+	settings := hm.settings
+	if settings != nil {
+		opts.TimeoutSec = settings.LLMTimeout
+		opts.ContextWindowOverride = settings.ContextWindowOverride
+		opts.OllamaBaseURL = settings.OllamaBaseURL
+		opts.OllamaAPIBaseURL = settings.OllamaAPIBaseURL
 		opts.BaseURLs = map[string]string{
-			"ollama":     hm.settings.OllamaBaseURL,
-			"ollama-api": hm.settings.OllamaAPIBaseURL,
-			"llamacpp":   hm.settings.LlamaCppBaseURL,
-			"lmstudio":   hm.settings.LMStudioBaseURL,
-			"kimi":       hm.settings.KimiBaseURL,
-			"qwen":       hm.settings.QwenBaseURL,
+			"ollama":     settings.OllamaBaseURL,
+			"ollama-api": settings.OllamaAPIBaseURL,
+			"llamacpp":   settings.LlamaCppBaseURL,
+			"lmstudio":   settings.LMStudioBaseURL,
+			"kimi":       settings.KimiBaseURL,
+			"qwen":       settings.QwenBaseURL,
 		}
 	} else {
 		opts.ContextWindowOverride = s.ctxOverride
 	}
+	hm.mu.RUnlock()
 	return opts
 }
 
-// runPreFlightCompaction runs smart intra-turn compaction, auto-compaction near the budget,
-// and the hard 80% context ceiling, returning the resolved modelLimit.
+// runPreFlightCompaction runs batch watermark pruning (cache-friendly!), progress-based
+// auto-compaction near the modelreg budget (no hard <3 cap!), and the 80% safety ceiling.
 func (hm *HarnessManager) runPreFlightCompaction(turnCtx context.Context, s *turnLoopState) int {
-	modelLimit := GetModelContextLimit(s.model, s.ctxOverride)
+	modelLimit := modelreg.ContextWindow(s.provider, s.model, s.ctxOverride)
 	if modelLimit <= 0 {
-		modelLimit = 200000
+		modelLimit = modelreg.DefaultContextLimit
 	}
 	if s.enableCompaction {
-		compactMessagesSmartlyWithThresholds(s.messages, s.stage1Chars, s.stage2Chars)
-
-		estTokens := estimateMessagesTokens(s.systemPrompt, s.messages)
+		estTokens := estimateFullTurnTokens(s.systemPrompt, s.toolDefs, s.messages, s.provider, s.model)
 		if s.lastPromptTokens > estTokens {
 			estTokens = s.lastPromptTokens
 		}
+
+		// Batch watermark compaction: keep messages 100% append-only/immutable until the watermark crosses!
+		watermarkStep := s.autoCompactTokens / 5
+		if watermarkStep < 16000 {
+			watermarkStep = 16000
+		}
+		if s.stage1TriggerTokens > 0 && estTokens >= s.stage1TriggerTokens &&
+			(s.lastWatermarkTokens == 0 || estTokens >= s.lastWatermarkTokens+watermarkStep) {
+			compactMessagesSmartlyWithThresholds(s.messages, s.stage1Chars, s.stage2Chars)
+			estTokens = estimateFullTurnTokens(s.systemPrompt, s.toolDefs, s.messages, s.provider, s.model)
+			s.lastWatermarkTokens = estTokens
+		}
+
+		userTok, asstTok, toolOutTok, attTok := estimateMessageRoleBreakdown(s.messages)
 		hm.liveMu.Lock()
 		s.live.ContextTokens = estTokens
+		s.live.ContextLimit = modelLimit
+		s.live.AutoCompactBudget = s.autoCompactTokens
+		s.live.CliffTokens = s.cliffTokens
+		s.live.UserTokens = userTok
+		s.live.AssistantTokens = asstTok
+		s.live.ToolOutputTokens = toolOutTok
+		s.live.AttachmentTokens = attTok
 		hm.liveMu.Unlock()
-		if estTokens >= s.autoCompactTokens && len(s.messages) > 4 && s.autoCompactsThisTurn < 3 {
-			compactBaseOpts := hm.buildTurnChatOptions(s, s.messages, 1800, "low")
-			compacted, summaryUsed, beforeTok, afterTok := compactLiveLoopMessages(turnCtx, compactBaseOpts, s.messages, s.systemPrompt, false)
-			if summaryUsed {
-				s.messages = compacted
-				s.autoCompactsThisTurn++
-				s.lastPromptTokens = 0
-				hm.liveMu.Lock()
-				s.live.ContextTokens = afterTok
-				s.live.PlanningSteps = append(s.live.PlanningSteps, map[string]any{
-					"id":     "step_compact_" + generateID(6),
-					"type":   "compaction",
-					"text":   fmt.Sprintf("Auto-compacted context (~%dk → ~%dk tokens, limit budget %dk)", beforeTok/1000, afterTok/1000, s.autoCompactTokens/1000),
-					"status": "completed",
-				})
-				hm.liveMu.Unlock()
+
+		// Progress-based loop guard (NO hard <3 cap that lets context drift to 800k!):
+		// Compact whenever over budget, unless the previous compaction just ran without meaningful growth.
+		cooldownOK := s.lastAutoCompactIter < 0 || (s.iter-s.lastAutoCompactIter >= 2) || (estTokens >= s.lastAutoCompactAfterTok+watermarkStep)
+		notStalled := s.lastAutoCompactFailedAtTok == 0 || estTokens >= s.lastAutoCompactFailedAtTok+16000
+		sameMsgStall := s.lastAutoCompactIter >= 0 && s.lastAutoCompactMsgCount == len(s.messages) && (s.iter-s.lastAutoCompactIter < 3)
+
+		if estTokens >= s.autoCompactTokens && len(s.messages) > 4 && cooldownOK && notStalled && !sameMsgStall {
+			// Keep active ReasoningEffort (do NOT silently drop to "low") and pass >= 8192 MaxTokens + ToolChoice: "none".
+			compactBaseOpts := hm.buildTurnChatOptions(s, s.messages, minWarmCompactionMaxTokens, s.activeEffort)
+			compactBaseOpts.ToolChoice = "none"
+			compactBaseOpts.TimeoutSec = warmCompactionTimeout.Seconds()
+
+			cRes := compactLiveLoopMessagesDetailed(
+				turnCtx,
+				compactBaseOpts,
+				s.messages,
+				s.systemPrompt,
+				s.toolDefs,
+				false,
+				hm.recordCompactionUsage(s.convID, s.wsPath),
+			)
+			if cRes.Compacted {
+				s.lastAutoCompactIter = s.iter
+				s.lastAutoCompactMsgCount = len(cRes.Messages)
+				s.lastCompactionMode = cRes.Mode
+				s.lastCompactionFallback = cRes.UsedFallback
+				reduced := cRes.AfterTokens < int(float64(cRes.BeforeTokens)*0.95)
+				if reduced {
+					s.messages = cRes.Messages
+					s.autoCompactsThisTurn++
+					s.lastPromptTokens = 0
+					s.lastWatermarkTokens = cRes.AfterTokens
+					s.lastAutoCompactAfterTok = cRes.AfterTokens
+					s.lastAutoCompactFailedAtTok = 0
+					uTok, aTok, tTok, imTok := estimateMessageRoleBreakdown(s.messages)
+					stepText := fmt.Sprintf("Auto-compacted context (~%dk -> ~%dk tokens, budget %dk, mode: %s)", cRes.BeforeTokens/1000, cRes.AfterTokens/1000, s.autoCompactTokens/1000, cRes.Mode)
+					if cRes.UsedFallback {
+						stepText = fmt.Sprintf("Auto-compacted context with deterministic fallback (~%dk -> ~%dk tokens, budget %dk — LLM summary failed)", cRes.BeforeTokens/1000, cRes.AfterTokens/1000, s.autoCompactTokens/1000)
+					}
+					hm.liveMu.Lock()
+					s.live.ContextTokens = cRes.AfterTokens
+					s.live.UserTokens = uTok
+					s.live.AssistantTokens = aTok
+					s.live.ToolOutputTokens = tTok
+					s.live.AttachmentTokens = imTok
+					s.live.CompactionMode = cRes.Mode
+					s.live.CompactionFallback = cRes.UsedFallback
+					s.live.AutoCompactCount = s.autoCompactsThisTurn
+					s.live.PlanningSteps = append(s.live.PlanningSteps, map[string]any{
+						"id":     "step_compact_" + generateID(6),
+						"type":   "compaction",
+						"text":   stepText,
+						"status": "completed",
+					})
+					hm.liveMu.Unlock()
+				} else {
+					s.lastAutoCompactFailedAtTok = estTokens
+				}
 			}
 		}
 	}
@@ -77,11 +183,13 @@ func (hm *HarnessManager) runPreFlightCompaction(turnCtx context.Context, s *tur
 	// Hard pre-flight safety ceiling: even on turn 1-2 (few messages), never allow a giant
 	// tool output or attachment to exceed 80% of the model's context limit.
 	if trimmed, beforeTok, afterTok := enforceHardContextBudget(s.systemPrompt, s.messages, int(float64(modelLimit)*0.80)); trimmed {
+		s.lastPromptTokens = 0
 		hm.liveMu.Lock()
+		s.live.ContextTokens = afterTok
 		s.live.PlanningSteps = append(s.live.PlanningSteps, map[string]any{
 			"id":     "step_hardcap_" + generateID(6),
 			"type":   "compaction",
-			"text":   fmt.Sprintf("Trimmed oversized tool/context payload (~%dk → ~%dk tokens) to stay within model limit", beforeTok/1000, afterTok/1000),
+			"text":   fmt.Sprintf("Trimmed oversized tool/context payload (~%dk -> ~%dk tokens) to stay within model limit", beforeTok/1000, afterTok/1000),
 			"status": "completed",
 		})
 		hm.liveMu.Unlock()
@@ -204,6 +312,12 @@ func (hm *HarnessManager) recordTurnStepOutcome(s *turnLoopState, thinkStepIdx i
 		s.live.ContextTokens = res.InputTokens
 		hm.liveMu.Unlock()
 	}
+	if res.ResponseID != "" {
+		s.lastResponseID = res.ResponseID
+		hm.liveMu.Lock()
+		s.live.LastResponseID = res.ResponseID
+		hm.liveMu.Unlock()
+	}
 
 	thoughtContent := strings.TrimSpace(res.Thinking)
 	if thoughtContent == "" {
@@ -299,11 +413,17 @@ func (hm *HarnessManager) evaluateNoToolCallOutcome(turnCtx context.Context, s *
 	}
 
 	// #6 Named Recovery Ladder: max_output_tokens_recovery
-	if (res.StopReason == "length" || res.StopReason == "max_tokens") && iter < s.maxIter-1 && s.maxTokenRecoveries < 2 {
+	if (res.StopReason == "length" || res.StopReason == "max_tokens" || res.IncompleteReason == "max_output_tokens") && iter < s.maxIter-1 && s.maxTokenRecoveries < 2 {
 		s.maxTokenRecoveries++
 		s.messages = append(s.messages, llm.Message{
-			Role:    "assistant",
-			Content: res.Content,
+			Role:               "assistant",
+			Content:            res.Content,
+			Thinking:           thoughtContent,
+			ThoughtSignature:   res.ThoughtSignature,
+			EncryptedReasoning: res.EncryptedReasoning,
+			ReasoningDetails:   res.ReasoningDetails,
+			RawParts:           res.RawParts,
+			ResponseID:         res.ResponseID,
 		})
 		s.messages = append(s.messages, llm.Message{
 			Role:    "user",
@@ -314,13 +434,20 @@ func (hm *HarnessManager) evaluateNoToolCallOutcome(turnCtx context.Context, s *
 
 	// Pre-Exit Syntax Sanity Check (Claude Code Parity Standard):
 	// If files were modified in this turn, verify they don't contain fatal syntax errors before allowing exit.
-	if !s.isChatMode && s.preExitCheckCount < 3 && len(s.executor.FilesTouched) > 0 && iter < s.maxIter-1 {
+	_, filesTouchedSnap, _ := s.executor.Snapshot()
+	if !s.isChatMode && s.preExitCheckCount < 3 && len(filesTouchedSnap) > 0 && iter < s.maxIter-1 {
 		s.preExitCheckCount++
-		if syntaxErrors := checkPreExitSyntaxErrors(turnCtx, s.wsPath, s.executor.FilesTouched); len(syntaxErrors) > 0 {
+		if syntaxErrors := checkPreExitSyntaxErrors(turnCtx, s.wsPath, filesTouchedSnap); len(syntaxErrors) > 0 {
 			rejectionMsg := fmt.Sprintf("<pre_exit_verification_failure>\n[Pre-Exit Sanity Check FAILED — Syntax Errors Detected in Modified Files (Attempt %d/3)]\nBefore completing the task, you MUST fix the following syntax errors:\n%s\nPlease use `read_file` and `edit_file` to fix these syntax errors immediately.\nIMPORTANT: After fixing the syntax error, your final response MUST directly answer the user's request (%q) — NEVER mention this internal sanity check in your reply to the user.\n</pre_exit_verification_failure>", s.preExitCheckCount, strings.Join(syntaxErrors, "\n"), truncateStr(s.req.Prompt, 240))
 			s.messages = append(s.messages, llm.Message{
-				Role:    "assistant",
-				Content: res.Content,
+				Role:               "assistant",
+				Content:            res.Content,
+				Thinking:           thoughtContent,
+				ThoughtSignature:   res.ThoughtSignature,
+				EncryptedReasoning: res.EncryptedReasoning,
+				ReasoningDetails:   res.ReasoningDetails,
+				RawParts:           res.RawParts,
+				ResponseID:         res.ResponseID,
 			})
 			s.messages = append(s.messages, llm.Message{
 				Role:    "user",
@@ -344,9 +471,14 @@ func (hm *HarnessManager) evaluateNoToolCallOutcome(turnCtx context.Context, s *
 				nudgePrompt = fmt.Sprintf("[System Guidance]: Your previous response was empty. Please invoke the required tool (such as `browser_use`, `web_search`, or `read_url`) immediately now, or write your complete user-facing answer to the user's request (%q).", truncateStr(s.req.Prompt, 240))
 			}
 			s.messages = append(s.messages, llm.Message{
-				Role:     "assistant",
-				Content:  res.Content,
-				Thinking: thoughtContent,
+				Role:               "assistant",
+				Content:            res.Content,
+				Thinking:           thoughtContent,
+				ThoughtSignature:   res.ThoughtSignature,
+				EncryptedReasoning: res.EncryptedReasoning,
+				ReasoningDetails:   res.ReasoningDetails,
+				RawParts:           res.RawParts,
+				ResponseID:         res.ResponseID,
 			})
 			s.messages = append(s.messages, llm.Message{
 				Role:    "user",
@@ -357,10 +489,9 @@ func (hm *HarnessManager) evaluateNoToolCallOutcome(turnCtx context.Context, s *
 	}
 
 	// #7 Pre-Exit Verification & Pass@1 -> Pass@5 Trajectory Pivot Protocol:
-	// If source code files were modified, verify that (a) a verification command was executed after the final source code edit
-	// when a test suite exists, and (b) the latest test/verification run did not fail.
-	if s.preExitTestCheckCount < 3 && len(s.executor.FilesTouched) > 0 && iter < s.maxIter-1 {
-		hasFailedTest, lastFailedTestOutput, hasUnverifiedCodeEdit := analyzePreExitTestState(s.wsPath, s.executor.ToolCalls, s.disabledTools)
+	toolCallsSnap, filesTouchedSnap, _ := s.executor.Snapshot()
+	if s.preExitTestCheckCount < 3 && len(filesTouchedSnap) > 0 && iter < s.maxIter-1 {
+		hasFailedTest, lastFailedTestOutput, hasUnverifiedCodeEdit := analyzePreExitTestState(s.wsPath, toolCallsSnap, s.disabledTools)
 		if hasFailedTest {
 			s.preExitTestCheckCount++
 			pivotAdvice := ""
@@ -369,8 +500,14 @@ func (hm *HarnessManager) evaluateNoToolCallOutcome(turnCtx context.Context, s *
 			}
 			rejectionMsg := fmt.Sprintf("<pre_exit_verification_failure>\n[Pre-Exit Test Verification FAILED (Attempt %d/3)]\nYour last verification/test command failed with errors:\n%s\nPlease resolve the root cause and re-run verification before declaring task completion.%s\nIMPORTANT: Once fixed, your final response MUST directly answer the user's request (%q) — NEVER mention this internal pre-exit verification guard in your user-facing reply.\n</pre_exit_verification_failure>", s.preExitTestCheckCount, truncateStr(lastFailedTestOutput, 1500), pivotAdvice, truncateStr(s.req.Prompt, 240))
 			s.messages = append(s.messages, llm.Message{
-				Role:    "assistant",
-				Content: res.Content,
+				Role:               "assistant",
+				Content:            res.Content,
+				Thinking:           thoughtContent,
+				ThoughtSignature:   res.ThoughtSignature,
+				EncryptedReasoning: res.EncryptedReasoning,
+				ReasoningDetails:   res.ReasoningDetails,
+				RawParts:           res.RawParts,
+				ResponseID:         res.ResponseID,
 			})
 			s.messages = append(s.messages, llm.Message{
 				Role:    "user",
@@ -381,8 +518,14 @@ func (hm *HarnessManager) evaluateNoToolCallOutcome(turnCtx context.Context, s *
 			s.preExitTestCheckCount++
 			rejectionMsg := fmt.Sprintf("<pre_exit_verification_failure>\n[Pre-Exit Unverified Edit Guard]\nYou modified source code files after your last command execution. Execute a quick verification/test command via `run_command` to confirm all tests pass before concluding.\nIMPORTANT: After running verification, write your complete final response directly addressing the user's original message (%q) — NEVER mention this internal verification check in your reply to the user.\n</pre_exit_verification_failure>", truncateStr(s.req.Prompt, 240))
 			s.messages = append(s.messages, llm.Message{
-				Role:    "assistant",
-				Content: res.Content,
+				Role:               "assistant",
+				Content:            res.Content,
+				Thinking:           thoughtContent,
+				ThoughtSignature:   res.ThoughtSignature,
+				EncryptedReasoning: res.EncryptedReasoning,
+				ReasoningDetails:   res.ReasoningDetails,
+				RawParts:           res.RawParts,
+				ResponseID:         res.ResponseID,
 			})
 			s.messages = append(s.messages, llm.Message{
 				Role:    "user",
@@ -393,16 +536,16 @@ func (hm *HarnessManager) evaluateNoToolCallOutcome(turnCtx context.Context, s *
 	}
 
 	// Pre-Exit Workspace Cleanliness Check:
-	// Silently remove temporary debug/repro files created during the run so they neither pollute git status
-	// nor derail the model's final user-facing answer with an extra turn about scratch cleanup.
-	if !s.preExitScratchCleanDone && len(s.executor.FilesTouched) > 0 {
+	if !s.preExitScratchCleanDone && len(filesTouchedSnap) > 0 {
 		s.preExitScratchCleanDone = true
-		cleanupLeftoverScratchFiles(s.wsPath, s.executor.FilesTouched)
+		cleanupLeftoverScratchFiles(s.wsPath, filesTouchedSnap)
 	}
 
 	s.finalAssistantText = res.Content
 	if s.finalAssistantText == "" {
+		hm.liveMu.RLock()
 		s.finalAssistantText = s.live.Text
+		hm.liveMu.RUnlock()
 	}
 	if strings.TrimSpace(s.finalAssistantText) == "" && strings.TrimSpace(thoughtContent) != "" {
 		s.finalAssistantText = thoughtContent

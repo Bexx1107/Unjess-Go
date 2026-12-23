@@ -66,25 +66,103 @@ var (
 	windowsPathGuardRe     = regexp.MustCompile(`(?:^|[^A-Za-z])[A-Za-z]:[\\/]|(?:^|[\s"'=])\\\\[^\s\\/]+[\\/]`)
 )
 
-// repairDoubleEscapedUnicode converts accidental "\\uXXXX" sequences emitted by flash models into actual Unicode runes,
-// while skipping Windows drive/UNC paths and ASCII control characters (matching Claude Code 2.1.314 qYe / tengu_repair_double_escaped_unicode).
+// codeBearingTools lists tools whose string arguments commonly contain intentional
+// \uXXXX escape sequences (source code, regexes, shell commands, test fixtures, HTML/JS).
+var codeBearingTools = map[string]bool{
+	"write_file":        true,
+	"edit_file":         true,
+	"run_command":       true,
+	"start_task":        true,
+	"grep_search":       true,
+	"ast_edit_symbol":   true,
+	"ast_rename_symbol": true,
+	"synthesize_tool":   true,
+	"debug_trace":       true,
+	"browser_use":       true,
+	"render_ui_widget":  true,
+	"mcp_call":          true,
+}
+
+var codeBearingArgKeys = map[string]bool{
+	"content":      true,
+	"code":         true,
+	"new_code":     true,
+	"file_text":    true,
+	"old_string":   true,
+	"old_str":      true,
+	"oldText":      true,
+	"old_text":     true,
+	"new_string":   true,
+	"new_str":      true,
+	"newText":      true,
+	"new_text":     true,
+	"target":       true,
+	"replacement":  true,
+	"old_content":  true,
+	"new_content":  true,
+	"search":       true,
+	"find":         true,
+	"replace":      true,
+	"command":      true,
+	"cmd":          true,
+	"pattern":      true,
+	"query":        true,
+	"script":       true,
+	"html":         true,
+	"edits":        true,
+	"instructions": true,
+	"arguments":    true,
+}
+
+// repairDoubleEscapedUnicode converts accidental "\\uXXXX" non-ASCII prose sequences
+// emitted by legacy/flash models into Unicode runes, while NEVER corrupting valid ASCII
+// escape literals (\u0000-\u009F), surrogates, Windows paths, or quoted/regex literals (\\uXXXX).
 func repairDoubleEscapedUnicode(s string) string {
-	if !strings.Contains(s, `\u`) {
+	return repairDoubleEscapedUnicodeSafe(s)
+}
+
+func repairDoubleEscapedUnicodeSafe(s string) string {
+	if !strings.Contains(s, `\u`) || windowsPathGuardRe.MatchString(s) {
 		return s
 	}
-	if windowsPathGuardRe.MatchString(s) {
+	locs := doubleEscapedUnicodeRe.FindAllStringSubmatchIndex(s, -1)
+	if len(locs) == 0 {
 		return s
 	}
-	return doubleEscapedUnicodeRe.ReplaceAllStringFunc(s, func(match string) string {
-		hexStr := match[len(match)-4:]
-		if code, err := strconv.ParseInt(hexStr, 16, 32); err == nil {
-			if (code >= 0xD800 && code <= 0xDFFF) || code <= 31 || (code >= 127 && code <= 159) {
-				return match
-			}
-			return string(rune(code))
+	var sb strings.Builder
+	sb.Grow(len(s))
+	last := 0
+	for _, loc := range locs {
+		start, end := loc[0], loc[1]
+		hexStr := s[loc[2]:loc[3]]
+		// Count consecutive preceding backslashes; even count (0, 2, ...) means an unescaped `\uXXXX`
+		// sequence, whereas odd count (e.g. `\\u010d`) is an already-escaped literal backslash + uXXXX.
+		bs := 0
+		for i := start - 1; i >= 0 && s[i] == '\\'; i-- {
+			bs++
 		}
-		return match
-	})
+		sb.WriteString(s[last:start])
+		if bs%2 == 1 {
+			sb.WriteString(s[start:end])
+			last = end
+			continue
+		}
+		if code, err := strconv.ParseInt(hexStr, 16, 32); err == nil && code > 0x9F && !(code >= 0xD800 && code <= 0xDFFF) {
+			sb.WriteRune(rune(code))
+		} else {
+			sb.WriteString(s[start:end])
+		}
+		last = end
+	}
+	sb.WriteString(s[last:])
+	return sb.String()
+}
+
+func shouldRepairUnicodeArg(canonicalTool, argKey string) bool {
+	if codeBearingTools[canonicalTool] || codeBearingArgKeys[argKey] {
+		return false
+	}
+	return true
 }
 
 // RepairAndParseMalformedJSON attempts to repair common LLM JSON syntax errors (code fences, trailing commas, unescaped newlines, truncated closing braces).
@@ -137,6 +215,12 @@ func RepairAndParseMalformedJSON(raw string) (map[string]any, error) {
 
 // NormalizeToolCall normalizes tool name aliases, repairs malformed _raw JSON arguments, and coerces parameter aliases.
 func NormalizeToolCall(name string, args map[string]any) (string, map[string]any, error) {
+	return NormalizeToolCallWithOptions(name, args, true)
+}
+
+// NormalizeToolCallWithOptions normalizes a tool call and optionally repairs double-escaped non-ASCII unicode
+// on non-code arguments (never modifying code/regex/command/pattern/edit payloads).
+func NormalizeToolCallWithOptions(name string, args map[string]any, repairUnicode bool) (string, map[string]any, error) {
 	cleanName := strings.TrimSpace(name)
 	lowerName := strings.ToLower(cleanName)
 	lowerName = strings.ReplaceAll(lowerName, "-", "_")
@@ -146,11 +230,7 @@ func NormalizeToolCall(name string, args map[string]any) (string, map[string]any
 	} else {
 		cloned := make(map[string]any, len(args))
 		for k, v := range args {
-			if strVal, ok := v.(string); ok {
-				cloned[k] = repairDoubleEscapedUnicode(strVal)
-			} else {
-				cloned[k] = v
-			}
+			cloned[k] = v
 		}
 		args = cloned
 	}
@@ -164,11 +244,7 @@ func NormalizeToolCall(name string, args map[string]any) (string, map[string]any
 		}
 		delete(args, "_raw")
 		for k, v := range repairedMap {
-			if strVal, ok := v.(string); ok {
-				args[k] = repairDoubleEscapedUnicode(strVal)
-			} else {
-				args[k] = v
-			}
+			args[k] = v
 		}
 	}
 
@@ -192,6 +268,15 @@ func NormalizeToolCall(name string, args map[string]any) (string, map[string]any
 		}
 	} else if mapped, exists := toolAliasMap[lowerName]; exists {
 		cleanName = mapped
+	}
+
+	// Only repair double-escaped non-ASCII unicode when explicitly allowed and never on code-bearing tools/keys.
+	if repairUnicode {
+		for k, v := range args {
+			if strVal, ok := v.(string); ok && shouldRepairUnicodeArg(cleanName, k) {
+				args[k] = repairDoubleEscapedUnicodeSafe(strVal)
+			}
+		}
 	}
 
 	// Normalize common parameter aliases across tools
@@ -572,6 +657,40 @@ func extractGemma4ToolCalls(text string) []ExtractedToolCall {
 type ExtractedToolCall struct {
 	Name      string
 	Arguments map[string]any
+}
+
+// ShouldExtractToolCallsFromText reports whether fallback text-based tool-call scraping should run
+// for the given model. Frontier models with native tool calling should NOT scrape prose/fenced JSON,
+// which can accidentally execute quoted <tool_call> examples.
+func ShouldExtractToolCallsFromText(modelID string, supportsNativeTools bool) bool {
+	if !supportsNativeTools {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(modelID))
+	if lower == "" {
+		return true
+	}
+	for _, prefix := range []string{
+		"claude-", "claude/", "anthropic/",
+		"gpt-4", "gpt-5", "gpt-6", "o1", "o3", "o4", "openai/",
+		"gemini-", "google/",
+		"deepseek-", "deepseek/",
+		"grok-", "xai/",
+	} {
+		if strings.HasPrefix(lower, prefix) || strings.Contains(lower, "/"+prefix) {
+			return false
+		}
+	}
+	return true
+}
+
+// ExtractToolCallsFromTextForModel skips fallback text tool-call extraction on native tool-calling
+// frontier models so quoted <tool_call> tags or JSON blocks in explanations are never executed.
+func ExtractToolCallsFromTextForModel(text string, modelID string, supportsNativeTools bool) []ExtractedToolCall {
+	if !ShouldExtractToolCallsFromText(modelID, supportsNativeTools) {
+		return nil
+	}
+	return ExtractToolCallsFromText(text)
 }
 
 // ExtractToolCallsFromText recovers structured tool calls when a flash/local model emits them inside XML tags, `call\n{...}`, or JSON blocks instead of native tool_calls.

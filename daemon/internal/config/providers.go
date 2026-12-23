@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+
+	"unjess-daemon/internal/modelreg"
 )
 
 // CustomProvider defines a user-added OpenAI-compatible AI provider stored in ~/.unjess/custom_providers.json.
@@ -71,12 +74,16 @@ func SaveCustomProvider(cp CustomProvider) (CustomProvider, error) {
 	}
 	cp.Models = cleanModels
 
-	if strings.TrimSpace(cp.APIKey) != "" {
+	cp.APIKey = strings.TrimSpace(cp.APIKey)
+	if IsRedactedPlaceholder(cp.APIKey) {
+		cp.APIKey = ""
+	}
+	if cp.APIKey != "" && cp.APIKey != ClearKeySentinel {
 		s := LoadConfig()
 		if s.APIKeys == nil {
 			s.APIKeys = make(map[string]string)
 		}
-		s.APIKeys[cp.ID] = strings.TrimSpace(cp.APIKey)
+		s.APIKeys[cp.ID] = cp.APIKey
 		_ = SaveKeys(s.APIKeys, s.APIKeyPool, DefaultKeysPath)
 	}
 
@@ -84,11 +91,16 @@ func SaveCustomProvider(cp CustomProvider) (CustomProvider, error) {
 	updated := false
 	for i, item := range existing {
 		if strings.EqualFold(item.ID, cp.ID) {
-			if cp.APIKey == "" {
+			if cp.APIKey == ClearKeySentinel {
+				cp.APIKey = ""
+			} else if cp.APIKey == "" {
 				cp.APIKey = item.APIKey
 			}
 			if len(cp.Models) == 0 {
 				cp.Models = item.Models
+			}
+			if cp.ContextSize <= 0 {
+				cp.ContextSize = item.ContextSize
 			}
 			existing[i] = cp
 			updated = true
@@ -96,18 +108,17 @@ func SaveCustomProvider(cp CustomProvider) (CustomProvider, error) {
 		}
 	}
 	if !updated {
+		if cp.APIKey == ClearKeySentinel {
+			cp.APIKey = ""
+		}
 		existing = append(existing, cp)
 	}
 
-	// Store metadata in custom_providers.json (keeping APIKey in keys.yaml as well)
-	if err := os.MkdirAll(DefaultConfigDir, 0755); err != nil {
-		return cp, err
-	}
 	b, err := json.MarshalIndent(existing, "", "  ")
 	if err != nil {
 		return cp, err
 	}
-	if err := os.WriteFile(customProvidersPath(), b, 0600); err != nil {
+	if err := writeFileAtomic(customProvidersPath(), b, 0600); err != nil {
 		return cp, err
 	}
 	return cp, nil
@@ -136,7 +147,7 @@ func DeleteCustomProvider(id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return true, os.WriteFile(customProvidersPath(), b, 0600)
+	return true, writeFileAtomic(customProvidersPath(), b, 0600)
 }
 
 // resolveProviderKey retrieves the API key for a provider from allKeys or environment variables.
@@ -160,43 +171,6 @@ func resolveProviderKey(prov string, allKeys map[string]string) string {
 	return ""
 }
 
-// geminiModelPriority assigns a sort priority to Google Gemini models so newest October 2026 models appear first.
-func geminiModelPriority(id string) int {
-	low := strings.ToLower(id)
-	switch {
-	case strings.HasPrefix(low, "gemini-4"):
-		return 100
-	case strings.HasPrefix(low, "gemini-3.8"):
-		return 95
-	case strings.HasPrefix(low, "gemini-3.7"):
-		return 90
-	case strings.HasPrefix(low, "gemini-3.6"):
-		return 85
-	case strings.HasPrefix(low, "gemini-3.5"):
-		return 80
-	case strings.HasPrefix(low, "gemini-3.1-pro"):
-		return 78
-	case strings.HasPrefix(low, "gemini-3"):
-		return 75
-	case low == "gemini-pro-latest" || low == "gemini-flash-latest":
-		return 70
-	case strings.HasPrefix(low, "gemma-4"):
-		return 65
-	case strings.HasPrefix(low, "gemini-2.5-pro"):
-		return 60
-	case strings.HasPrefix(low, "gemini-2.5-flash") && !strings.Contains(low, "lite") && !strings.Contains(low, "preview"):
-		return 58
-	case strings.HasPrefix(low, "gemini-2.5"):
-		return 50
-	case strings.HasPrefix(low, "gemini-2.0"):
-		return 40
-	case strings.HasPrefix(low, "gemma-3"):
-		return 30
-	default:
-		return 20
-	}
-}
-
 // fetchLiveCloudModels calls the provider's official models API to discover active models in real time.
 func fetchLiveCloudModels(prov string, apiKey string, baseURLs map[string]string) []map[string]any {
 	apiKey = strings.TrimSpace(apiKey)
@@ -209,26 +183,50 @@ func fetchLiveCloudModels(prov string, apiKey string, baseURLs map[string]string
 
 	switch prov {
 	case "google":
-		reqURL := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models?key=%s", apiKey)
-		req, err := http.NewRequest("GET", reqURL, nil)
-		if err != nil {
-			return nil
+		baseURL := "https://generativelanguage.googleapis.com/v1beta/models"
+		if b, ok := baseURLs["google"]; ok && strings.TrimSpace(b) != "" {
+			baseURL = strings.TrimRight(strings.TrimSpace(b), "/")
 		}
-		resp, err := client.Do(req)
-		if err != nil || resp.StatusCode != http.StatusOK {
-			return nil
-		}
-		defer resp.Body.Close()
+		pageToken := ""
+		for page := 0; page < 5; page++ {
+			reqURL := baseURL
+			if pageToken != "" {
+				sep := "?"
+				if strings.Contains(reqURL, "?") {
+					sep = "&"
+				}
+				reqURL += sep + "pageToken=" + url.QueryEscape(pageToken)
+			}
+			req, err := http.NewRequest("GET", reqURL, nil)
+			if err != nil {
+				return results
+			}
+			// Send Gemini API key strictly in header (never in URL query string).
+			req.Header.Set("x-goog-api-key", apiKey)
+			resp, err := client.Do(req)
+			if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+				if resp != nil {
+					_ = resp.Body.Close()
+				}
+				break
+			}
 
-		var gData struct {
-			Models []struct {
-				Name                       string   `json:"name"`
-				DisplayName                string   `json:"displayName"`
-				Description                string   `json:"description"`
-				SupportedGenerationMethods []string `json:"supportedGenerationMethods"`
-			} `json:"models"`
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&gData); err == nil && len(gData.Models) > 0 {
+			var gData struct {
+				Models []struct {
+					Name                       string   `json:"name"`
+					DisplayName                string   `json:"displayName"`
+					Description                string   `json:"description"`
+					InputTokenLimit            int      `json:"inputTokenLimit"`
+					OutputTokenLimit           int      `json:"outputTokenLimit"`
+					SupportedGenerationMethods []string `json:"supportedGenerationMethods"`
+				} `json:"models"`
+				NextPageToken string `json:"nextPageToken"`
+			}
+			decErr := json.NewDecoder(resp.Body).Decode(&gData)
+			_ = resp.Body.Close()
+			if decErr != nil {
+				break
+			}
 			for _, m := range gData.Models {
 				hasGenerate := false
 				for _, method := range m.SupportedGenerationMethods {
@@ -242,7 +240,6 @@ func fetchLiveCloudModels(prov string, apiKey string, baseURLs map[string]string
 				}
 				cleanID := strings.TrimPrefix(m.Name, "models/")
 				lowID := strings.ToLower(cleanID)
-				// Filter out non-chat / specialized media / TTS / image / embedding endpoints
 				if strings.Contains(lowID, "embed") ||
 					strings.Contains(lowID, "aqa") ||
 					strings.Contains(lowID, "-tts") ||
@@ -260,101 +257,116 @@ func fetchLiveCloudModels(prov string, apiKey string, baseURLs map[string]string
 				if name == "" {
 					name = cleanID
 				}
-				hasThinking := strings.Contains(lowID, "gemini-4") ||
-					strings.Contains(lowID, "gemini-3") ||
-					strings.Contains(lowID, "2.5") ||
-					strings.Contains(lowID, "antigravity") ||
-					strings.Contains(lowID, "deep-research") ||
-					strings.Contains(lowID, "thinking") ||
-					strings.Contains(lowID, "pro")
-				results = append(results, map[string]any{
-					"id":              cleanID,
-					"name":            name,
-					"raw_name":        cleanID,
-					"provider":        "Google",
-					"desc":            m.Description,
-					"has_tools":       true,
-					"has_thinking":    hasThinking,
-					"supports_effort": hasThinking,
-					"is_cloud":        true,
-				})
-			}
-			sort.SliceStable(results, func(i, j int) bool {
-				idI, _ := results[i]["id"].(string)
-				idJ, _ := results[j]["id"].(string)
-				pI := geminiModelPriority(idI)
-				pJ := geminiModelPriority(idJ)
-				if pI != pJ {
-					return pI > pJ
+				ov := modelreg.Overrides{
+					RuntimeContextLength: m.InputTokenLimit,
+					RuntimeMaxOutput:     m.OutputTokenLimit,
 				}
-				return idI < idJ
-			})
+				entry := map[string]any{
+					"id":          cleanID,
+					"name":        name,
+					"raw_name":    cleanID,
+					"provider":    "Google",
+					"provider_id": "google",
+					"desc":        m.Description,
+					"is_cloud":    true,
+				}
+				enrichModelMap(entry, "google", cleanID, ov)
+				results = append(results, entry)
+			}
+			if gData.NextPageToken == "" {
+				break
+			}
+			pageToken = gData.NextPageToken
 		}
+		sortModelsByPriority(results, "google")
 
-	case "openai", "groq", "mistral", "openrouter", "xai", "cerebras", "kimi", "qwen":
-		var endpoint string
-		providerLabel := strings.ToUpper(prov[:1]) + prov[1:]
+	case "openai", "groq", "mistral", "openrouter", "xai", "cerebras", "kimi", "qwen", "deepseek", "zai", "minimax":
+		var endpoints []string
+		providerLabel := modelreg.ProviderLabel(prov)
 		switch prov {
 		case "openai":
-			endpoint = "https://api.openai.com/v1/models"
-			providerLabel = "OpenAI"
+			endpoints = []string{"https://api.openai.com/v1/models"}
 		case "groq":
-			endpoint = "https://api.groq.com/openai/v1/models"
-			providerLabel = "Groq"
+			endpoints = []string{"https://api.groq.com/openai/v1/models"}
 		case "mistral":
-			endpoint = "https://api.mistral.ai/v1/models"
-			providerLabel = "Mistral"
+			endpoints = []string{"https://api.mistral.ai/v1/models"}
 		case "openrouter":
-			endpoint = "https://openrouter.ai/api/v1/models"
-			providerLabel = "OpenRouter"
+			endpoints = []string{"https://openrouter.ai/api/v1/models"}
 		case "xai":
-			endpoint = "https://api.x.ai/v1/models"
-			providerLabel = "xAI"
+			endpoints = []string{"https://api.x.ai/v1/models"}
 		case "cerebras":
-			endpoint = "https://api.cerebras.ai/v1/models"
-			providerLabel = "Cerebras"
+			endpoints = []string{"https://api.cerebras.ai/v1/models"}
 		case "kimi":
-			endpoint = "https://api.moonshot.ai/v1/models"
-			if b, ok := baseURLs["kimi"]; ok && b != "" {
-				endpoint = strings.TrimRight(b, "/") + "/models"
+			ep := "https://api.moonshot.ai/v1/models"
+			if b, ok := baseURLs["kimi"]; ok && strings.TrimSpace(b) != "" {
+				ep = strings.TrimRight(strings.TrimSpace(b), "/") + "/models"
 			}
-			providerLabel = "Kimi"
+			endpoints = []string{ep}
+			if strings.Contains(ep, "api.moonshot.ai") {
+				endpoints = append(endpoints, "https://api.moonshot.cn/v1/models")
+			} else if strings.Contains(ep, "api.moonshot.cn") {
+				endpoints = append(endpoints, "https://api.moonshot.ai/v1/models")
+			}
 		case "qwen":
-			endpoint = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
-			if b, ok := baseURLs["qwen"]; ok && b != "" {
-				endpoint = strings.TrimRight(b, "/") + "/models"
+			ep := "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
+			if b, ok := baseURLs["qwen"]; ok && strings.TrimSpace(b) != "" {
+				ep = strings.TrimRight(strings.TrimSpace(b), "/") + "/models"
 			}
-			providerLabel = "Qwen"
+			endpoints = []string{ep}
+			for _, alt := range []string{
+				"https://dashscope.aliyuncs.com/compatible-mode/v1/models",
+				"https://dashscope-us.aliyuncs.com/compatible-mode/v1/models",
+			} {
+				if alt != ep {
+					endpoints = append(endpoints, alt)
+				}
+			}
+		case "deepseek":
+			ep := "https://api.deepseek.com/v1/models"
+			if b, ok := baseURLs["deepseek"]; ok && strings.TrimSpace(b) != "" {
+				ep = strings.TrimRight(strings.TrimSpace(b), "/") + "/models"
+			}
+			endpoints = []string{ep}
+		case "zai":
+			ep := "https://api.z.ai/api/paas/v4/models"
+			if b, ok := baseURLs["zai"]; ok && strings.TrimSpace(b) != "" {
+				ep = strings.TrimRight(strings.TrimSpace(b), "/") + "/models"
+			}
+			endpoints = []string{ep}
+			if strings.Contains(ep, "api.z.ai") {
+				endpoints = append(endpoints, "https://open.bigmodel.cn/api/paas/v4/models")
+			}
+		case "minimax":
+			ep := "https://api.minimax.io/v1/models"
+			if b, ok := baseURLs["minimax"]; ok && strings.TrimSpace(b) != "" {
+				ep = strings.TrimRight(strings.TrimSpace(b), "/") + "/models"
+			}
+			endpoints = []string{ep}
+			if strings.Contains(ep, "api.minimax.io") {
+				endpoints = append(endpoints, "https://api-us.minimax.io/v1/models")
+			}
 		}
 
-		doModelsReq := func(ep string) (*http.Response, error) {
+		var resp *http.Response
+		var err error
+		for i, ep := range endpoints {
 			r, rErr := http.NewRequest("GET", ep, nil)
 			if rErr != nil {
-				return nil, rErr
+				err = rErr
+				continue
 			}
 			r.Header.Set("Authorization", "Bearer "+apiKey)
-			return client.Do(r)
-		}
-
-		resp, err := doModelsReq(endpoint)
-		if err == nil && resp.StatusCode == http.StatusUnauthorized && (prov == "kimi" || prov == "qwen") {
-			_ = resp.Body.Close()
-			altEp := ""
-			if prov == "kimi" {
-				if strings.Contains(endpoint, "api.moonshot.ai") {
-					altEp = "https://api.moonshot.cn/v1/models"
-				} else {
-					altEp = "https://api.moonshot.ai/v1/models"
-				}
-			} else if prov == "qwen" {
-				if strings.Contains(endpoint, "dashscope-intl.aliyuncs.com") {
-					altEp = "https://dashscope.aliyuncs.com/compatible-mode/v1/models"
-				} else {
-					altEp = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
-				}
+			resp, err = client.Do(r)
+			if err == nil && resp != nil && resp.StatusCode == http.StatusOK {
+				break
 			}
-			if altEp != "" {
-				resp, err = doModelsReq(altEp)
+			retryable := resp != nil && resp.StatusCode == http.StatusUnauthorized && i+1 < len(endpoints)
+			if resp != nil {
+				_ = resp.Body.Close()
+				resp = nil
+			}
+			if !retryable {
+				break
 			}
 		}
 		if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
@@ -367,8 +379,9 @@ func fetchLiveCloudModels(prov string, apiKey string, baseURLs map[string]string
 
 		var oData struct {
 			Data []struct {
-				ID   string `json:"id"`
-				Name string `json:"name"`
+				ID            string `json:"id"`
+				Name          string `json:"name"`
+				ContextLength int    `json:"context_length"`
 			} `json:"data"`
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&oData); err == nil && len(oData.Data) > 0 {
@@ -397,39 +410,22 @@ func fetchLiveCloudModels(prov string, apiKey string, baseURLs map[string]string
 				if name == "" {
 					name = id
 				}
-				hasThinking := strings.Contains(low, "o1") || strings.Contains(low, "o3") ||
-					strings.Contains(low, "o4") || strings.Contains(low, "gpt-6") || strings.Contains(low, "gpt-5") ||
-					strings.Contains(low, "r1") || strings.Contains(low, "reason") ||
-					strings.Contains(low, "thinking") || strings.Contains(low, "k3") ||
-					strings.Contains(low, "k2") || strings.Contains(low, "qwen3") ||
-					strings.Contains(low, "qwq") || strings.Contains(low, "deepseek-v4") ||
-					strings.Contains(low, "glm-5") || strings.Contains(low, "qwen-max") ||
-					strings.Contains(low, "qwen-plus") || strings.Contains(low, "grok-3") ||
-					strings.Contains(low, "grok-4")
-				results = append(results, map[string]any{
-					"id":              id,
-					"name":            name,
-					"raw_name":        id,
-					"provider":        providerLabel,
-					"desc":            fmt.Sprintf("%s Cloud model (%s)", providerLabel, id),
-					"has_tools":       true,
-					"has_thinking":    hasThinking,
-					"supports_effort": hasThinking,
-					"is_cloud":        true,
-				})
+				ov := modelreg.Overrides{
+					RuntimeContextLength: item.ContextLength,
+				}
+				entry := map[string]any{
+					"id":          id,
+					"name":        name,
+					"raw_name":    id,
+					"provider":    providerLabel,
+					"provider_id": prov,
+					"desc":        fmt.Sprintf("%s Cloud model (%s)", providerLabel, id),
+					"is_cloud":    true,
+				}
+				enrichModelMap(entry, prov, id, ov)
+				results = append(results, entry)
 			}
-			if prov == "qwen" || prov == "kimi" {
-				sort.SliceStable(results, func(i, j int) bool {
-					idI, _ := results[i]["id"].(string)
-					idJ, _ := results[j]["id"].(string)
-					pI := qwenKimiModelPriority(idI)
-					pJ := qwenKimiModelPriority(idJ)
-					if pI != pJ {
-						return pI > pJ
-					}
-					return idI < idJ
-				})
-			}
+			sortModelsByPriority(results, prov)
 		}
 
 	case "anthropic":
@@ -438,9 +434,12 @@ func fetchLiveCloudModels(prov string, apiKey string, baseURLs map[string]string
 			return nil
 		}
 		req.Header.Set("x-api-key", apiKey)
-		req.Header.Set("anthropic-version", "2023-06-01")
+		req.Header.Set("anthropic-version", "2026-10-21")
 		resp, err := client.Do(req)
-		if err != nil || resp.StatusCode != http.StatusOK {
+		if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
 			return nil
 		}
 		defer resp.Body.Close()
@@ -460,34 +459,19 @@ func fetchLiveCloudModels(prov string, apiKey string, baseURLs map[string]string
 				if name == "" {
 					name = item.ID
 				}
-				lowID := strings.ToLower(item.ID)
-				hasThinking := strings.Contains(lowID, "3-7") ||
-					strings.Contains(lowID, "-4") ||
-					strings.Contains(lowID, "-5") ||
-					strings.Contains(lowID, "fable") ||
-					strings.Contains(lowID, "thinking")
-				results = append(results, map[string]any{
-					"id":              item.ID,
-					"name":            name,
-					"raw_name":        item.ID,
-					"provider":        "Anthropic",
-					"desc":            fmt.Sprintf("Anthropic model (%s)", item.ID),
-					"has_tools":       true,
-					"has_thinking":    hasThinking,
-					"supports_effort": hasThinking,
-					"is_cloud":        true,
-				})
-			}
-			sort.SliceStable(results, func(i, j int) bool {
-				idI, _ := results[i]["id"].(string)
-				idJ, _ := results[j]["id"].(string)
-				pI := anthropicModelPriority(idI)
-				pJ := anthropicModelPriority(idJ)
-				if pI != pJ {
-					return pI > pJ
+				entry := map[string]any{
+					"id":          item.ID,
+					"name":        name,
+					"raw_name":    item.ID,
+					"provider":    "Anthropic",
+					"provider_id": "anthropic",
+					"desc":        fmt.Sprintf("Anthropic model (%s)", item.ID),
+					"is_cloud":    true,
 				}
-				return idI < idJ
-			})
+				enrichModelMap(entry, "anthropic", item.ID, modelreg.Overrides{})
+				results = append(results, entry)
+			}
+			sortModelsByPriority(results, "anthropic")
 		}
 
 	case "ollama-api":
@@ -510,16 +494,20 @@ func fetchLiveCloudModels(prov string, apiKey string, baseURLs map[string]string
 		}
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 		resp, err := client.Do(req)
-		if err != nil || resp.StatusCode != http.StatusOK {
+		if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
 			return nil
 		}
 		defer resp.Body.Close()
 
 		var oData struct {
 			Models []struct {
-				Name    string `json:"name"`
-				Model   string `json:"model"`
-				Details struct {
+				Name         string   `json:"name"`
+				Model        string   `json:"model"`
+				Capabilities []string `json:"capabilities"`
+				Details      struct {
 					Family        string `json:"family"`
 					ParameterSize string `json:"parameter_size"`
 				} `json:"details"`
@@ -534,106 +522,65 @@ func fetchLiveCloudModels(prov string, apiKey string, baseURLs map[string]string
 				if id == "" {
 					continue
 				}
-				lowID := strings.ToLower(id)
-				hasThinking := strings.Contains(lowID, "deepseek") ||
-					strings.Contains(lowID, "kimi") ||
-					strings.Contains(lowID, "glm") ||
-					strings.Contains(lowID, "qwq") ||
-					strings.Contains(lowID, "r1") ||
-					strings.Contains(lowID, "gpt-oss")
-				results = append(results, map[string]any{
-					"id":              id,
-					"name":            id + " (Ollama API)",
-					"raw_name":        id,
-					"provider":        "Ollama API",
-					"provider_id":     "ollama-api",
-					"desc":            fmt.Sprintf("Ollama API model (%s)", apiBase),
-					"has_tools":       true,
-					"has_thinking":    hasThinking,
-					"supports_effort": true,
-					"is_cloud":        true,
-				})
+				cloudTrue := true
+				ov := modelreg.Overrides{IsCloud: &cloudTrue}
+				if len(m.Capabilities) > 0 {
+					hasToolsCap := false
+					hasThinkCap := false
+					for _, c := range m.Capabilities {
+						if c == "tools" {
+							hasToolsCap = true
+						}
+						if c == "thinking" {
+							hasThinkCap = true
+						}
+					}
+					ov.RuntimeHasTools = &hasToolsCap
+					if hasThinkCap {
+						ov.RuntimeHasThinking = &hasThinkCap
+					}
+				}
+				entry := map[string]any{
+					"id":           id,
+					"name":         id + " (Ollama API)",
+					"raw_name":     id,
+					"provider":     "Ollama API",
+					"provider_id":  "ollama-api",
+					"desc":         fmt.Sprintf("Ollama API model (%s)", apiBase),
+					"capabilities": m.Capabilities,
+					"is_cloud":     true,
+				}
+				enrichModelMap(entry, "ollama-api", id, ov)
+				results = append(results, entry)
 			}
+			sortModelsByPriority(results, "ollama-api")
 		}
 	}
 
 	return results
 }
 
+func sortModelsByPriority(models []map[string]any, prov string) {
+	sort.SliceStable(models, func(i, j int) bool {
+		idI, _ := models[i]["id"].(string)
+		idJ, _ := models[j]["id"].(string)
+		pI := modelreg.Priority(prov, idI)
+		pJ := modelreg.Priority(prov, idJ)
+		if pI != pJ {
+			return pI > pJ
+		}
+		return idI < idJ
+	})
+}
+
+func geminiModelPriority(id string) int {
+	return modelreg.Priority("google", id)
+}
+
 func anthropicModelPriority(id string) int {
-	low := strings.ToLower(id)
-	switch {
-	case low == "claude-opus-5-5":
-		return 100
-	case low == "claude-sonnet-5-5":
-		return 98
-	case low == "claude-fable-5-1":
-		return 96
-	case low == "claude-haiku-5-5":
-		return 94
-	case low == "claude-opus-5":
-		return 90
-	case low == "claude-sonnet-5":
-		return 88
-	case low == "claude-fable-5":
-		return 86
-	case strings.Contains(low, "4-8"):
-		return 80
-	case strings.Contains(low, "4-7"):
-		return 78
-	case strings.Contains(low, "4-6"):
-		return 76
-	case strings.Contains(low, "4-5"):
-		return 70
-	default:
-		return 50
-	}
+	return modelreg.Priority("anthropic", id)
 }
 
 func qwenKimiModelPriority(id string) int {
-	low := strings.ToLower(id)
-	switch {
-	case low == "kimi-k3":
-		return 100
-	case low == "kimi-k2.7-code":
-		return 98
-	case low == "kimi-k2.7-code-highspeed":
-		return 96
-	case low == "kimi-k2.6":
-		return 92
-	case low == "qwen3.8-max":
-		return 100
-	case low == "qwen3.8-2.4t-a95b":
-		return 98
-	case low == "qwen3.8-flash":
-		return 96
-	case low == "qwen3.8-omni-flash":
-		return 95
-	case low == "deepseek-v4-pro":
-		return 94
-	case low == "deepseek-v4.1-flash":
-		return 93
-	case low == "glm-5.3-prime":
-		return 92
-	case low == "glm-5.3":
-		return 91
-	case strings.HasPrefix(low, "qwen3.8"):
-		return 88
-	case strings.HasPrefix(low, "deepseek-v4"):
-		return 85
-	case strings.HasPrefix(low, "qwen3.7-max"):
-		return 82
-	case strings.HasPrefix(low, "qwen3.7"):
-		return 80
-	case strings.HasPrefix(low, "glm-5"):
-		return 78
-	case strings.HasPrefix(low, "qwen3.6"):
-		return 74
-	case strings.HasPrefix(low, "qwen3.5"):
-		return 70
-	case strings.HasPrefix(low, "qwen3"):
-		return 65
-	default:
-		return 40
-	}
+	return modelreg.Priority("", id)
 }

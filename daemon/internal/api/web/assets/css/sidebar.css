@@ -62,3 +62,277 @@ html.light #left-sidebar button[id^="nav-btn-"]:hover {
   color: var(--fg) !important;
 }
 
+/* ==========================================================================
+   RIGHT INSPECTOR: 3rd "Files" Tab & Antigravity-Style Media/File Viewer
+   ========================================================================== */
+#right-inspector #inspector-tab-files {
+  border: 0 !important;
+  border-radius: 10px !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--fg-secondary) !important;
+  cursor: pointer;
+}
+#right-inspector #inspector-tab-files:hover {
+  color: var(--fg) !important;
+}
+#right-inspector #inspector-tab-files.text-white,
+#right-inspector #inspector-tab-files.bg-unjessCard {
+  background-color: var(--pad) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--raise-sm) !important;
+  font-weight: 600 !important;
+}
+
+#inspector-files-panel {
+  background-color: var(--bg) !important;
+  color: var(--fg) !important;
+}
+
+.inspector-file-header {
+  background-color: var(--bg);
+  border-bottom: 1px solid var(--divider);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.inspector-file-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1.5px 6px;
+  border-radius: 6px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background-color: var(--well);
+  color: var(--fg-secondary);
+  box-shadow: var(--recess);
+}
+
+.inspector-file-badge-external {
+  color: #f59e0b;
+}
+
+.inspector-file-badge-warn {
+  background-color: var(--danger-bg);
+  color: var(--danger-fg);
+  box-shadow: none;
+}
+
+.inspector-file-path-well {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background-color: var(--well);
+  box-shadow: var(--recess);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  color: var(--fg-secondary);
+  min-width: 0;
+}
+
+.inspector-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.inspector-file-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 0;
+  background-color: var(--pad);
+  color: var(--fg);
+  box-shadow: var(--raise-sm);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 140ms ease, transform 110ms ease, box-shadow 140ms ease, opacity 140ms ease;
+}
+
+.inspector-file-action-btn:hover {
+  background-color: var(--pad-hover);
+}
+
+.inspector-file-action-btn:active {
+  box-shadow: var(--press);
+  transform: scale(0.975);
+}
+
+.inspector-file-action-primary {
+  background-color: var(--primary-bg);
+  color: var(--primary-fg);
+  box-shadow: var(--primary-raise);
+  font-weight: 600;
+}
+
+.inspector-file-action-primary:hover {
+  background-color: var(--primary-bg);
+  opacity: 0.92;
+}
+
+.inspector-file-action-warn {
+  background-color: var(--danger-bg);
+  color: var(--danger-fg);
+  box-shadow: none;
+}
+
+.inspector-file-action-warn:hover {
+  background-color: var(--danger-bg-hover);
+}
+
+.inspector-file-feedback {
+  font-size: 10.5px;
+  line-height: 1.4;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background-color: var(--well);
+  color: var(--fg-secondary);
+}
+
+.inspector-file-feedback.is-error {
+  background-color: var(--danger-bg);
+  color: var(--danger-fg);
+}
+
+.inspector-file-feedback.is-success {
+  color: #34d399;
+}
+
+.inspector-file-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.inspector-media-card {
+  border-radius: 16px;
+  background-color: var(--pad);
+  box-shadow: var(--raise-sm);
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.inspector-media-icon-wrap {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background-color: var(--well);
+  box-shadow: var(--recess);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-secondary);
+}
+
+.inspector-media-video {
+  width: 100%;
+  max-height: 62vh;
+  border-radius: 14px;
+  background-color: #09090b;
+  box-shadow: var(--recess);
+  outline: none;
+}
+
+.inspector-media-image-wrap {
+  border-radius: 14px;
+  background-color: var(--well);
+  box-shadow: var(--recess);
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.inspector-media-image {
+  max-width: 100%;
+  max-height: 65vh;
+  border-radius: 9px;
+  object-fit: contain;
+  display: block;
+}
+
+.inspector-pdf-frame {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 420px;
+  border: 0;
+  border-radius: 12px;
+  background-color: #ffffff;
+  box-shadow: var(--recess);
+}
+
+.inspector-code-well {
+  border-radius: 14px;
+  background-color: var(--well);
+  box-shadow: var(--recess);
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  flex: 1 1 auto;
+  min-height: 140px;
+}
+
+.inspector-code-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.inspector-code-ln {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+  padding: 0 10px 0 8px;
+  color: var(--fg-muted);
+  user-select: none;
+  vertical-align: top;
+  font-size: 10px;
+}
+
+.inspector-code-text {
+  padding: 0 12px 0 4px;
+  white-space: pre;
+  color: var(--fg);
+}
+
+.inspector-code-line-hl .inspector-code-ln {
+  color: #38bdf8;
+  font-weight: 600;
+  background-color: rgba(56, 189, 248, 0.12);
+}
+
+.inspector-code-line-hl .inspector-code-text {
+  background-color: rgba(56, 189, 248, 0.10);
+}
+
+.inspector-context-cliff-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background-color: rgba(245, 158, 11, 0.85);
+  pointer-events: none;
+}
+

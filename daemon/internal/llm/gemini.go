@@ -12,16 +12,34 @@ import (
 	"time"
 )
 
+func isGeminiRawPart(part map[string]any) bool {
+	if _, hasType := part["type"]; hasType {
+		return false
+	}
+	for _, k := range []string{"text", "thought", "functionCall", "inlineData", "functionResponse"} {
+		if _, ok := part[k]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 func prepareGeminiContents(messages []Message) []map[string]any {
 	var contents []map[string]any
 
 	for _, msg := range messages {
 		switch msg.Role {
 		case "assistant":
-			if len(msg.RawParts) > 0 {
+			var geminiRaw []map[string]any
+			for _, p := range msg.RawParts {
+				if isGeminiRawPart(p) {
+					geminiRaw = append(geminiRaw, p)
+				}
+			}
+			if len(geminiRaw) > 0 {
 				contents = append(contents, map[string]any{
 					"role":  "model",
-					"parts": msg.RawParts,
+					"parts": geminiRaw,
 				})
 				continue
 			}
@@ -45,11 +63,15 @@ func prepareGeminiContents(messages []Message) []map[string]any {
 				if args == nil {
 					args = map[string]any{}
 				}
+				fc := map[string]any{
+					"name": tc.Name,
+					"args": args,
+				}
+				if tc.ID != "" {
+					fc["id"] = tc.ID
+				}
 				fcPart := map[string]any{
-					"functionCall": map[string]any{
-						"name": tc.Name,
-						"args": args,
-					},
+					"functionCall": fc,
 				}
 				sig := tc.ThoughtSignature
 				if sig == "" && i == 0 {
@@ -76,15 +98,18 @@ func prepareGeminiContents(messages []Message) []map[string]any {
 			if toolName == "" {
 				toolName = "tool"
 			}
-			frPart := map[string]any{
-				"functionResponse": map[string]any{
-					"name": toolName,
-					"response": map[string]any{
-						"result": msg.Content,
-					},
+			fr := map[string]any{
+				"name": toolName,
+				"response": map[string]any{
+					"result": msg.Content,
 				},
 			}
-			// Merge consecutive tool responses into a single "user" turn so parallel function calls match 1:1
+			if msg.ToolCallID != "" {
+				fr["id"] = msg.ToolCallID
+			}
+			frPart := map[string]any{
+				"functionResponse": fr,
+			}
 			if len(contents) > 0 && contents[len(contents)-1]["role"] == "user" {
 				if existingParts, ok := contents[len(contents)-1]["parts"].([]map[string]any); ok && len(existingParts) > 0 {
 					if _, isFR := existingParts[0]["functionResponse"]; isFR {
@@ -124,7 +149,6 @@ func prepareGeminiContents(messages []Message) []map[string]any {
 		}
 	}
 
-	// Merge consecutive items with the same role
 	var mergedContents []map[string]any
 	for _, c := range contents {
 		if len(mergedContents) == 0 {
@@ -159,7 +183,6 @@ func prepareGeminiContents(messages []Message) []map[string]any {
 		}
 	}
 
-	// Ensure the first content item is "user"
 	if len(mergedContents) > 0 && mergedContents[0]["role"] == "model" {
 		mergedContents = append([]map[string]any{{
 			"role": "user",
@@ -196,16 +219,29 @@ func prepareGeminiTools(tools []map[string]any) []any {
 	}
 }
 
+func normalizeGeminiFinishReason(reason string) string {
+	switch strings.ToUpper(strings.TrimSpace(reason)) {
+	case "":
+		return ""
+	case "MAX_TOKENS":
+		return "max_tokens"
+	case "STOP":
+		return "stop"
+	default:
+		return reason
+	}
+}
+
 func streamGemini(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*ChatResult, error) {
 	baseURL := getBaseURL(opts, "google", "https://generativelanguage.googleapis.com/v1beta")
 	apiKey := getAPIKey(opts, "google", "GEMINI_API_KEY", "GOOGLE_API_KEY")
 
+	// Auth via x-goog-api-key header (never ?key= URL query param).
 	endpoint := fmt.Sprintf("%s/models/%s:streamGenerateContent?alt=sse", strings.TrimRight(baseURL, "/"), opts.Model)
 
 	payload := map[string]any{
 		"contents": prepareGeminiContents(opts.Messages),
 	}
-
 	if opts.SystemPrompt != "" {
 		payload["systemInstruction"] = map[string]any{
 			"parts": []map[string]any{
@@ -213,9 +249,30 @@ func streamGemini(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 			},
 		}
 	}
-
 	if len(opts.Tools) > 0 {
 		payload["tools"] = prepareGeminiTools(opts.Tools)
+	}
+	if tc := strings.TrimSpace(opts.ToolChoice); tc != "" {
+		var mode string
+		var allowed []string
+		switch strings.ToLower(tc) {
+		case "none":
+			mode = "NONE"
+		case "auto":
+			mode = "AUTO"
+		case "required", "any":
+			mode = "ANY"
+		default:
+			mode = "ANY"
+			allowed = []string{tc}
+		}
+		fcCfg := map[string]any{"mode": mode}
+		if len(allowed) > 0 {
+			fcCfg["allowedFunctionNames"] = allowed
+		}
+		payload["toolConfig"] = map[string]any{
+			"functionCallingConfig": fcCfg,
+		}
 	}
 
 	genCfg := map[string]any{}
@@ -228,16 +285,8 @@ func streamGemini(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 	}
 
 	lowerModel := strings.ToLower(opts.Model)
-	effort := NormalizeEffort(opts.ReasoningEffort)
-	supportsThinking := strings.Contains(lowerModel, "gemini-4") ||
-		strings.Contains(lowerModel, "gemini-3") ||
-		strings.Contains(lowerModel, "gemini-2.5") ||
-		strings.Contains(lowerModel, "antigravity") ||
-		strings.Contains(lowerModel, "deep-research") ||
-		strings.Contains(lowerModel, "thinking") ||
-		strings.Contains(lowerModel, "pro") ||
-		strings.Contains(lowerModel, "flash")
-
+	effort := ResolveProviderEffort(opts.ReasoningEffort, opts.Model, "google")
+	supportsThinking := SupportsReasoningEffort(opts.Model, "google")
 	supportsThinkingLevel := strings.Contains(lowerModel, "gemini-4") ||
 		strings.Contains(lowerModel, "gemini-3") ||
 		strings.Contains(lowerModel, "antigravity") ||
@@ -257,13 +306,19 @@ func streamGemini(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 				"includeThoughts": effort != "none",
 			}
 			switch effort {
-			case "none":
-				tc["thinkingLevel"] = "LOW"
+			case "none", "minimal":
+				tc["thinkingLevel"] = "MINIMAL"
 			case "low":
 				tc["thinkingLevel"] = "LOW"
 			case "medium":
 				tc["thinkingLevel"] = "MEDIUM"
-			case "high", "max", "auto":
+			case "xhigh", "max":
+				if strings.Contains(lowerModel, "gemini-4") {
+					tc["thinkingLevel"] = "XHIGH"
+				} else {
+					tc["thinkingLevel"] = "HIGH"
+				}
+			default: // "high", "auto"
 				tc["thinkingLevel"] = "HIGH"
 			}
 			cfgCopy["thinkingConfig"] = tc
@@ -302,54 +357,44 @@ func streamGemini(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 		}
 	}
 
+	// Single request here; transient 429/502/503/504 backoff retries live strictly in ChatStream (no double retry stack).
 	resp, err := sendGeminiReq(initialMode)
 	if err != nil {
 		return nil, fmt.Errorf("cannot connect to Gemini at %s: %w", endpoint, err)
 	}
-	if resp.StatusCode == 429 || resp.StatusCode == 500 || resp.StatusCode == 502 || resp.StatusCode == 503 || resp.StatusCode == 504 {
+	if resp.StatusCode == http.StatusBadRequest && initialMode != "plain" {
+		errBytes, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
-		select {
-		case <-time.After(1500 * time.Millisecond):
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-		resp, err = sendGeminiReq(initialMode)
-		if err != nil {
-			return nil, fmt.Errorf("cannot connect to Gemini at %s: %w", endpoint, err)
-		}
-	}
-	if resp.StatusCode == http.StatusBadRequest && initialMode == "with_level" {
-		_ = resp.Body.Close()
-		if effort != "none" {
-			resp, err = sendGeminiReq("thoughts_only")
+		errText := string(errBytes)
+		errLower := strings.ToLower(errText)
+		if strings.Contains(errLower, "thinking") {
+			nextMode := "plain"
+			if initialMode == "with_level" && effort != "none" {
+				nextMode = "thoughts_only"
+			}
+			resp, err = sendGeminiReq(nextMode)
 			if err != nil {
 				return nil, fmt.Errorf("cannot connect to Gemini at %s: %w", endpoint, err)
-			}
-			if resp.StatusCode == http.StatusBadRequest {
-				_ = resp.Body.Close()
-				resp, err = sendGeminiReq("plain")
-				if err != nil {
-					return nil, fmt.Errorf("cannot connect to Gemini at %s: %w", endpoint, err)
-				}
 			}
 		} else {
-			resp, err = sendGeminiReq("plain")
-			if err != nil {
-				return nil, fmt.Errorf("cannot connect to Gemini at %s: %w", endpoint, err)
+			return nil, &APIError{
+				Provider:   "google",
+				Model:      opts.Model,
+				StatusCode: http.StatusBadRequest,
+				Body:       errText,
 			}
-		}
-	} else if resp.StatusCode == http.StatusBadRequest && initialMode == "thoughts_only" {
-		_ = resp.Body.Close()
-		resp, err = sendGeminiReq("plain")
-		if err != nil {
-			return nil, fmt.Errorf("cannot connect to Gemini at %s: %w", endpoint, err)
 		}
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		errBytes, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("gemini API error (%d): %s", resp.StatusCode, string(errBytes))
+		return nil, &APIError{
+			Provider:   "google",
+			Model:      opts.Model,
+			StatusCode: resp.StatusCode,
+			Body:       string(errBytes),
+		}
 	}
 
 	parser := NewThinkStreamParser(cb)
@@ -357,20 +402,14 @@ func streamGemini(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 
 	type geminiChunk struct {
 		Candidates []struct {
-			Content struct {
-				Parts []struct {
-					Text             string `json:"text"`
-					Thought          bool   `json:"thought"`
-					ThoughtSignature string `json:"thoughtSignature"`
-					ThoughtSigSnake  string `json:"thought_signature"`
-					FunctionCall     *struct {
-						ID   string         `json:"id,omitempty"`
-						Name string         `json:"name"`
-						Args map[string]any `json:"args"`
-					} `json:"functionCall"`
-				} `json:"parts"`
+			FinishReason string `json:"finishReason"`
+			Content      struct {
+				Parts []json.RawMessage `json:"parts"`
 			} `json:"content"`
 		} `json:"candidates"`
+		PromptFeedback *struct {
+			BlockReason string `json:"blockReason"`
+		} `json:"promptFeedback"`
 		UsageMetadata *struct {
 			PromptTokenCount        int `json:"promptTokenCount"`
 			CandidatesTokenCount    int `json:"candidatesTokenCount"`
@@ -380,11 +419,10 @@ func streamGemini(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 	}
 
 	scanner := bufio.NewScanner(resp.Body)
-	buf := make([]byte, 1024*1024)
-	scanner.Buffer(buf, 10*1024*1024)
+	scanner.Buffer(make([]byte, 1024*1024), 10*1024*1024)
 
 	callSeq := 0
-	latestSig := ""
+	latestThoughtSig := ""
 
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -402,6 +440,10 @@ func streamGemini(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 			continue
 		}
 
+		if chunk.PromptFeedback != nil && chunk.PromptFeedback.BlockReason != "" {
+			result.StopReason = "blocked:" + chunk.PromptFeedback.BlockReason
+		}
+
 		if chunk.UsageMetadata != nil {
 			result.InputTokens = chunk.UsageMetadata.PromptTokenCount
 			result.OutputTokens = chunk.UsageMetadata.CandidatesTokenCount + chunk.UsageMetadata.ThoughtsTokenCount
@@ -411,16 +453,41 @@ func streamGemini(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 		}
 
 		for _, cand := range chunk.Candidates {
-			for _, part := range cand.Content.Parts {
+			if cand.FinishReason != "" {
+				result.StopReason = normalizeGeminiFinishReason(cand.FinishReason)
+			}
+			for _, rawPartBytes := range cand.Content.Parts {
+				// Preserve exact raw part for faithful multi-turn replay.
+				var rawPartMap map[string]any
+				if err := json.Unmarshal(rawPartBytes, &rawPartMap); err == nil && len(rawPartMap) > 0 {
+					result.RawParts = append(result.RawParts, rawPartMap)
+				}
+
+				var part struct {
+					Text             string `json:"text"`
+					Thought          bool   `json:"thought"`
+					ThoughtSignature string `json:"thoughtSignature"`
+					ThoughtSigSnake  string `json:"thought_signature"`
+					FunctionCall     *struct {
+						ID   string         `json:"id,omitempty"`
+						Name string         `json:"name"`
+						Args map[string]any `json:"args"`
+					} `json:"functionCall"`
+				}
+				if err := json.Unmarshal(rawPartBytes, &part); err != nil {
+					continue
+				}
+
 				sig := part.ThoughtSignature
 				if sig == "" {
 					sig = part.ThoughtSigSnake
 				}
 				if sig != "" {
-					latestSig = sig
 					result.ThoughtSignature = sig
-					if len(result.ToolCalls) > 0 && result.ToolCalls[0].ThoughtSignature == "" {
-						result.ToolCalls[0].ThoughtSignature = sig
+					// Only track thought-part signatures as turn-level fallback; NEVER copy
+					// a sibling functionCall's signature onto ToolCalls[0].
+					if part.FunctionCall == nil {
+						latestThoughtSig = sig
 					}
 				}
 
@@ -440,15 +507,12 @@ func streamGemini(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 					if args == nil {
 						args = map[string]any{}
 					}
-					tcSig := sig
-					if tcSig == "" && len(result.ToolCalls) == 0 {
-						tcSig = latestSig
-					}
+					// Strictly associate signature with this specific functionCall part.
 					result.ToolCalls = append(result.ToolCalls, ToolCall{
 						ID:               tcID,
 						Name:             part.FunctionCall.Name,
 						Arguments:        args,
-						ThoughtSignature: tcSig,
+						ThoughtSignature: sig,
 					})
 					if cb.OnToolStream != nil {
 						rawBytes, _ := json.Marshal(args)
@@ -471,14 +535,163 @@ func streamGemini(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 	result.Content = content
 	result.Thinking = thinking
 
-	// Ensure if any tool calls were emitted and none have a signature yet, attach latestSig or official sentinel
-	if len(result.ToolCalls) > 0 && result.ToolCalls[0].ThoughtSignature == "" {
-		if latestSig != "" {
-			result.ToolCalls[0].ThoughtSignature = latestSig
-		} else {
-			result.ToolCalls[0].ThoughtSignature = "skip_thought_signature_validator"
-		}
+	// Only attach a turn-level thought-part signature to ToolCalls[0] when no call carried its own.
+	if len(result.ToolCalls) > 0 && result.ToolCalls[0].ThoughtSignature == "" && latestThoughtSig != "" {
+		result.ToolCalls[0].ThoughtSignature = latestThoughtSig
 	}
 
 	return result, nil
+}
+
+// CallGeminiInteraction calls the opt-in stateful POST /v1beta/interactions endpoint.
+// It uses the x-goog-api-key header (never ?key= query params) and returns a standard ChatResult.
+func CallGeminiInteraction(ctx context.Context, opts ChatOptions) (*ChatResult, error) {
+	baseURL := getBaseURL(opts, "google", "https://generativelanguage.googleapis.com/v1beta")
+	apiKey := getAPIKey(opts, "google", "GEMINI_API_KEY", "GOOGLE_API_KEY")
+	endpoint := strings.TrimRight(baseURL, "/") + "/interactions"
+
+	var inputItems []map[string]any
+	for _, msg := range opts.Messages {
+		switch msg.Role {
+		case "tool":
+			inputItems = append(inputItems, map[string]any{
+				"type":    "function_result",
+				"call_id": msg.ToolCallID,
+				"name":    msg.ToolName,
+				"result":  msg.Content,
+			})
+		case "assistant":
+			if msg.Content != "" {
+				inputItems = append(inputItems, map[string]any{
+					"type": "text",
+					"role": "model",
+					"text": msg.Content,
+				})
+			}
+		default:
+			if msg.Content != "" {
+				inputItems = append(inputItems, map[string]any{
+					"type": "text",
+					"role": "user",
+					"text": msg.Content,
+				})
+			}
+		}
+	}
+
+	payload := map[string]any{
+		"model": opts.Model,
+		"input": inputItems,
+		"store": opts.Store,
+	}
+	if opts.SystemPrompt != "" {
+		payload["system_instruction"] = opts.SystemPrompt
+	}
+	if opts.PreviousResponseID != "" {
+		payload["previous_interaction_id"] = opts.PreviousResponseID
+	}
+	if len(opts.Tools) > 0 {
+		payload["tools"] = prepareGeminiTools(opts.Tools)
+	}
+	genCfg := map[string]any{}
+	if opts.MaxTokens > 0 {
+		genCfg["max_output_tokens"] = opts.MaxTokens
+	}
+	if len(genCfg) > 0 {
+		payload["generation_config"] = genCfg
+	}
+
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal gemini interaction payload: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create gemini interaction request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "Unjess-Daemon/1.0")
+	if apiKey != "" {
+		req.Header.Set("x-goog-api-key", apiKey)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("cannot connect to Gemini interactions API at %s: %w", endpoint, err)
+	}
+	defer resp.Body.Close()
+
+	respBytes, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return nil, &APIError{
+			Provider:   "google",
+			Model:      opts.Model,
+			StatusCode: resp.StatusCode,
+			Body:       string(respBytes),
+		}
+	}
+
+	var parsed struct {
+		ID           string `json:"id"`
+		Status       string `json:"status"`
+		FinishReason string `json:"finish_reason"`
+		Outputs      []struct {
+			Type             string         `json:"type"`
+			Text             string         `json:"text"`
+			ID               string         `json:"id"`
+			Name             string         `json:"name"`
+			Arguments        map[string]any `json:"arguments"`
+			ThoughtSignature string         `json:"thought_signature"`
+		} `json:"outputs"`
+		Usage *struct {
+			TotalInputTokens       int `json:"total_input_tokens"`
+			TotalOutputTokens      int `json:"total_output_tokens"`
+			TotalThoughtTokens     int `json:"total_thought_tokens"`
+			TotalCachedInputTokens int `json:"total_cached_input_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(respBytes, &parsed); err != nil {
+		return nil, fmt.Errorf("failed to parse gemini interaction response: %w", err)
+	}
+
+	res := &ChatResult{
+		ResponseID: parsed.ID,
+		StopReason: normalizeGeminiFinishReason(parsed.FinishReason),
+	}
+	if res.StopReason == "" && parsed.Status != "" {
+		res.StopReason = parsed.Status
+	}
+	var textBuf, thinkBuf strings.Builder
+	for _, out := range parsed.Outputs {
+		switch out.Type {
+		case "text":
+			textBuf.WriteString(out.Text)
+		case "thought":
+			thinkBuf.WriteString(out.Text)
+			if out.ThoughtSignature != "" {
+				res.ThoughtSignature = out.ThoughtSignature
+			}
+		case "function_call":
+			args := out.Arguments
+			if args == nil {
+				args = map[string]any{}
+			}
+			res.ToolCalls = append(res.ToolCalls, ToolCall{
+				ID:               out.ID,
+				Name:             out.Name,
+				Arguments:        args,
+				ThoughtSignature: out.ThoughtSignature,
+			})
+		}
+	}
+	res.Content = textBuf.String()
+	res.Thinking = thinkBuf.String()
+	if parsed.Usage != nil {
+		res.InputTokens = parsed.Usage.TotalInputTokens
+		res.OutputTokens = parsed.Usage.TotalOutputTokens + parsed.Usage.TotalThoughtTokens
+		res.ReasoningTokens = parsed.Usage.TotalThoughtTokens
+		res.CacheReadTokens = parsed.Usage.TotalCachedInputTokens
+	}
+	return res, nil
 }

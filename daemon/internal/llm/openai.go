@@ -31,6 +31,12 @@ func getOpenAIBaseURL(opts ChatOptions, provider string) string {
 		return getBaseURL(opts, provider, "https://api.moonshot.ai/v1")
 	case "qwen":
 		return getBaseURL(opts, provider, "https://dashscope-intl.aliyuncs.com/compatible-mode/v1")
+	case "deepseek":
+		return getBaseURL(opts, provider, "https://api.deepseek.com/v1")
+	case "zai":
+		return getBaseURL(opts, provider, "https://api.z.ai/api/paas/v4")
+	case "minimax":
+		return getBaseURL(opts, provider, "https://api.minimax.io/v1")
 	case "lmstudio":
 		u := getBaseURL(opts, provider, "http://localhost:1234/v1")
 		if !strings.HasSuffix(u, "/v1") {
@@ -66,15 +72,57 @@ func getOpenAIAPIKey(opts ChatOptions, provider string) string {
 		return getAPIKey(opts, provider, "moonshot", "MOONSHOT_API_KEY", "KIMI_API_KEY")
 	case "qwen":
 		return getAPIKey(opts, provider, "dashscope", "DASHSCOPE_API_KEY", "QWEN_API_KEY")
+	case "deepseek":
+		return getAPIKey(opts, provider, "DEEPSEEK_API_KEY")
+	case "zai":
+		return getAPIKey(opts, provider, "ZAI_API_KEY", "ZHIPU_API_KEY", "BIGMODEL_API_KEY")
+	case "minimax":
+		return getAPIKey(opts, provider, "MINIMAX_API_KEY")
 	default:
 		envKey := strings.ToUpper(strings.ReplaceAll(provider, "-", "_")) + "_API_KEY"
 		return getAPIKey(opts, provider, envKey)
 	}
 }
 
+// needsReasoningContentReplay reports whether assistant turns should replay reasoning_content
+// across tool-call / multi-turn requests (DeepSeek, Qwen, Kimi, Z.ai — NOT native OpenAI).
+func needsReasoningContentReplay(provider, model string) bool {
+	prov := strings.ToLower(strings.TrimSpace(provider))
+	low := strings.ToLower(strings.TrimSpace(model))
+	if prov == "openai" {
+		return false
+	}
+	if prov == "deepseek" || prov == "qwen" || prov == "kimi" || prov == "zai" {
+		return true
+	}
+	return strings.Contains(low, "deepseek") ||
+		strings.Contains(low, "kimi") ||
+		strings.Contains(low, "glm-5") ||
+		strings.Contains(low, "qwen3") ||
+		strings.Contains(low, "qwen4") ||
+		strings.Contains(low, "qwq")
+}
+
+func usesMaxCompletionTokens(provider, model string) bool {
+	low := strings.ToLower(strings.TrimSpace(model))
+	if provider == "openrouter" || provider == "llamacpp" || provider == "lmstudio" {
+		return false
+	}
+	isNewOpenAIModel := strings.HasPrefix(low, "o1") ||
+		strings.HasPrefix(low, "o3") ||
+		strings.HasPrefix(low, "o4") ||
+		strings.HasPrefix(low, "gpt-5") ||
+		strings.HasPrefix(low, "gpt-6")
+	return isNewOpenAIModel && (provider == "openai" || !strings.Contains(low, "/"))
+}
+
 func prepareOpenAIMessages(opts ChatOptions) []map[string]any {
 	var prepared []map[string]any
 	noNativeTools := len(opts.Tools) == 0
+	replayReasoning := needsReasoningContentReplay(opts.Provider, opts.Model)
+	isOpenRouter := opts.Provider == "openrouter"
+	effort := NormalizeEffort(opts.ReasoningEffort)
+	thinkingActive := effort != "none" && SupportsReasoningEffort(opts.Model, opts.Provider)
 
 	if opts.SystemPrompt != "" {
 		prepared = append(prepared, map[string]any{
@@ -103,29 +151,26 @@ func prepareOpenAIMessages(opts ChatOptions) []map[string]any {
 				"content": content,
 			}
 			if !noNativeTools {
-				// DeepSeek R1/V3.2 and Kimi k2.5/k3 thinking models require reasoning_content on assistant tool-call turns
-				if len(msg.ToolCalls) > 0 {
+				// Replay reasoning_content for DeepSeek, Qwen, Kimi, and Z.ai (never for native OpenAI).
+				if replayReasoning && (len(msg.ToolCalls) > 0 || (thinkingActive && (opts.Provider == "deepseek" || opts.Provider == "zai"))) {
 					if msg.Thinking != "" {
 						entry["reasoning_content"] = msg.Thinking
-					} else if opts.Provider == "kimi" {
+					} else if thinkingActive || len(msg.ToolCalls) > 0 {
 						entry["reasoning_content"] = "Analyzing context and invoking tool."
 					}
+				}
+				// Replay OpenRouter reasoning_details verbatim across turns when captured.
+				if isOpenRouter && len(msg.ReasoningDetails) > 0 {
+					entry["reasoning_details"] = msg.ReasoningDetails
 				}
 				if len(msg.ToolCalls) > 0 {
 					var tcs []map[string]any
 					for _, tc := range msg.ToolCalls {
-						argsForLLM := tc.Arguments
-						if tc.Name == "render_ui_widget" && argsForLLM != nil {
-							if htmlStr, ok := argsForLLM["html"].(string); ok && len(htmlStr) > 240 {
-								slim := make(map[string]any, len(argsForLLM))
-								for k, v := range argsForLLM {
-									slim[k] = v
-								}
-								slim["html"] = fmt.Sprintf("[HTML widget rendered inline (%d chars)]", len(htmlStr))
-								argsForLLM = slim
-							}
+						args := tc.Arguments
+						if args == nil {
+							args = map[string]any{}
 						}
-						argBytes, _ := json.Marshal(argsForLLM)
+						argBytes, _ := json.Marshal(args)
 						tcs = append(tcs, map[string]any{
 							"id":   tc.ID,
 							"type": "function",
@@ -148,7 +193,7 @@ func prepareOpenAIMessages(opts ChatOptions) []map[string]any {
 				}
 				prepared = append(prepared, map[string]any{
 					"role":    "user",
-					"content": fmt.Sprintf("[Rezultat orodja %s / Tool Result]:\n%s\n\nČe zgornji rezultati že vsebujejo odgovor (npr. povzetke ali trenutne podatke), uporabniku takoj konkretno odgovori v slovenščini. Če pa moraš za podrobnosti prebrati določeno spletno stran z zgornjega seznama, lahko pokličeš <tool_call>{\"name\": \"read_url\", \"arguments\": {\"url\": \"...\"}}</tool_call>.", toolLabel, msg.Content),
+					"content": fmt.Sprintf("[Tool Result: %s]\n%s\n\nUse the tool result above to answer the user directly. If you need details from a specific URL listed above, invoke <tool_call>{\"name\": \"read_url\", \"arguments\": {\"url\": \"...\"}}</tool_call>.", toolLabel, msg.Content),
 				})
 			} else {
 				prepared = append(prepared, map[string]any{
@@ -223,90 +268,195 @@ func prepareOpenAITools(tools []map[string]any) []any {
 	return prepared
 }
 
+func regionalFallbackEndpoints(provider, activeEndpoint string) []string {
+	switch provider {
+	case "kimi":
+		if strings.Contains(activeEndpoint, "api.moonshot.ai") {
+			return []string{"https://api.moonshot.cn/v1/chat/completions"}
+		}
+		if strings.Contains(activeEndpoint, "api.moonshot.cn") {
+			return []string{"https://api.moonshot.ai/v1/chat/completions"}
+		}
+	case "qwen":
+		if strings.Contains(activeEndpoint, "dashscope-intl.aliyuncs.com") {
+			return []string{
+				"https://dashscope-us.aliyuncs.com/compatible-mode/v1/chat/completions",
+				"https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+			}
+		}
+		if strings.Contains(activeEndpoint, "dashscope-us.aliyuncs.com") {
+			return []string{
+				"https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+				"https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+			}
+		}
+		if strings.Contains(activeEndpoint, "dashscope.aliyuncs.com") {
+			return []string{
+				"https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+				"https://dashscope-us.aliyuncs.com/compatible-mode/v1/chat/completions",
+			}
+		}
+	case "zai":
+		if strings.Contains(activeEndpoint, "api.z.ai") {
+			return []string{"https://open.bigmodel.cn/api/paas/v4/chat/completions"}
+		}
+		if strings.Contains(activeEndpoint, "open.bigmodel.cn") {
+			return []string{"https://api.z.ai/api/paas/v4/chat/completions"}
+		}
+	}
+	return nil
+}
+
+func applyReasoningFields(p map[string]any, opts ChatOptions, effortOverride string) {
+	effort := ResolveProviderEffort(effortOverride, opts.Model, opts.Provider)
+	lowModel := strings.ToLower(opts.Model)
+
+	switch opts.Provider {
+	case "llamacpp", "lmstudio":
+		p["chat_template_kwargs"] = map[string]any{
+			"enable_thinking": effort != "none",
+		}
+		return
+
+	case "openrouter":
+		if effort == "auto" {
+			return
+		}
+		p["reasoning"] = map[string]any{
+			"effort": effort,
+		}
+		return
+
+	case "qwen":
+		if effort == "none" {
+			p["enable_thinking"] = false
+			return
+		}
+		p["enable_thinking"] = true
+		if strings.Contains(lowModel, "qwen4") {
+			if effort != "auto" {
+				p["reasoning_effort"] = effort
+			}
+			return
+		}
+		switch effort {
+		case "minimal", "low":
+			p["thinking_budget"] = 2048
+		case "medium":
+			p["thinking_budget"] = 8192
+		case "high", "auto":
+			p["thinking_budget"] = 16384
+		case "xhigh":
+			p["thinking_budget"] = 24576
+		case "max":
+			p["thinking_budget"] = 32768
+		}
+		return
+
+	case "zai":
+		// GLM-5.3 / GLM-5.4 force reasoning always-on (thinking: disabled returns HTTP 400).
+		if effort == "none" && !strings.Contains(lowModel, "glm-5.3") && !strings.Contains(lowModel, "glm-5.4") {
+			p["thinking"] = map[string]any{"type": "disabled"}
+			return
+		}
+		p["thinking"] = map[string]any{"type": "enabled"}
+		if effort != "auto" && effort != "none" {
+			p["reasoning_effort"] = effort
+		}
+		return
+
+	case "deepseek":
+		if effort == "none" {
+			p["thinking"] = map[string]any{"type": "disabled"}
+			return
+		}
+		p["thinking"] = map[string]any{"type": "enabled"}
+		if effort != "auto" {
+			p["reasoning_effort"] = effort
+		}
+		return
+
+	default:
+		if effort != "none" && effort != "auto" {
+			p["reasoning_effort"] = effort
+		}
+	}
+}
+
 func streamOpenAICompat(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*ChatResult, error) {
 	baseURL := getOpenAIBaseURL(opts, opts.Provider)
 	apiKey := getOpenAIAPIKey(opts, opts.Provider)
-
 	endpoint := strings.TrimRight(baseURL, "/") + "/chat/completions"
 
 	preparedMessages := prepareOpenAIMessages(opts)
 	preparedTools := prepareOpenAITools(opts.Tools)
 
-	payload := map[string]any{
+	basePayload := map[string]any{
 		"model":    opts.Model,
 		"messages": preparedMessages,
 		"stream":   true,
 	}
-	if opts.Provider == "openai" || opts.Provider == "openrouter" {
-		payload["stream_options"] = map[string]any{
-			"include_usage": true,
+	if len(preparedTools) > 0 {
+		basePayload["tools"] = preparedTools
+	}
+	if tc := strings.TrimSpace(opts.ToolChoice); tc != "" {
+		switch strings.ToLower(tc) {
+		case "none", "auto", "required":
+			basePayload["tool_choice"] = strings.ToLower(tc)
+		default:
+			basePayload["tool_choice"] = map[string]any{
+				"type": "function",
+				"function": map[string]any{
+					"name": tc,
+				},
+			}
 		}
 	}
+
 	if opts.Provider == "llamacpp" {
-		payload["stop"] = []string{"\nuser\n", "\nmodel\n", "\nsystem\n", "⸢/TURN⸥", "⸢TURN⸥", "<end_of_turn>"}
-		payload["temperature"] = 0.2
+		basePayload["cache_prompt"] = true
+		basePayload["stop"] = []string{"\nuser\n", "\nmodel\n", "\nsystem\n", "⸢/TURN⸥", "⸢TURN⸥", "<end_of_turn>"}
+		basePayload["temperature"] = 0.2
 	} else if opts.Provider == "lmstudio" {
-		payload["temperature"] = 0.2
+		basePayload["temperature"] = 0.2
 	}
-	if opts.MaxTokens > 0 {
-		lowerModel := strings.ToLower(opts.Model)
-		if opts.Provider == "openai" && (strings.HasPrefix(lowerModel, "o1") || strings.HasPrefix(lowerModel, "o3") || strings.HasPrefix(lowerModel, "o4") || strings.HasPrefix(lowerModel, "gpt-5")) {
-			payload["max_completion_tokens"] = opts.MaxTokens
-		} else {
-			payload["max_tokens"] = opts.MaxTokens
+
+	if opts.PromptCacheKey != "" {
+		switch opts.Provider {
+		case "openai", "mistral", "xai":
+			basePayload["prompt_cache_key"] = opts.PromptCacheKey
 		}
 	}
 
-	effort := NormalizeEffort(opts.ReasoningEffort)
-	supportsEffort := SupportsReasoningEffort(opts.Model, opts.Provider)
-	hasTools := len(preparedTools) > 0
+	if opts.MaxTokens > 0 {
+		if usesMaxCompletionTokens(opts.Provider, opts.Model) {
+			basePayload["max_completion_tokens"] = opts.MaxTokens
+		} else {
+			basePayload["max_tokens"] = opts.MaxTokens
+		}
+	}
 
-	buildOpenAIPayload := func(includeEffort bool, includeTools bool) ([]byte, error) {
-		p := make(map[string]any, len(payload)+4)
-		for k, v := range payload {
+	supportsEffort := SupportsReasoningEffort(opts.Model, opts.Provider)
+	effortOpt := opts.ReasoningEffort
+
+	buildPayload := func(includeUsage bool, effortOverride string) ([]byte, error) {
+		p := make(map[string]any, len(basePayload)+4)
+		for k, v := range basePayload {
 			p[k] = v
 		}
-		if includeTools && len(preparedTools) > 0 {
-			p["tools"] = preparedTools
-		}
-		if opts.Provider == "llamacpp" || opts.Provider == "lmstudio" {
-			p["chat_template_kwargs"] = map[string]any{
-				"enable_thinking": effort != "none",
+		if includeUsage {
+			p["stream_options"] = map[string]any{
+				"include_usage": true,
 			}
 		}
-		if includeEffort && supportsEffort {
-			if opts.Provider == "qwen" {
-				if effort == "none" {
-					p["enable_thinking"] = false
-				} else {
-					p["enable_thinking"] = true
-					switch effort {
-					case "low":
-						p["thinking_budget"] = 2048
-					case "medium":
-						p["thinking_budget"] = 8192
-					case "high", "auto":
-						p["thinking_budget"] = 16384
-					case "max":
-						p["thinking_budget"] = 32768
-					}
-				}
-			} else if effort != "none" {
-				switch effort {
-				case "low":
-					p["reasoning_effort"] = "low"
-				case "medium":
-					p["reasoning_effort"] = "medium"
-				case "high", "max", "auto":
-					p["reasoning_effort"] = "high"
-				}
-			}
+		if supportsEffort || opts.Provider == "llamacpp" || opts.Provider == "lmstudio" {
+			applyReasoningFields(p, opts, effortOverride)
 		}
 		return json.Marshal(p)
 	}
 
-	doReq := func(ep string, includeEffort bool, includeTools bool) (*http.Response, error) {
-		bodyBytes, err := buildOpenAIPayload(includeEffort, includeTools)
+	doReq := func(ep string, includeUsage bool, effortOverride string) (*http.Response, error) {
+		bodyBytes, err := buildPayload(includeUsage, effortOverride)
 		if err != nil {
 			return nil, fmt.Errorf("failed to marshal openai payload: %w", err)
 		}
@@ -319,75 +469,91 @@ func streamOpenAICompat(ctx context.Context, opts ChatOptions, cb StreamCallback
 		if apiKey != "" {
 			r.Header.Set("Authorization", "Bearer "+apiKey)
 		}
+		if opts.Provider == "xai" && opts.PromptCacheKey != "" {
+			r.Header.Set("x-grok-conv-id", opts.PromptCacheKey)
+		}
+		if opts.Provider == "openrouter" {
+			referer := strings.TrimSpace(opts.OpenAIReferer)
+			if referer == "" {
+				referer = "https://unjess.dev"
+			}
+			title := strings.TrimSpace(opts.OpenAITitle)
+			if title == "" {
+				title = "Unjess"
+			}
+			r.Header.Set("HTTP-Referer", referer)
+			r.Header.Set("X-OpenRouter-Title", title)
+		}
 		return http.DefaultClient.Do(r)
 	}
 
+	includeUsage := true
 	activeEndpoint := endpoint
-	resp, err := doReq(activeEndpoint, supportsEffort, hasTools)
+	resp, err := doReq(activeEndpoint, includeUsage, effortOpt)
 	if err != nil {
 		return nil, fmt.Errorf("cannot connect to %s at %s: %w", opts.Provider, activeEndpoint, err)
 	}
 
-	// Automatic regional endpoint fallback for Moonshot (Kimi) and Alibaba QwenCloud (DashScope) on 401
-	if resp.StatusCode == http.StatusUnauthorized && (opts.Provider == "kimi" || opts.Provider == "qwen") {
-		altEndpoint := ""
-		if opts.Provider == "kimi" {
-			if strings.Contains(activeEndpoint, "api.moonshot.ai") {
-				altEndpoint = "https://api.moonshot.cn/v1/chat/completions"
-			} else if strings.Contains(activeEndpoint, "api.moonshot.cn") {
-				altEndpoint = "https://api.moonshot.ai/v1/chat/completions"
+	// Automatic regional endpoint fallback for Kimi, Qwen (intl/us/cn), and Z.ai on 401
+	if resp.StatusCode == http.StatusUnauthorized {
+		for _, altEndpoint := range regionalFallbackEndpoints(opts.Provider, activeEndpoint) {
+			altResp, altErr := doReq(altEndpoint, includeUsage, effortOpt)
+			if altErr != nil {
+				continue
 			}
-		} else if opts.Provider == "qwen" {
-			if strings.Contains(activeEndpoint, "dashscope-intl.aliyuncs.com") {
-				altEndpoint = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
-			} else if strings.Contains(activeEndpoint, "dashscope.aliyuncs.com") {
-				altEndpoint = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions"
+			if altResp.StatusCode == http.StatusOK || altResp.StatusCode == http.StatusBadRequest {
+				_ = resp.Body.Close()
+				resp = altResp
+				activeEndpoint = altEndpoint
+				break
 			}
-		}
-		if altEndpoint != "" {
-			if altResp, altErr := doReq(altEndpoint, supportsEffort, hasTools); altErr == nil {
-				if altResp.StatusCode == http.StatusOK || altResp.StatusCode == http.StatusBadRequest {
-					_ = resp.Body.Close()
-					resp = altResp
-					activeEndpoint = altEndpoint
-				} else {
-					_ = altResp.Body.Close()
-				}
-			}
+			_ = altResp.Body.Close()
 		}
 	}
 
-	// Automatic fallback without effort/thinking params if a model rejects them with 400
-	if resp.StatusCode == http.StatusBadRequest && supportsEffort {
-		_ = resp.Body.Close()
-		resp, err = doReq(activeEndpoint, false, hasTools)
-		if err != nil {
-			return nil, fmt.Errorf("cannot connect to %s at %s: %w", opts.Provider, activeEndpoint, err)
-		}
-	}
-
-	// Automatic fallback without tools if a model / llama.cpp Jinja chat template rejects tool calls (e.g. Cvetka-R1-27B)
-	if (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusInternalServerError || resp.StatusCode == http.StatusUnprocessableEntity) && hasTools {
+	// Narrow, explicit optional-field adjustments ONLY — never silently strip tools or reasoning_effort.
+	if resp.StatusCode == http.StatusBadRequest {
 		errBytes, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
-		errLower := strings.ToLower(string(errBytes))
-		if opts.Provider == "llamacpp" || opts.Provider == "lmstudio" ||
-			strings.Contains(errLower, "tool") || strings.Contains(errLower, "template") ||
-			strings.Contains(errLower, "jinja") || strings.Contains(errLower, "parser") ||
-			strings.Contains(errLower, "function") {
-			resp, err = doReq(activeEndpoint, false, false)
+		errText := string(errBytes)
+		errLower := strings.ToLower(errText)
+
+		retried := false
+		if includeUsage && (strings.Contains(errLower, "stream_options") || strings.Contains(errLower, "include_usage")) {
+			includeUsage = false
+			resp, err = doReq(activeEndpoint, includeUsage, effortOpt)
 			if err != nil {
 				return nil, fmt.Errorf("cannot connect to %s at %s: %w", opts.Provider, activeEndpoint, err)
 			}
-		} else {
-			return nil, fmt.Errorf("%s API error (%d): %s", opts.Provider, resp.StatusCode, string(errBytes))
+			retried = true
+		} else if supportsEffort && ResolveProviderEffort(effortOpt, opts.Model, opts.Provider) == "max" &&
+			strings.Contains(errLower, "reasoning_effort") && strings.Contains(errLower, "max") {
+			effortOpt = "xhigh"
+			resp, err = doReq(activeEndpoint, includeUsage, effortOpt)
+			if err != nil {
+				return nil, fmt.Errorf("cannot connect to %s at %s: %w", opts.Provider, activeEndpoint, err)
+			}
+			retried = true
+		}
+		if !retried {
+			return nil, &APIError{
+				Provider:   opts.Provider,
+				Model:      opts.Model,
+				StatusCode: http.StatusBadRequest,
+				Body:       errText,
+			}
 		}
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		errBytes, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("%s API error (%d): %s", opts.Provider, resp.StatusCode, string(errBytes))
+		return nil, &APIError{
+			Provider:   opts.Provider,
+			Model:      opts.Model,
+			StatusCode: resp.StatusCode,
+			Body:       string(errBytes),
+		}
 	}
 
 	parser := NewThinkStreamParser(cb)
@@ -399,15 +565,17 @@ func streamOpenAICompat(ctx context.Context, opts ChatOptions, cb StreamCallback
 		args strings.Builder
 	}
 	toolCallsByIndex := make(map[int]*toolCallDeltaBuilder)
+	var reasoningDetails []json.RawMessage
 
 	type openAIStreamChunk struct {
 		Choices []struct {
 			Index int `json:"index"`
 			Delta struct {
-				Role             string `json:"role"`
-				Content          string `json:"content"`
-				ReasoningContent string `json:"reasoning_content"`
-				Reasoning        string `json:"reasoning"`
+				Role             string            `json:"role"`
+				Content          string            `json:"content"`
+				ReasoningContent string            `json:"reasoning_content"`
+				Reasoning        string            `json:"reasoning"`
+				ReasoningDetails []json.RawMessage `json:"reasoning_details"`
 				ToolCalls        []struct {
 					Index    int    `json:"index"`
 					ID       string `json:"id"`
@@ -427,8 +595,12 @@ func streamOpenAICompat(ctx context.Context, opts ChatOptions, cb StreamCallback
 			CacheReadInputTokens     int `json:"cache_read_input_tokens"`
 			CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
 			PromptTokensDetails      *struct {
-				CachedTokens int `json:"cached_tokens"`
+				CachedTokens     int `json:"cached_tokens"`
+				CacheWriteTokens int `json:"cache_write_tokens"`
 			} `json:"prompt_tokens_details"`
+			CompletionTokensDetails *struct {
+				ReasoningTokens int `json:"reasoning_tokens"`
+			} `json:"completion_tokens_details"`
 		} `json:"usage"`
 		Error *struct {
 			Code    any    `json:"code"`
@@ -477,6 +649,11 @@ func streamOpenAICompat(ctx context.Context, opts ChatOptions, cb StreamCallback
 			}
 			if chunk.Usage.CacheCreationInputTokens > 0 {
 				result.CacheWriteTokens = chunk.Usage.CacheCreationInputTokens
+			} else if chunk.Usage.PromptTokensDetails != nil && chunk.Usage.PromptTokensDetails.CacheWriteTokens > 0 {
+				result.CacheWriteTokens = chunk.Usage.PromptTokensDetails.CacheWriteTokens
+			}
+			if chunk.Usage.CompletionTokensDetails != nil && chunk.Usage.CompletionTokensDetails.ReasoningTokens > 0 {
+				result.ReasoningTokens = chunk.Usage.CompletionTokensDetails.ReasoningTokens
 			}
 		}
 
@@ -486,7 +663,10 @@ func streamOpenAICompat(ctx context.Context, opts ChatOptions, cb StreamCallback
 			}
 			delta := choice.Delta
 
-			// Reasoning / Thinking content
+			if len(delta.ReasoningDetails) > 0 {
+				reasoningDetails = append(reasoningDetails, delta.ReasoningDetails...)
+			}
+
 			reasoning := delta.ReasoningContent
 			if reasoning == "" {
 				reasoning = delta.Reasoning
@@ -495,12 +675,10 @@ func streamOpenAICompat(ctx context.Context, opts ChatOptions, cb StreamCallback
 				parser.FeedThinking(reasoning)
 			}
 
-			// Text Content
 			if delta.Content != "" {
 				parser.FeedContent(delta.Content)
 			}
 
-			// Tool Call Deltas
 			for _, tcDelta := range delta.ToolCalls {
 				idx := tcDelta.Index
 				b, exists := toolCallsByIndex[idx]
@@ -536,7 +714,12 @@ func streamOpenAICompat(ctx context.Context, opts ChatOptions, cb StreamCallback
 		return nil, fmt.Errorf("error reading %s stream: %w", opts.Provider, err)
 	}
 
-	// Assemble final tool calls
+	if len(reasoningDetails) > 0 {
+		if b, err := json.Marshal(reasoningDetails); err == nil {
+			result.ReasoningDetails = json.RawMessage(b)
+		}
+	}
+
 	if len(toolCallsByIndex) > 0 {
 		var indices []int
 		for idx := range toolCallsByIndex {

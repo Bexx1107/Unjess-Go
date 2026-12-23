@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unjess-daemon/internal/config"
 	"unjess-daemon/internal/updater"
 	"unjess-daemon/internal/workspace"
@@ -52,61 +53,183 @@ func handleStatus(sess *CommandSession) {
 }
 
 func handleModels(sess *CommandSession, args string) {
-	modelArg := strings.TrimSpace(args)
-	if modelArg != "" {
-		sess.Model = modelArg
-		if sess.Settings != nil {
-			_ = config.ApplySettingsUpdate(sess.Settings, map[string]any{"model": modelArg})
-			_ = config.SaveConfig(sess.Settings)
-			if sess.HM != nil {
-				sess.HM.UpdateSettings(sess.Settings)
-			}
-		}
-		PrintSuccess(fmt.Sprintf("Active model switched to: %s", modelArg))
+	trimmed := strings.TrimSpace(args)
+	if trimmed == "" {
+		handleModelsList(sess, false)
 		return
 	}
 
-	PrintInfo("Discovering available models across cloud providers & local backends...")
-	disc := config.DiscoverModels(sess.Settings, "", "")
-	rawModels, _ := disc["models"].([]map[string]any)
-	if len(rawModels) == 0 {
-		if slice, ok := disc["models"].([]any); ok {
-			for _, item := range slice {
-				if m, ok := item.(map[string]any); ok {
-					rawModels = append(rawModels, m)
+	fields := strings.Fields(trimmed)
+	sub := strings.ToLower(fields[0])
+	if sub == "star" || sub == "unstar" {
+		target := sess.Model
+		if len(fields) > 1 {
+			target = strings.Join(fields[1:], " ")
+		}
+		if sess.Settings == nil {
+			sess.Settings = config.NewDefaultSettings()
+		}
+		star := sub == "star"
+		changed := toggleStarredModel(sess.Settings, target, star)
+		_ = config.SaveConfig(sess.Settings)
+		if sess.HM != nil {
+			sess.HM.UpdateSettings(sess.Settings)
+		}
+		if star {
+			if changed {
+				PrintSuccess(fmt.Sprintf("Starred model: %s", target))
+			} else {
+				PrintInfo(fmt.Sprintf("Model already starred: %s", target))
+			}
+		} else {
+			if changed {
+				PrintSuccess(fmt.Sprintf("Unstarred model: %s", target))
+			} else {
+				PrintInfo(fmt.Sprintf("Model was not starred: %s", target))
+			}
+		}
+		return
+	}
+	if sub == "--refresh" {
+		handleModelsList(sess, true)
+		return
+	}
+
+	modelArg, force := ParseModelCommandArgs(trimmed)
+	if modelArg == "" {
+		PrintWarn("Usage: /model <model_id> [--force]  |  /model star [id]  |  /model unstar [id]")
+		return
+	}
+
+	applyValidatedModelSwitch(sess, modelArg, force)
+}
+
+// applyValidatedModelSwitch validates modelArg against the known catalog before
+// updating sess.Model, sess.Settings.Provider, or writing config.yaml.
+func applyValidatedModelSwitch(sess *CommandSession, rawArg string, force bool) bool {
+	if sess == nil {
+		return false
+	}
+	activeProvider := ""
+	if sess.Settings != nil {
+		activeProvider = sess.Settings.Provider
+	}
+	cat := sess.ensureCatalog()
+	var entries []ModelEntry
+	if !force {
+		entries = cat.EnsureForValidation(sess.Settings, 4*time.Second)
+	}
+	match := ResolveAndValidateModel(entries, activeProvider, rawArg, force)
+	if !match.Matched {
+		PrintError(fmt.Sprintf("Unknown model %q — refusing to save invalid model to config.yaml.", rawArg))
+		if len(match.Suggestions) > 0 {
+			fmt.Printf("  %sDid you mean:%s\n", ColorBold, ColorReset)
+			for i, s := range match.Suggestions {
+				ctxHint := FormatContextHint(s.Entry.ContextWindow)
+				if ctxHint != "" {
+					ctxHint = " [" + ctxHint + "]"
+				}
+				fmt.Printf("    %s[%d]%s %s%s%s  (%s)%s\n", ColorCyanBright, i+1, ColorReset, ColorBold, s.Entry.ID, ColorReset, s.Entry.Provider, ctxHint)
+			}
+			if IsInteractiveTerminal() && sess.Reader != nil {
+				fmt.Printf("  %sSelect [1-%d] to switch, or press Enter to cancel: %s", ColorDim, len(match.Suggestions), ColorReset)
+				choice := strings.TrimSpace(readLine(sess.Reader))
+				if idx, err := strconv.Atoi(choice); err == nil && idx >= 1 && idx <= len(match.Suggestions) {
+					picked := match.Suggestions[idx-1].Entry
+					persistModelSelection(sess, picked.ID, picked.ProviderID)
+					PrintSuccess(fmt.Sprintf("Active model switched to: %s (provider: %s)", picked.ID, picked.ProviderID))
+					return true
 				}
 			}
 		}
+		PrintInfo(fmt.Sprintf("Pass /model --force %s if this is a brand-new or unlisted model.", rawArg))
+		return false
 	}
 
-	if len(rawModels) == 0 {
+	if match.Forced {
+		PrintWarn(fmt.Sprintf("Forcing unvalidated model %q (provider: %s).", match.TargetModel, match.ProviderID))
+	} else if match.OfflinePass {
+		PrintWarn(fmt.Sprintf("Model catalog empty/offline; allowing %q without validation.", match.TargetModel))
+	} else if match.Ambiguous && len(match.Alternates) > 1 {
+		var provs []string
+		for _, alt := range match.Alternates {
+			provs = append(provs, alt.ProviderID+"::"+alt.ID)
+		}
+		PrintInfo(fmt.Sprintf("Multiple providers offer %q (%s). Selected %s; use provider::id to override.", match.TargetModel, strings.Join(provs, ", "), match.ProviderID))
+	}
+
+	persistModelSelection(sess, match.TargetModel, match.ProviderID)
+	PrintSuccess(fmt.Sprintf("Active model switched to: %s (provider: %s)", match.TargetModel, match.ProviderID))
+	return true
+}
+
+func persistModelSelection(sess *CommandSession, modelID, providerID string) {
+	sess.Model = modelID
+	if sess.Settings != nil {
+		update := map[string]any{"model": modelID}
+		if providerID != "" {
+			update["provider"] = providerID
+		}
+		_ = config.ApplySettingsUpdate(sess.Settings, update)
+		_ = config.SaveConfig(sess.Settings)
+		if sess.HM != nil {
+			sess.HM.UpdateSettings(sess.Settings)
+		}
+	}
+}
+
+func handleModelsList(sess *CommandSession, forceRefresh bool) {
+	cat := sess.ensureCatalog()
+	var entries []ModelEntry
+	if forceRefresh {
+		PrintInfo("Refreshing models across daemon, local backends & cloud providers...")
+		entries, _ = cat.RefreshSync(sess.Settings)
+	} else {
+		PrintInfo("Discovering available models across cloud providers & local backends...")
+		entries, _ = cat.RefreshSync(sess.Settings)
+	}
+
+	if len(entries) == 0 {
 		PrintWarn("No models discovered or provider unreachable. Active model: " + sess.Model)
 		return
 	}
 
-	fmt.Println()
-	fmt.Printf("%s%sAvailable Models (%d discovered):%s\n", ColorBold, ColorAccent, len(rawModels), ColorReset)
-	for _, m := range rawModels {
-		id := fmt.Sprint(m["id"])
-		name := fmt.Sprint(m["name"])
-		prov := fmt.Sprint(m["provider"])
-		desc := fmt.Sprint(m["desc"])
+	// Group starred first, then active/others cleanly.
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].Starred != entries[j].Starred {
+			return entries[i].Starred
+		}
+		return false
+	})
 
+	fmt.Println()
+	fmt.Printf("%s%sAvailable Models (%d discovered):%s\n", ColorBold, ColorAccent, len(entries), ColorReset)
+	for _, m := range entries {
 		var tags []string
-		if t, _ := m["has_tools"].(bool); t {
+		if ctxHint := FormatContextHint(m.ContextWindow); ctxHint != "" {
+			tags = append(tags, fmt.Sprintf("%s[%s]%s", ColorDim, ctxHint, ColorReset))
+		}
+		if m.HasTools {
 			tags = append(tags, fmt.Sprintf("%s[tools]%s", ColorGreen, ColorReset))
 		}
-		if th, _ := m["has_thinking"].(bool); th {
+		if m.HasThinking {
 			tags = append(tags, fmt.Sprintf("%s[thinking]%s", ColorMagenta, ColorReset))
 		}
-		if ef, _ := m["supports_effort"].(bool); ef {
+		if m.SupportsEffort {
 			tags = append(tags, fmt.Sprintf("%s[effort]%s", ColorCyan, ColorReset))
 		}
 
 		activeMarker := "  "
+		if m.Starred {
+			activeMarker = ColorYellow + "★ " + ColorReset
+		}
 		idColor := ColorCyanBright
-		if id == sess.Model {
-			activeMarker = "* "
+		if strings.EqualFold(m.ID, sess.Model) {
+			if m.Starred {
+				activeMarker = ColorGreenBright + "★ " + ColorReset
+			} else {
+				activeMarker = ColorGreenBright + "* " + ColorReset
+			}
 			idColor = ColorGreenBright
 		}
 
@@ -116,17 +239,17 @@ func handleModels(sess *CommandSession, args string) {
 		}
 
 		activeBadge := ""
-		if id == sess.Model {
+		if strings.EqualFold(m.ID, sess.Model) {
 			activeBadge = fmt.Sprintf(" %s%s[ACTIVE]%s", ColorBold, ColorGreenBright, ColorReset)
 		}
 
-		fmt.Printf("%s%s%-32s%s %-12s %s%s%s\n", activeMarker, idColor, id, ColorReset, prov, name, tagStr, activeBadge)
-		if desc != "" && desc != "<nil>" {
-			fmt.Printf("     %s%s%s\n", ColorDim, desc, ColorReset)
+		fmt.Printf("%s%s%-32s%s %-12s %s%s%s\n", activeMarker, idColor, m.ID, ColorReset, m.Provider, m.Name, tagStr, activeBadge)
+		if m.Desc != "" {
+			fmt.Printf("     %s%s%s\n", ColorDim, TruncateRunes(m.Desc, 110), ColorReset)
 		}
 	}
 	fmt.Println()
-	PrintInfo("Use /model <model_id> to switch active model.")
+	PrintInfo("Use /model <model_id> (or /model <provider_id>::<model_id>) to switch active model.")
 }
 
 func handleEffort(sess *CommandSession, args string) {
@@ -273,11 +396,18 @@ func handleSettings(sess *CommandSession, cmdName, args string) {
 	if cmdName == "set" {
 		parts := strings.Fields(args)
 		if len(parts) < 2 {
-			PrintWarn("Usage: /set <key> <value> (e.g. /set model gpt-5, /set temperature 0.2)")
+			PrintWarn("Usage: /set <key> <value> (e.g. /set model gpt-6.3-astra, /set temperature 0.2)")
 			return
 		}
-		key := parts[0]
+		key := strings.ToLower(parts[0])
 		valStr := strings.TrimSpace(strings.Join(parts[1:], " "))
+
+		// Route model updates through validation & provider synchronization so typos never corrupt config.yaml.
+		if key == "model" || key == "default_model" {
+			modelArg, force := ParseModelCommandArgs(valStr)
+			applyValidatedModelSwitch(sess, modelArg, force)
+			return
+		}
 
 		var val any = valStr
 		if lower := strings.ToLower(valStr); lower == "true" {
@@ -302,9 +432,6 @@ func handleSettings(sess *CommandSession, cmdName, args string) {
 		_ = config.SaveConfig(sess.Settings)
 		if sess.HM != nil {
 			sess.HM.UpdateSettings(sess.Settings)
-		}
-		if key == "model" {
-			sess.Model = valStr
 		}
 		PrintSuccess(fmt.Sprintf("Setting '%s' updated to: %v", key, val))
 		return
@@ -338,7 +465,26 @@ func handleSettings(sess *CommandSession, cmdName, args string) {
 }
 
 func handleUpdate(sess *CommandSession, args string) {
-	sub := strings.ToLower(strings.TrimSpace(args))
+	fields := strings.Fields(strings.TrimSpace(args))
+	sub := ""
+	rest := ""
+	if len(fields) > 0 {
+		sub = strings.ToLower(fields[0])
+		rest = strings.TrimSpace(strings.Join(fields[1:], " "))
+	}
+
+	switch sub {
+	case "list", "releases":
+		handleUpdateReleases(sess)
+		return
+	case "rollback", "revert":
+		handleRollback(sess, rest)
+		return
+	case "unpin":
+		handleUpdateUnpin(sess)
+		return
+	}
+
 	url := ""
 	autoEnabled := false
 	if sess.Settings != nil {
@@ -374,7 +520,7 @@ func handleUpdate(sess *CommandSession, args string) {
 			fmt.Printf("  Changelog:        %s\n", msg)
 		}
 		fmt.Println()
-		PrintInfo("Apply update now: /update apply")
+		PrintInfo("Apply update now: /update apply  |  Browse older releases: /rollback list")
 	} else {
 		fmt.Printf("  Status:           %sUnjess is up to date.%s\n", ColorGreen, ColorReset)
 		fmt.Println()

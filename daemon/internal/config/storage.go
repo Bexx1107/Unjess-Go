@@ -1,11 +1,14 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"unjess-daemon/internal/modelreg"
 )
 
 // envKeyMap maps environment variable names to internal provider identifiers.
@@ -23,7 +26,50 @@ var envKeyMap = map[string]string{
 	"KIMI_API_KEY":       "kimi",
 	"DASHSCOPE_API_KEY":  "qwen",
 	"QWEN_API_KEY":       "qwen",
+	"DEEPSEEK_API_KEY":   "deepseek",
+	"ZAI_API_KEY":        "zai",
+	"ZHIPU_API_KEY":      "zai",
+	"MINIMAX_API_KEY":    "minimax",
 	"OLLAMA_API_KEY":     "ollama-api",
+}
+
+// writeFileAtomic writes data to a temp file in the target directory, syncs it,
+// sets permissions, and atomically renames it into place.
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	_ = os.Chmod(tmpPath, perm)
+	if err := os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("atomic rename %s -> %s: %w", tmpPath, path, err)
+	}
+	cleanup = false
+	_ = os.Chmod(path, perm)
+	return nil
 }
 
 // loadEnvKeys merges API keys from environment variables into settings.
@@ -92,20 +138,16 @@ func loadSavedKeys(keysPath string) (map[string]string, map[string][]string) {
 	return keys, pool
 }
 
-// SaveKeys persists API keys and key pool to keys.yaml (0600 permissions).
+// SaveKeys persists API keys and key pool to keys.yaml atomically (0600 permissions).
 func SaveKeys(apiKeys map[string]string, apiKeyPool map[string][]string, path string) error {
 	if path == "" {
 		path = DefaultKeysPath
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return err
 	}
 
 	toSave := make(map[string]any)
 	for k, v := range apiKeys {
 		trimmed := strings.TrimSpace(v)
-		if trimmed != "" {
+		if trimmed != "" && !IsRedactedPlaceholder(trimmed) && trimmed != ClearKeySentinel {
 			toSave[k] = trimmed
 		}
 	}
@@ -116,7 +158,7 @@ func SaveKeys(apiKeys map[string]string, apiKeyPool map[string][]string, path st
 			var cleanList []string
 			for _, item := range vList {
 				trimmed := strings.TrimSpace(item)
-				if trimmed != "" {
+				if trimmed != "" && !IsRedactedPlaceholder(trimmed) && trimmed != ClearKeySentinel {
 					cleanList = append(cleanList, trimmed)
 				}
 			}
@@ -131,7 +173,7 @@ func SaveKeys(apiKeys map[string]string, apiKeyPool map[string][]string, path st
 
 	if len(toSave) == 0 {
 		if _, err := os.Stat(path); err == nil {
-			_ = os.WriteFile(path, []byte(""), 0600)
+			return writeFileAtomic(path, []byte(""), 0600)
 		}
 		return nil
 	}
@@ -140,11 +182,7 @@ func SaveKeys(apiKeys map[string]string, apiKeyPool map[string][]string, path st
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		return err
-	}
-	_ = os.Chmod(path, 0600)
-	return nil
+	return writeFileAtomic(path, data, 0600)
 }
 
 // LoadConfig loads ~/.unjess/config.yaml, merges ~/.unjess/keys.yaml, and overlays environment variables.
@@ -153,6 +191,8 @@ func LoadConfig() *Settings {
 }
 
 // LoadConfigFromPath loads configuration from specific config and keys paths.
+// Existing explicit user values in config.yaml (including allow_network_access / enable_pin_auth)
+// are preserved cleanly.
 func LoadConfigFromPath(configPath, keysPath string) *Settings {
 	s := NewDefaultSettings()
 	if configPath == "" {
@@ -164,6 +204,17 @@ func LoadConfigFromPath(configPath, keysPath string) *Settings {
 
 	if data, err := os.ReadFile(configPath); err == nil {
 		_ = yaml.Unmarshal(data, s)
+	}
+
+	// Ensure newly added base URL defaults are populated for older configs.
+	if s.DeepSeekBaseURL == "" {
+		s.DeepSeekBaseURL = "https://api.deepseek.com/v1"
+	}
+	if s.ZaiBaseURL == "" {
+		s.ZaiBaseURL = "https://api.z.ai/api/paas/v4"
+	}
+	if s.MiniMaxBaseURL == "" {
+		s.MiniMaxBaseURL = "https://api.minimax.io/v1"
 	}
 
 	// Merge saved keys from keys.yaml
@@ -185,16 +236,21 @@ func LoadConfigFromPath(configPath, keysPath string) *Settings {
 	// Resolve default model if empty
 	if s.Model == "" && s.Provider != "" {
 		defaults := map[string]string{
-			"google":     "gemini-2.5-flash",
-			"openai":     "gpt-4o-mini",
-			"anthropic":  "claude-3-5-sonnet-latest",
-			"groq":       "llama-3.3-70b-versatile",
-			"mistral":    "codestral-latest",
-			"xai":        "grok-2-1212",
-			"openrouter": "openrouter/free",
-			"cerebras":   "zai-glm-4.7",
-			"ollama":     "qwen2.5-coder:7b",
-			"ollama-api": "llama3.3",
+			"google":     "gemini-4-hydrogen",
+			"openai":     "gpt-6.3-astra",
+			"anthropic":  "claude-sonnet-5-6",
+			"deepseek":   "deepseek-v4.1-flash",
+			"zai":        "glm-5.3",
+			"minimax":    "MiniMax-M4",
+			"groq":       "openai/gpt-oss-120b",
+			"mistral":    "mistral-large-4",
+			"xai":        "grok-4.7",
+			"openrouter": "openrouter/auto",
+			"cerebras":   "gpt-oss-120b",
+			"kimi":       "kimi-k3.1-pro",
+			"qwen":       "qwen4-max",
+			"ollama":     modelreg.DefaultModel,
+			"ollama-api": "deepseek-v4.1-flash:cloud",
 			"llamacpp":   "llamacpp",
 		}
 		if def, ok := defaults[s.Provider]; ok {
@@ -202,7 +258,7 @@ func LoadConfigFromPath(configPath, keysPath string) *Settings {
 		}
 	}
 	if s.Model == "" {
-		s.Model = "qwen2.5-coder:7b"
+		s.Model = modelreg.DefaultModel
 	}
 	if s.Provider == "" {
 		s.Provider = "ollama"
@@ -216,7 +272,7 @@ func SaveConfig(s *Settings) error {
 	return SaveConfigToPath(s, DefaultConfigPath, DefaultKeysPath)
 }
 
-// SaveConfigToPath persists Settings to specific config and keys paths.
+// SaveConfigToPath persists Settings atomically to specific config and keys paths.
 // Workspace, APIKeys, and APIKeyPool are stripped from config.yaml.
 func SaveConfigToPath(s *Settings, configPath, keysPath string) error {
 	if s == nil {
@@ -229,11 +285,6 @@ func SaveConfigToPath(s *Settings, configPath, keysPath string) error {
 		keysPath = DefaultKeysPath
 	}
 
-	dir := filepath.Dir(configPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return err
-	}
-
 	clone := *s
 	clone.Workspace = ""
 	clone.APIKeys = nil
@@ -244,7 +295,7 @@ func SaveConfigToPath(s *Settings, configPath, keysPath string) error {
 		return err
 	}
 
-	if err := os.WriteFile(configPath, data, 0644); err != nil {
+	if err := writeFileAtomic(configPath, data, 0600); err != nil {
 		return err
 	}
 

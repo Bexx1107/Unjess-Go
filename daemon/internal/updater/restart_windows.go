@@ -25,10 +25,7 @@ func FindDesktopExecutable() string {
 	// 1. Check if Unjess is running via PowerShell query
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
 		"(Get-Process -Name Unjess, unjess-desktop -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path -First 1)")
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
-	}
-	cmd.SysProcAttr.HideWindow = true
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if out, err := cmd.Output(); err == nil {
 		p := strings.TrimSpace(string(out))
 		if p != "" && fileExists(p) {
@@ -64,6 +61,8 @@ func FindDesktopExecutable() string {
 }
 
 // RestartProcess initiates a clean, detached restart of Unjess on Windows.
+// Uses -EncodedCommand (UTF-16LE base64) so install paths containing spaces, apostrophes,
+// dollar signs, or Unicode characters are always handled safely.
 func RestartProcess(targetExe string) error {
 	if strings.TrimSpace(targetExe) == "" {
 		return fmt.Errorf("targetExe is empty")
@@ -71,18 +70,10 @@ func RestartProcess(targetExe string) error {
 
 	cleanTarget := filepath.Clean(targetExe)
 	currentPID := os.Getpid()
-	workDir := filepath.Dir(cleanTarget)
+	psScript := BuildWindowsRestartScript(currentPID, cleanTarget)
+	encoded := EncodePowerShellCommand(psScript)
 
-	// PowerShell helper: sleeps 600ms, stops running Unjess/unjessd instances, and launches targetExe
-	psScript := fmt.Sprintf(
-		`Start-Sleep -Milliseconds 600; `+
-			`Get-Process -Name Unjess, unjess-desktop, unjessd -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne %d } | Stop-Process -Force -ErrorAction SilentlyContinue; `+
-			`Start-Process -FilePath '%s' -WorkingDirectory '%s'; `+
-			`Stop-Process -Id %d -Force -ErrorAction SilentlyContinue`,
-		currentPID, cleanTarget, workDir, currentPID,
-	)
-
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psScript)
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
 		CreationFlags: 0x08000000, // CREATE_NO_WINDOW
@@ -93,7 +84,7 @@ func RestartProcess(targetExe string) error {
 	}
 
 	go func() {
-		time.Sleep(800 * time.Millisecond)
+		time.Sleep(400 * time.Millisecond)
 		os.Exit(0)
 	}()
 

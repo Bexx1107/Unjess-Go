@@ -101,7 +101,7 @@ func (tm *TaskManager) StartBackgroundTaskWithOptions(ctx context.Context, wsPat
 	logFileName := fmt.Sprintf("task_%s_%s.log", taskID, time.Now().Format("20060102_150405"))
 	logPath := filepath.Join(logsDir, logFileName)
 
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
 		return nil, fmt.Errorf("failed creating task log file: %w", err)
 	}
@@ -211,13 +211,32 @@ func (tm *TaskManager) PollTask(taskID string) (map[string]any, error) {
 		duration = task.EndTime.Sub(task.StartTime)
 	}
 
-	// Read output log
-	logData, _ := os.ReadFile(task.LogPath)
-	output := string(logData)
+	// Bound log read to avoid OOM when a background task writes huge logs.
+	const maxPollBytes = 64 * 1024
+	recentOutput := ""
+	if f, openErr := os.Open(task.LogPath); openErr == nil {
+		if st, statErr := f.Stat(); statErr == nil && st.Size() > 0 {
+			sz := st.Size()
+			if sz <= maxPollBytes {
+				buf := make([]byte, sz)
+				if _, rErr := io.ReadFull(f, buf); rErr == nil || rErr == io.EOF || rErr == io.ErrUnexpectedEOF {
+					recentOutput = string(buf)
+				}
+			} else {
+				headBuf := make([]byte, 16*1024)
+				tailBuf := make([]byte, 40*1024)
+				hn, _ := f.ReadAt(headBuf, 0)
+				tn, _ := f.ReadAt(tailBuf, sz-int64(len(tailBuf)))
+				recentOutput = string(headBuf[:hn]) +
+					fmt.Sprintf("\n... [omitted %d bytes. Full log: %s] ...\n", sz-int64(hn)-int64(tn), task.LogPath) +
+					string(tailBuf[:tn])
+			}
+		}
+		_ = f.Close()
+	}
 
-	// Format recent output (head/tail if long)
-	lines := strings.Split(output, "\n")
-	recentOutput := output
+	// Format recent output (head/tail if many lines)
+	lines := strings.Split(recentOutput, "\n")
 	if len(lines) > 60 {
 		head := lines[:20]
 		tail := lines[len(lines)-30:]
@@ -343,12 +362,13 @@ func ReadLogTail(filePath string, maxLines int) (string, error) {
 	}
 
 	buf := make([]byte, readBytes)
-	_, err = f.ReadAt(buf, size-readBytes)
+	n, err := f.ReadAt(buf, size-readBytes)
 	if err != nil && err != io.EOF {
 		return "", err
 	}
+	content := strings.ToValidUTF8(string(buf[:n]), "")
 
-	lines := strings.Split(string(buf), "\n")
+	lines := strings.Split(content, "\n")
 	if len(lines) > maxLines {
 		lines = lines[len(lines)-maxLines:]
 	}

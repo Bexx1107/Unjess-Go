@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,43 +11,189 @@ import (
 	"time"
 	"unjess-daemon/internal/codeintel"
 	"unjess-daemon/internal/llm"
+	"unjess-daemon/internal/mcp"
+	"unjess-daemon/internal/modelreg"
 	"unjess-daemon/internal/tools"
 	"unjess-daemon/internal/worktree"
 )
 
+func isManageUnjessMutation(args map[string]any) bool {
+	act := strings.ToLower(strings.TrimSpace(fmt.Sprint(args["action"])))
+	switch act {
+	case "", "<nil>", "list_providers", "list_mcp", "list_skills", "status", "get_settings", "info":
+		return false
+	default:
+		return true
+	}
+}
+
+func isMutatingToolForGate(name string, args map[string]any) bool {
+	switch name {
+	case "run_command", "edit_file", "ast_edit_symbol", "ast_rename_symbol", "synthesize_tool", "mcp_call":
+		return true
+	case "write_file":
+		return !isScratchWritePath(args)
+	case "manage_unjess":
+		return isManageUnjessMutation(args)
+	default:
+		return strings.HasPrefix(name, "mcp_") && name != "mcp_status" && name != "mcp_search"
+	}
+}
+
+func formatApprovalSummary(name string, args map[string]any) string {
+	switch name {
+	case "run_command":
+		return fmt.Sprint(args["command"])
+	case "mcp_call":
+		return fmt.Sprintf("mcp_call %s/%s %v", fmt.Sprint(args["server"]), fmt.Sprint(args["tool"]), args["arguments"])
+	case "manage_unjess":
+		return fmt.Sprintf("manage_unjess %s (%v)", fmt.Sprint(args["action"]), args["name"])
+	case "edit_file", "write_file":
+		return fmt.Sprintf("%s %s", name, extractFilePathArg(args))
+	case "ast_edit_symbol", "ast_rename_symbol":
+		return fmt.Sprintf("%s %s (%s)", name, extractFilePathArg(args), fmt.Sprint(args["symbol"]))
+	default:
+		return name
+	}
+}
+
+func (hm *HarnessManager) handleMCPSearchTool(s *turnLoopState, tc llm.ToolCall) (string, bool) {
+	idx := s.executor.BeginToolCall(tc.Name, tc.Arguments)
+	if s.mcpMgr == nil {
+		msg := `{"count":0,"total_tools":0,"tools":[],"note":"No MCP servers are currently connected."}`
+		s.executor.CompleteToolCall(idx, msg, true)
+		return msg, true
+	}
+	query := strings.TrimSpace(fmt.Sprint(tc.Arguments["query"]))
+	if query == "<nil>" || query == "*" || strings.EqualFold(query, "all") {
+		query = ""
+	}
+	server := strings.TrimSpace(fmt.Sprint(tc.Arguments["server"]))
+	if server == "<nil>" {
+		server = ""
+	}
+	limit := mcp.DefaultSearchLimit
+	switch v := tc.Arguments["limit"].(type) {
+	case int:
+		limit = v
+	case int64:
+		limit = int(v)
+	case float64:
+		limit = int(v)
+	}
+	if limit <= 0 {
+		limit = mcp.DefaultSearchLimit
+	}
+	results := s.mcpMgr.SearchTools(query, server, limit)
+	payload := map[string]any{
+		"count":       len(results),
+		"total_tools": len(s.mcpMgr.AvailableTools()),
+		"tools":       results,
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		msg := fmt.Sprintf("Error marshaling mcp_search results: %v", err)
+		s.executor.CompleteToolCall(idx, msg, false)
+		return msg, false
+	}
+	out := string(raw)
+	s.executor.CompleteToolCall(idx, out, true)
+	return out, true
+}
+
+func (hm *HarnessManager) handleMCPCallTool(turnCtx context.Context, s *turnLoopState, tc llm.ToolCall) (string, bool) {
+	idx := s.executor.BeginToolCall(tc.Name, tc.Arguments)
+	if s.executor.ReadOnly {
+		msg := "Error: mcp_call is blocked in read-only mode. Use mcp_search to inspect schemas only."
+		s.executor.CompleteToolCall(idx, msg, false)
+		return msg, false
+	}
+	if s.mcpMgr == nil {
+		msg := "Error: no MCP servers are currently connected."
+		s.executor.CompleteToolCall(idx, msg, false)
+		return msg, false
+	}
+	server := strings.TrimSpace(fmt.Sprint(tc.Arguments["server"]))
+	if server == "<nil>" {
+		server = ""
+	}
+	toolName := strings.TrimSpace(fmt.Sprint(tc.Arguments["tool"]))
+	if toolName == "<nil>" || toolName == "" {
+		msg := "Error: 'tool' parameter is required for mcp_call."
+		s.executor.CompleteToolCall(idx, msg, false)
+		return msg, false
+	}
+	var argsRaw json.RawMessage
+	if rawArg, exists := tc.Arguments["arguments"]; exists && rawArg != nil {
+		switch v := rawArg.(type) {
+		case string:
+			trimmed := strings.TrimSpace(v)
+			if trimmed != "" {
+				argsRaw = json.RawMessage(trimmed)
+			}
+		default:
+			b, err := json.Marshal(v)
+			if err != nil {
+				msg := fmt.Sprintf("Error marshaling mcp_call arguments: %v", err)
+				s.executor.CompleteToolCall(idx, msg, false)
+				return msg, false
+			}
+			argsRaw = json.RawMessage(b)
+		}
+	}
+	resStr, err := s.mcpMgr.CallToolContext(turnCtx, server, toolName, argsRaw)
+	if err != nil {
+		msg := fmt.Sprintf("Error: %v", err)
+		s.executor.CompleteToolCall(idx, msg, false)
+		return msg, false
+	}
+	out := mcp.InterceptAndSavePayloads(s.wsPath, resStr)
+	s.executor.CompleteToolCall(idx, out, true)
+	return out, true
+}
+
 func (hm *HarnessManager) executeTurnToolBatch(turnCtx context.Context, s *turnLoopState, iter int, res *llm.ChatResult) {
-	// #6 Normalize tool call names & coerce/repair arguments before recording or executing
+	// Normalize tool call names & coerce/repair arguments; only repair double-escaped unicode for non-native local models.
+	repairUnicode := tools.ShouldExtractToolCallsFromText(s.model, !s.isCvetkaModel)
+	normErrors := make(map[int]error)
 	for i := range res.ToolCalls {
-		if normName, normArgs, normErr := tools.NormalizeToolCall(res.ToolCalls[i].Name, res.ToolCalls[i].Arguments); normErr == nil {
+		normName, normArgs, normErr := tools.NormalizeToolCallWithOptions(res.ToolCalls[i].Name, res.ToolCalls[i].Arguments, repairUnicode)
+		if normErr != nil {
+			normErrors[i] = normErr
+		} else {
 			res.ToolCalls[i].Name = normName
 			res.ToolCalls[i].Arguments = normArgs
 		}
 	}
 
 	s.messages = append(s.messages, llm.Message{
-		Role:             "assistant",
-		Content:          res.Content,
-		Thinking:         res.Thinking,
-		ToolCalls:        res.ToolCalls,
-		ThoughtSignature: res.ThoughtSignature,
-		RawParts:         res.RawParts,
+		Role:               "assistant",
+		Content:            res.Content,
+		Thinking:           res.Thinking,
+		ToolCalls:          res.ToolCalls,
+		ThoughtSignature:   res.ThoughtSignature,
+		EncryptedReasoning: res.EncryptedReasoning,
+		ReasoningDetails:   res.ReasoningDetails,
+		RawParts:           res.RawParts,
+		ResponseID:         res.ResponseID,
 	})
 	s.consecutiveTextNudges = 0
 
-	for _, tc := range res.ToolCalls {
-		if turnCtx.Err() != nil || s.live.Aborted {
+	for tcIdx, tc := range res.ToolCalls {
+		if turnCtx.Err() != nil || hm.isLiveTurnAborted(s.live) {
 			break
 		}
 
 		hm.liveMu.RLock()
-		currentlySupervised := strings.EqualFold(s.live.AgentMode, "Supervised")
+		currentlySupervised := strings.EqualFold(s.live.AgentMode, "Supervised") || strings.EqualFold(s.live.AgentMode, "Review")
 		currentlyPlanMode := strings.EqualFold(s.live.AgentMode, "Plan")
 		planApproved := s.live.PlanApproved
 		hm.liveMu.RUnlock()
 
 		toolStart := time.Now()
 		stepTitle := formatToolStepTitle(tc.Name, tc.Arguments)
-		prevDiffCount := len(s.executor.Diffs)
+		_, _, prevDiffs := s.executor.Snapshot()
+		prevDiffCount := len(prevDiffs)
 
 		hm.liveMu.Lock()
 		s.live.PlanningSteps = append(s.live.PlanningSteps, map[string]any{
@@ -61,10 +208,21 @@ func (hm *HarnessManager) executeTurnToolBatch(turnCtx context.Context, s *turnL
 		toolStepIdx := len(s.live.PlanningSteps) - 1
 		hm.liveMu.Unlock()
 
-		isScratch := tc.Name == "write_file" && isScratchWritePath(tc.Arguments)
-		if currentlyPlanMode && !planApproved && (tc.Name == "edit_file" || (tc.Name == "write_file" && !isScratch)) {
+		if normErr, hasErr := normErrors[tcIdx]; hasErr {
 			idx := s.executor.BeginToolCall(tc.Name, tc.Arguments)
-			toolResult := "Plan Mode Gate: Modifying project source files is locked in Plan Mode until a formal implementation plan is proposed and approved by the user. (Note: You may freely write temporary diagnostic scripts under scratch/ or .tmp/ if needed to investigate). Please inspect the code with read_file/grep_search, ask questions with ask_question if needed, and call propose_plan to present your plan to the user for approval first."
+			toolResult := fmt.Sprintf("Error: invalid tool call arguments for '%s': %v", tc.Name, normErr)
+			s.executor.CompleteToolCall(idx, toolResult, false)
+			toolDur := time.Since(toolStart).Seconds()
+			hm.liveMu.Lock()
+			markStepCompletedError(s, toolStepIdx, stepTitle+" (invalid arguments)", toolDur)
+			hm.liveMu.Unlock()
+			appendTurnToolResult(s, tc, toolResult)
+			continue
+		}
+
+		if currentlyPlanMode && !planApproved && isMutatingToolForGate(tc.Name, tc.Arguments) {
+			idx := s.executor.BeginToolCall(tc.Name, tc.Arguments)
+			toolResult := fmt.Sprintf("Plan Mode Gate: '%s' is locked in Plan Mode until a formal implementation plan is proposed and approved by the user. (Note: You may freely use read-only inspection tools like read_file, grep_search, mcp_search, or write temporary diagnostic scripts under scratch/ or .tmp/.) Please call propose_plan to present your plan for approval first.", tc.Name)
 			s.executor.CompleteToolCall(idx, toolResult, false)
 			toolDur := time.Since(toolStart).Seconds()
 			hm.liveMu.Lock()
@@ -95,20 +253,27 @@ func (hm *HarnessManager) executeTurnToolBatch(turnCtx context.Context, s *turnL
 				toolResult, success = hm.handleProposePlanTool(turnCtx, s, tc)
 			case "compact_context":
 				toolResult, success = hm.handleCompactContextTool(turnCtx, s, tc)
+			case "mcp_search":
+				toolResult, success = hm.handleMCPSearchTool(s, tc)
+			case "mcp_call":
+				if currentlySupervised {
+					toolResult, success = hm.handleSupervisedToolApproval(turnCtx, s, tc, func() (string, bool) {
+						return hm.handleMCPCallTool(turnCtx, s, tc)
+					})
+				} else {
+					toolResult, success = hm.handleMCPCallTool(turnCtx, s, tc)
+				}
 			default:
-				if currentlySupervised && tc.Name == "run_command" {
-					toolResult, success = hm.handleSupervisedRunCommand(turnCtx, s, tc)
-				} else if strings.HasPrefix(tc.Name, "mcp_") && tc.Name != "mcp_status" {
-					idx := s.executor.BeginToolCall(tc.Name, tc.Arguments)
-					mcpRes, mcpErr := s.mcpMgr.CallTool(tc.Name, tc.Arguments)
-					if mcpErr != nil {
-						toolResult = fmt.Sprintf("Error: %v", mcpErr)
-						success = false
+				if currentlySupervised && isMutatingToolForGate(tc.Name, tc.Arguments) {
+					if strings.HasPrefix(tc.Name, "mcp_") && tc.Name != "mcp_status" && tc.Name != "mcp_search" {
+						toolResult, success = hm.handleSupervisedToolApproval(turnCtx, s, tc, func() (string, bool) {
+							return hm.executeLegacyMCPCall(turnCtx, s, tc)
+						})
 					} else {
-						toolResult = mcpRes
-						success = true
+						toolResult, success = hm.handleSupervisedRunCommand(turnCtx, s, tc)
 					}
-					s.executor.CompleteToolCall(idx, toolResult, success)
+				} else if strings.HasPrefix(tc.Name, "mcp_") && tc.Name != "mcp_status" {
+					toolResult, success = hm.executeLegacyMCPCall(turnCtx, s, tc)
 				} else {
 					toolResult, success = s.executor.Execute(turnCtx, tc.Name, tc.Arguments)
 				}
@@ -146,8 +311,9 @@ func (hm *HarnessManager) executeTurnToolBatch(turnCtx context.Context, s *turnL
 			toolStatus = "error"
 		}
 		completedTitle := stepTitle
-		if (tc.Name == "write_file" || tc.Name == "edit_file") && len(s.executor.Diffs) > prevDiffCount {
-			lastDiff := s.executor.Diffs[len(s.executor.Diffs)-1]
+		_, _, curDiffs := s.executor.Snapshot()
+		if (tc.Name == "write_file" || tc.Name == "edit_file" || tc.Name == "ast_edit_symbol" || tc.Name == "ast_rename_symbol") && len(curDiffs) > prevDiffCount {
+			lastDiff := curDiffs[len(curDiffs)-1]
 			completedTitle = fmt.Sprintf("%s (+%d -%d)", stepTitle, lastDiff.Additions, lastDiff.Deletions)
 		}
 		resultSnippet := truncateStr(strings.TrimSpace(toolResult), 400)
@@ -168,11 +334,11 @@ func (hm *HarnessManager) executeTurnToolBatch(turnCtx context.Context, s *turnL
 
 	// Live Resource Meter (appended to the last tool result of the batch — never mutates systemPrompt/KV prefix cache)
 	if len(res.ToolCalls) > 0 && len(s.messages) > 0 && s.messages[len(s.messages)-1].Role == "tool" {
-		curCtxTok := estimateMessagesTokens(s.systemPrompt, s.messages)
+		curCtxTok := estimateFullTurnTokens(s.systemPrompt, s.toolDefs, s.messages, s.provider, s.model)
 		if s.lastPromptTokens > curCtxTok {
 			curCtxTok = s.lastPromptTokens
 		}
-		curModelLimit := GetModelContextLimit(s.model, s.ctxOverride)
+		curModelLimit := modelreg.ContextWindow(s.provider, s.model, s.ctxOverride)
 		curCostUSD, _, _, _ := EstimateModelCostWithCacheUSD(s.model, s.provider, s.totalTokensIn, s.totalTokensOut, s.totalCacheReadTokens, s.totalCacheWriteTokens)
 		elapsedSec := int(time.Since(s.live.StartedAt).Seconds())
 		s.messages[len(s.messages)-1].Content += "\n\n" + formatLiveResourceMeter(curCtxTok, curModelLimit, s.autoCompactTokens, curCostUSD, elapsedSec, iter+1, s.maxIter)
@@ -181,6 +347,33 @@ func (hm *HarnessManager) executeTurnToolBatch(turnCtx context.Context, s *turnL
 	if msg, ok := drainVisionAttachmentMessage(s.executor); ok {
 		s.messages = append(s.messages, msg)
 	}
+}
+
+func (hm *HarnessManager) executeLegacyMCPCall(turnCtx context.Context, s *turnLoopState, tc llm.ToolCall) (string, bool) {
+	idx := s.executor.BeginToolCall(tc.Name, tc.Arguments)
+	if s.executor.ReadOnly {
+		msg := "Error: MCP tool invocation is blocked in read-only mode."
+		s.executor.CompleteToolCall(idx, msg, false)
+		return msg, false
+	}
+	if s.mcpMgr == nil {
+		msg := "Error: no MCP servers are currently connected."
+		s.executor.CompleteToolCall(idx, msg, false)
+		return msg, false
+	}
+	argsRaw, _ := json.Marshal(tc.Arguments)
+	mcpRes, mcpErr := s.mcpMgr.CallToolContext(turnCtx, "", tc.Name, argsRaw)
+	var out string
+	var success bool
+	if mcpErr != nil {
+		out = fmt.Sprintf("Error: %v", mcpErr)
+		success = false
+	} else {
+		out = mcp.InterceptAndSavePayloads(s.wsPath, mcpRes)
+		success = true
+	}
+	s.executor.CompleteToolCall(idx, out, success)
+	return out, success
 }
 
 func (hm *HarnessManager) handleInvokeSubagentTool(turnCtx context.Context, s *turnLoopState, tc llm.ToolCall, toolStart time.Time, stepTitle string, toolStepIdx int) (string, bool, bool) {
@@ -412,7 +605,13 @@ func (hm *HarnessManager) handleSpeculativeExecuteTool(turnCtx context.Context, 
 }
 
 func (hm *HarnessManager) handleSupervisedRunCommand(turnCtx context.Context, s *turnLoopState, tc llm.ToolCall) (string, bool) {
-	cmdStr := fmt.Sprint(tc.Arguments["command"])
+	return hm.handleSupervisedToolApproval(turnCtx, s, tc, func() (string, bool) {
+		return s.executor.Execute(turnCtx, tc.Name, tc.Arguments)
+	})
+}
+
+func (hm *HarnessManager) handleSupervisedToolApproval(turnCtx context.Context, s *turnLoopState, tc llm.ToolCall, execFn func() (string, bool)) (string, bool) {
+	cmdStr := formatApprovalSummary(tc.Name, tc.Arguments)
 	cmdCh := make(chan bool, 1)
 
 	hm.liveMu.Lock()
@@ -441,11 +640,11 @@ func (hm *HarnessManager) handleSupervisedRunCommand(turnCtx context.Context, s 
 
 	if !approved {
 		idx := s.executor.BeginToolCall(tc.Name, tc.Arguments)
-		toolResult := "Command execution was denied by the user in Supervised mode. Do not re-run this command unless asked."
+		toolResult := fmt.Sprintf("Action '%s' was denied by the user in Supervised/Review mode. Do not retry unless explicitly asked.", tc.Name)
 		s.executor.CompleteToolCall(idx, toolResult, false)
 		return toolResult, false
 	}
-	return s.executor.Execute(turnCtx, tc.Name, tc.Arguments)
+	return execFn()
 }
 
 func (hm *HarnessManager) handleAskQuestionTool(turnCtx context.Context, s *turnLoopState, tc llm.ToolCall) (string, bool) {
@@ -548,11 +747,7 @@ func (hm *HarnessManager) handleProposePlanTool(turnCtx context.Context, s *turn
 
 	planFilePath := filepath.Join(s.wsPath, "PLAN.md")
 	_ = os.WriteFile(planFilePath, []byte(planMD.String()), 0644)
-	s.executor.FilesTouched = append(s.executor.FilesTouched, tools.FileTouch{
-		Path:   "PLAN.md",
-		Action: "created",
-		IsDir:  false,
-	})
+	s.executor.TouchFile("PLAN.md", "created", false)
 
 	pCh := make(chan map[string]any, 1)
 	hm.liveMu.Lock()
@@ -609,27 +804,61 @@ func (hm *HarnessManager) handleCompactContextTool(turnCtx context.Context, s *t
 	}
 	var toolResult string
 	success := true
+
+	// Find the trailing assistant(tool_calls) message index by walking back past any sibling tool results
+	// emitted earlier in the same parallel tool call batch.
+	assistantIdx := len(s.messages) - 1
+	for assistantIdx > 0 && s.messages[assistantIdx].Role == "tool" {
+		assistantIdx--
+	}
+
 	if s.modelCompactsThisTurn >= 4 {
 		toolResult = "Self-compaction limit (4 per turn) reached. Continue directly with your task."
-	} else if len(s.messages) <= 3 {
+	} else if assistantIdx <= 3 {
 		toolResult = "Context is already small — no compaction needed right now."
 	} else {
-		// Compact everything BEFORE the trailing assistant tool-call message so
-		// assistant(tool_call) -> tool(tool_result) alternation stays 100% valid.
-		trailingAssistant := s.messages[len(s.messages)-1]
-		priorMsgs := s.messages[:len(s.messages)-1]
-		compactBaseOpts := hm.buildTurnChatOptions(s, priorMsgs, 1800, "low")
-		compacted, summaryUsed, beforeTok, afterTok := compactLiveLoopMessages(turnCtx, compactBaseOpts, priorMsgs, s.systemPrompt, true)
-		if summaryUsed {
-			s.messages = append(compacted, trailingAssistant)
+		trailingSlice := make([]llm.Message, len(s.messages[assistantIdx:]))
+		copy(trailingSlice, s.messages[assistantIdx:])
+		priorMsgs := s.messages[:assistantIdx]
+
+		// Use REAL LLM summarization (emergencyDeterministicOnly: false), preserving active effort,
+		// >= 8192 MaxTokens, ToolChoice: "none", and billing compaction tokens via RecordUsage.
+		compactBaseOpts := hm.buildTurnChatOptions(s, priorMsgs, minWarmCompactionMaxTokens, s.activeEffort)
+		compactBaseOpts.ToolChoice = "none"
+		compactBaseOpts.TimeoutSec = warmCompactionTimeout.Seconds()
+
+		cRes := compactLiveLoopMessagesDetailed(
+			turnCtx,
+			compactBaseOpts,
+			priorMsgs,
+			s.systemPrompt,
+			s.toolDefs,
+			false,
+			hm.recordCompactionUsage(s.convID, s.wsPath),
+		)
+		if cRes.Compacted {
+			s.messages = append(cRes.Messages, trailingSlice...)
 			s.modelCompactsThisTurn++
 			s.lastPromptTokens = 0
-			note := fmt.Sprintf("Model self-compacted context (~%dk → ~%dk tokens)", beforeTok/1000, afterTok/1000)
+			s.lastWatermarkTokens = cRes.AfterTokens
+			s.lastCompactionMode = cRes.Mode
+			s.lastCompactionFallback = cRes.UsedFallback
+			note := fmt.Sprintf("Model self-compacted context (~%dk -> ~%dk tokens, mode: %s)", cRes.BeforeTokens/1000, cRes.AfterTokens/1000, cRes.Mode)
+			if cRes.UsedFallback {
+				note = fmt.Sprintf("Model self-compacted context via deterministic fallback (~%dk -> ~%dk tokens — LLM summary failed)", cRes.BeforeTokens/1000, cRes.AfterTokens/1000)
+			}
 			if reason != "" {
 				note += " — " + reason
 			}
+			uTok, aTok, tTok, imTok := estimateMessageRoleBreakdown(s.messages)
 			hm.liveMu.Lock()
-			s.live.ContextTokens = afterTok
+			s.live.ContextTokens = cRes.AfterTokens
+			s.live.UserTokens = uTok
+			s.live.AssistantTokens = aTok
+			s.live.ToolOutputTokens = tTok
+			s.live.AttachmentTokens = imTok
+			s.live.CompactionMode = cRes.Mode
+			s.live.CompactionFallback = cRes.UsedFallback
 			s.live.PlanningSteps = append(s.live.PlanningSteps, map[string]any{
 				"id":     "step_self_compact_" + generateID(6),
 				"type":   "compaction",
@@ -637,7 +866,7 @@ func (hm *HarnessManager) handleCompactContextTool(turnCtx context.Context, s *t
 				"status": "completed",
 			})
 			hm.liveMu.Unlock()
-			toolResult = fmt.Sprintf("Context compacted (~%dk → ~%dk tokens). Continue with your task.", beforeTok/1000, afterTok/1000)
+			toolResult = fmt.Sprintf("Context compacted (~%dk -> ~%dk tokens, mode: %s). Continue with your task.", cRes.BeforeTokens/1000, cRes.AfterTokens/1000, cRes.Mode)
 		} else {
 			toolResult = "Context is already concise enough; no compaction applied."
 		}

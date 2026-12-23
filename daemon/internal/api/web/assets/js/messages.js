@@ -675,7 +675,11 @@ function bindAgentCardEvents(agentCard) {
   agentCard.querySelectorAll('.file-item-clickable').forEach(el => {
     el.addEventListener('click', () => {
       const path = el.getAttribute('data-filepath');
-      openFileViewer(path);
+      if (typeof openFileInSidebar === 'function') {
+        openFileInSidebar(path);
+      } else {
+        openFileViewer(path);
+      }
     });
   });
 
@@ -1439,12 +1443,36 @@ window.compactActiveConversation = compactActiveConversation;
 
 const _dismissedContextWarnByConv = new Set();
 
+let _contextTelemetryInFlight = false;
+
+function _fallbackAutoCompactAndCliff(activeModLower, modelLimit) {
+  let autoBudget = Math.min(250000, Math.max(16000, Math.round(modelLimit * 0.65)));
+  let cliffTokens = 0;
+
+  if (activeModLower.includes('gpt-6') || activeModLower.includes('astra')) {
+    autoBudget = Math.min(220000, modelLimit);
+    cliffTokens = 272000;
+  } else if (activeModLower.includes('deepseek-v4') || activeModLower.includes('deepseek-flash') || activeModLower.includes('dsflash')) {
+    autoBudget = Math.min(280000, modelLimit);
+  } else if (activeModLower.includes('claude-opus-5-6') || activeModLower.includes('claude-opus-5.6') || activeModLower.includes('claude-sonnet-5-6') || activeModLower.includes('claude-sonnet-5.6') || activeModLower.includes('claude-fable-5-2') || activeModLower.includes('claude-haiku-5-5') || activeModLower.includes('claude-opus-5-5') || activeModLower.includes('claude-opus-5.5') || activeModLower.includes('claude-sonnet-5-5') || activeModLower.includes('claude-sonnet-5.5')) {
+    autoBudget = Math.min(360000, modelLimit);
+  } else if (activeModLower.includes('gemini-4')) {
+    autoBudget = Math.min(350000, modelLimit);
+  }
+  return { autoBudget, cliffTokens };
+}
+
 function computeComposerContextStats(conv) {
-  const activeModLower = (state.selectedModel || '').toLowerCase();
+  const activeMod = state.selectedModel || '';
+  const activeModLower = activeMod.toLowerCase();
   const ctxOverride = Number(state.settings?.context_window_override || 0);
+  const modelMeta = Array.isArray(state.models) ? state.models.find(m => m && m.id === activeMod) : null;
+
   let modelLimit = 32768; // matches backend GetModelContextLimit() default for local/Ollama models
   if (ctxOverride > 0) {
     modelLimit = ctxOverride;
+  } else if (modelMeta && Number(modelMeta.context_window) > 0) {
+    modelLimit = Number(modelMeta.context_window);
   } else if (
     activeModLower.includes('gemini') ||
     activeModLower.includes('claude-opus-5-5') || activeModLower.includes('claude-opus-5.5') ||
@@ -1468,14 +1496,31 @@ function computeComposerContextStats(conv) {
     modelLimit = 131072;
   }
 
-  // Effective auto-compact ceiling mirrors backend computeCompactionBudgets()
-  const autoBudget = Math.min(250000, Math.max(16000, Math.round(modelLimit * 0.65)));
+  const fb = _fallbackAutoCompactAndCliff(activeModLower, modelLimit);
+  let autoBudget = (modelMeta && Number(modelMeta.auto_compact_tokens) > 0)
+    ? Number(modelMeta.auto_compact_tokens)
+    : fb.autoBudget;
+  let cliffTokens = (modelMeta && Number(modelMeta.cliff_tokens || modelMeta.pricing_cliff_tokens || 0) > 0)
+    ? Number(modelMeta.cliff_tokens || modelMeta.pricing_cliff_tokens)
+    : fb.cliffTokens;
 
-  let tokens = 4780; // base system prompt + tool schemas + memory
+  let tokens = 4780; // fallback base system prompt + tool schemas + memory
+  const cached = state.contextTelemetry;
+  const hasMatchingCached = cached && conv && cached.convId === conv.id && (!cached.model || cached.model === activeMod);
   const liveTok = Number(state.liveContextTokens || 0);
   const useLiveTokens = typeof isAgentRunning !== 'undefined' && isAgentRunning && liveTok > 0 && (!state.liveContextConvId || (conv && conv.id === state.liveContextConvId));
+
   if (useLiveTokens) {
     tokens = liveTok;
+    if (Number(state.liveAutoCompactBudget || 0) > 0) autoBudget = Number(state.liveAutoCompactBudget);
+    else if (hasMatchingCached && Number(cached.autoBudget || 0) > 0) autoBudget = Number(cached.autoBudget);
+    if (Number(state.liveCliffTokens || 0) > 0) cliffTokens = Number(state.liveCliffTokens);
+    else if (hasMatchingCached && Number(cached.cliffTokens || 0) > 0) cliffTokens = Number(cached.cliffTokens);
+  } else if (hasMatchingCached && Number(cached.tokens || 0) > 0) {
+    tokens = Number(cached.tokens);
+    if (Number(cached.modelLimit || 0) > 0) modelLimit = Number(cached.modelLimit);
+    if (Number(cached.autoBudget || 0) > 0) autoBudget = Number(cached.autoBudget);
+    if (Number(cached.cliffTokens || 0) > 0) cliffTokens = Number(cached.cliffTokens);
   } else if (conv) {
     const turns = Array.isArray(conv.turns) ? conv.turns : [];
     const startIdx = Math.max(0, Number(conv.compacted_up_to || 0));
@@ -1497,9 +1542,9 @@ function computeComposerContextStats(conv) {
     }
   }
 
-  // Display percentage against effective safe budget so 1M flash models warn before context rot
-  const effectivePct = Math.min(100, Math.max(0, Math.round((tokens / autoBudget) * 100)));
-  return { tokens, modelLimit, autoBudget, effectivePct };
+  const windowPct = modelLimit > 0 ? Math.min(100, Math.max(0, Math.round((tokens / modelLimit) * 1000) / 10)) : 0;
+  const effectivePct = autoBudget > 0 ? Math.min(100, Math.max(0, Math.round((tokens / autoBudget) * 100))) : 0;
+  return { tokens, modelLimit, autoBudget, cliffTokens, windowPct, effectivePct };
 }
 
 function formatCompactTok(n) {
@@ -1514,12 +1559,14 @@ function updateComposerContextIndicator(conv) {
   const miniPct = document.getElementById('composer-context-pct-mini');
   const badgePct = document.getElementById('composer-context-pct-badge');
   const barFill = document.getElementById('composer-context-bar-fill');
+  const marker = document.getElementById('composer-context-threshold-marker');
   const tokLabel = document.getElementById('composer-context-tokens-label');
   const budgetLabel = document.getElementById('composer-context-budget-label');
+  const cliffLabel = document.getElementById('composer-context-cliff-label');
   const btn = document.getElementById('btn-composer-context');
 
   const circ = 40.84;
-  const offset = circ * (1 - stats.effectivePct / 100);
+  const offset = circ * (1 - stats.windowPct / 100);
   const color = stats.effectivePct >= 85 ? '#ef4444' : (stats.effectivePct >= 70 ? '#f59e0b' : '#94a3b8');
 
   if (ring) {
@@ -1527,21 +1574,99 @@ function updateComposerContextIndicator(conv) {
     ring.style.stroke = color;
   }
   if (miniPct) {
-    miniPct.textContent = `${stats.effectivePct}%`;
+    miniPct.textContent = `${Math.round(stats.windowPct)}%`;
     miniPct.style.color = stats.effectivePct >= 70 ? color : '';
   }
-  if (badgePct) badgePct.textContent = `${stats.effectivePct}%`;
+  if (badgePct) {
+    badgePct.textContent = `${stats.windowPct.toFixed(1)}%`;
+    badgePct.style.color = stats.effectivePct >= 70 ? color : 'var(--fg)';
+  }
   if (barFill) {
-    barFill.style.width = `${stats.effectivePct}%`;
+    barFill.style.width = `${stats.windowPct}%`;
     barFill.style.background = color;
   }
+  if (marker) {
+    if (stats.modelLimit > 0 && stats.autoBudget > 0 && stats.autoBudget < stats.modelLimit) {
+      const markerPct = Math.min(99, Math.max(2, (stats.autoBudget / stats.modelLimit) * 100));
+      marker.style.left = `${markerPct.toFixed(1)}%`;
+      marker.title = `Auto-compact threshold: ${formatCompactTok(stats.autoBudget)}`;
+      marker.classList.remove('hidden');
+    } else {
+      marker.classList.add('hidden');
+    }
+  }
   if (tokLabel) tokLabel.textContent = `${formatCompactTok(stats.tokens)} / ${formatCompactTok(stats.modelLimit)} tokens`;
-  if (budgetLabel) budgetLabel.textContent = `Auto @ ${formatCompactTok(stats.autoBudget)}`;
+  if (budgetLabel) budgetLabel.textContent = `Auto @ ${formatCompactTok(stats.autoBudget)} (${stats.effectivePct}%)`;
+  if (cliffLabel) {
+    if (stats.cliffTokens > 0) {
+      const overCliff = stats.tokens >= stats.cliffTokens;
+      cliffLabel.textContent = overCliff
+        ? `Above ${formatCompactTok(stats.cliffTokens)} pricing/quality cliff`
+        : `Safe below ${formatCompactTok(stats.cliffTokens)} cliff`;
+      cliffLabel.style.color = overCliff ? '#ef4444' : '#f59e0b';
+      cliffLabel.classList.remove('hidden');
+    } else {
+      cliffLabel.classList.add('hidden');
+    }
+  }
   if (btn) {
-    btn.title = `Context: ${formatCompactTok(stats.tokens)} / ${formatCompactTok(stats.autoBudget)} safe budget (${stats.effectivePct}%) — Click to compact`;
+    const cliffPart = stats.cliffTokens > 0 ? ` • Cliff ${formatCompactTok(stats.cliffTokens)}` : '';
+    btn.title = `Context: ${formatCompactTok(stats.tokens)} / ${formatCompactTok(stats.modelLimit)} (${stats.windowPct.toFixed(1)}%) • Auto @ ${formatCompactTok(stats.autoBudget)} (${stats.effectivePct}%)${cliffPart} — Click to compact`;
   }
 }
 window.updateComposerContextIndicator = updateComposerContextIndicator;
+
+async function syncComposerContextFromServer(conv) {
+  const targetConv = conv || getActiveConversation();
+  if (!targetConv || !targetConv.id || _contextTelemetryInFlight) return;
+  _contextTelemetryInFlight = true;
+  try {
+    const ctxUrl = `${API_BASE}/api/harness/context?conv_id=${encodeURIComponent(targetConv.id)}&model=${encodeURIComponent(state.selectedModel || '')}&workspace=${encodeURIComponent(state.activeWorkspace || '')}`;
+    const fetches = [fetch(ctxUrl, { cache: 'no-store' })];
+    if (typeof isAgentRunning !== 'undefined' && isAgentRunning) {
+      fetches.push(fetch(`${API_BASE}/api/harness/live`, { cache: 'no-store' }));
+    }
+    const [ctxResp, liveResp] = await Promise.all(fetches);
+    if (liveResp && liveResp.ok) {
+      const live = await liveResp.json().catch(() => null);
+      if (live && live.running) {
+        if (typeof live.context_tokens === 'number' && live.context_tokens > 0) {
+          state.liveContextTokens = live.context_tokens;
+          state.liveContextConvId = live.conv_id || targetConv.id;
+        }
+        if (typeof live.auto_compact_budget === 'number' && live.auto_compact_budget > 0) {
+          state.liveAutoCompactBudget = live.auto_compact_budget;
+        }
+        if (typeof live.cliff_tokens === 'number' && live.cliff_tokens > 0) {
+          state.liveCliffTokens = live.cliff_tokens;
+        }
+      }
+    }
+    if (ctxResp && ctxResp.ok) {
+      const data = await ctxResp.json().catch(() => null);
+      if (data) {
+        const srvTokens = Number(data.context_tokens ?? data.total_context_tokens ?? 0);
+        const srvLimit = Number(data.context_limit ?? 0);
+        const srvAutoBudget = Number(data.auto_compact_budget ?? data.auto_compact_tokens ?? 0);
+        const srvCliff = Number(data.cliff_tokens ?? data.pricing_cliff_tokens ?? 0);
+        state.contextTelemetry = {
+          convId: targetConv.id,
+          model: state.selectedModel || '',
+          tokens: srvTokens,
+          modelLimit: srvLimit,
+          autoBudget: srvAutoBudget,
+          cliffTokens: srvCliff,
+          updatedAt: Date.now()
+        };
+      }
+    }
+    updateComposerContextIndicator(getActiveConversation());
+  } catch (_) {
+  } finally {
+    _contextTelemetryInFlight = false;
+  }
+}
+window.syncComposerContextFromServer = syncComposerContextFromServer;
 
 function toggleComposerContextPopover(e) {
   if (e) e.stopPropagation();
@@ -1550,7 +1675,9 @@ function toggleComposerContextPopover(e) {
   const willOpen = pop.classList.contains('hidden');
   pop.classList.toggle('hidden', !willOpen);
   if (willOpen) {
-    updateComposerContextIndicator(getActiveConversation());
+    const activeConv = getActiveConversation();
+    updateComposerContextIndicator(activeConv);
+    syncComposerContextFromServer(activeConv);
     const mainChk = document.getElementById('settings-enable-compaction');
     const popChk = document.getElementById('composer-auto-compact-toggle');
     if (mainChk && popChk) popChk.checked = mainChk.checked;
@@ -1689,11 +1816,63 @@ window.cancelBackgroundTask = cancelBackgroundTask;
 setInterval(pollBackgroundTasks, 4000);
 setTimeout(pollBackgroundTasks, 1200);
 
-// Route clicked http(s) links in chat messages into Unjess's built-in Sidebar Browser
+// Single delegated click listener for chat & subagent feeds:
+//   - [data-unjess-file], file://, and mangled same-origin local file links -> Files Inspector tab
+//   - genuine http(s):// links -> Sidebar Browser
 document.addEventListener('click', (e) => {
-  const anchor = e.target && e.target.closest ? e.target.closest('#messages-container a[href]') : null;
+  const anchor = e.target && e.target.closest
+    ? e.target.closest('#messages-container a, #subagent-transcript-feed a')
+    : null;
   if (!anchor) return;
+
+  if (anchor.hasAttribute('data-unjess-file')) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (anchor.getAttribute('data-unjess-unc') === '1') {
+      if (typeof showToast === 'function') {
+        showToast('UNC network paths cannot be opened from Unjess.', 'error');
+      }
+      return;
+    }
+    const filePath = (anchor.getAttribute('data-unjess-file') || '').trim();
+    if (!filePath) return;
+    const line = parseInt(anchor.getAttribute('data-unjess-line') || '0', 10) || 0;
+    const lineEnd = parseInt(anchor.getAttribute('data-unjess-line-end') || '0', 10) || line;
+    if (typeof openFileInSidebar === 'function') {
+      openFileInSidebar(filePath, { line, lineEnd });
+    } else if (typeof openFileViewer === 'function') {
+      openFileViewer(filePath, { line, lineEnd });
+    }
+    return;
+  }
+
   const href = (anchor.getAttribute('href') || '').trim();
+  if (!href || href === '#' || /^data:/i.test(href)) return;
+  if (/^(javascript|vbscript):/i.test(href)) {
+    e.preventDefault();
+    return;
+  }
+
+  const localInfo = (typeof classifyLocalFileReference === 'function')
+    ? classifyLocalFileReference(href, { allowRelative: true })
+    : null;
+  if (localInfo && localInfo.isLocal) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (localInfo.isUnc) {
+      if (typeof showToast === 'function') {
+        showToast('UNC network paths cannot be opened from Unjess.', 'error');
+      }
+      return;
+    }
+    if (typeof openFileInSidebar === 'function') {
+      openFileInSidebar(localInfo.path, { line: localInfo.line, lineEnd: localInfo.lineEnd });
+    } else if (typeof openFileViewer === 'function') {
+      openFileViewer(localInfo.path, { line: localInfo.line, lineEnd: localInfo.lineEnd });
+    }
+    return;
+  }
+
   if (!/^https?:\/\//i.test(href)) return;
   e.preventDefault();
   e.stopPropagation();
@@ -1762,9 +1941,11 @@ state.inspectorView = state.inspectorView || 'diffs';
 function toggleInspectorView(forceView) {
   const diffsPanel = document.getElementById('inspector-diffs-panel');
   const browserPanel = document.getElementById('inspector-browser-panel');
+  const filesPanel = document.getElementById('inspector-files-panel');
   const controlsPanel = document.getElementById('inspector-controls-panel');
   const tabDiffs = document.getElementById('inspector-tab-diffs');
   const tabBrowser = document.getElementById('inspector-tab-browser');
+  const tabFiles = document.getElementById('inspector-tab-files');
   const headerTitle = document.getElementById('inspector-header-title');
   if (!diffsPanel) return;
 
@@ -1773,31 +1954,39 @@ function toggleInspectorView(forceView) {
     if (state.inspectorView === 'diffs' && !forceView) nextView = 'browser';
     else nextView = 'diffs';
   }
+  if (nextView !== 'diffs' && nextView !== 'browser' && nextView !== 'files') {
+    nextView = 'diffs';
+  }
   state.inspectorView = nextView;
 
   diffsPanel.classList.toggle('hidden', nextView !== 'diffs');
   if (browserPanel) browserPanel.classList.toggle('hidden', nextView !== 'browser');
+  if (filesPanel) filesPanel.classList.toggle('hidden', nextView !== 'files');
   if (controlsPanel) controlsPanel.classList.add('hidden');
 
-  const activeCls = 'flex-1 px-2 py-1 rounded-md bg-unjessCard text-white font-semibold transition flex items-center justify-center space-x-1 truncate border border-white/10';
-  const idleCls = 'flex-1 px-2 py-1 rounded-md text-zinc-400 hover:text-white transition flex items-center justify-center space-x-1 truncate';
+  const activeCls = 'flex-1 min-w-0 px-1.5 py-1 rounded-md bg-unjessCard text-white font-semibold transition flex items-center justify-center space-x-1 truncate border border-white/10';
+  const idleCls = 'flex-1 min-w-0 px-1.5 py-1 rounded-md text-zinc-400 hover:text-white transition flex items-center justify-center space-x-1 truncate';
   if (tabDiffs) tabDiffs.className = nextView === 'diffs' ? activeCls : idleCls;
   if (tabBrowser) tabBrowser.className = nextView === 'browser' ? activeCls : idleCls;
+  if (tabFiles) tabFiles.className = nextView === 'files' ? activeCls : idleCls;
 
   if (headerTitle) {
-    headerTitle.textContent = nextView === 'browser' ? 'Sidebar Browser' : 'Changes & Diffs';
+    headerTitle.textContent = nextView === 'browser'
+      ? 'Sidebar Browser'
+      : (nextView === 'files' ? 'File Inspector' : 'Changes & Diffs');
   }
 
-  // Widen right inspector comfortably when opening Sidebar Browser so sites render naturally
-  if (nextView === 'browser' && window.innerWidth >= 1024) {
-    if (!state.rightInspectorWidth || state.rightInspectorWidth < 430) {
+  // Widen right inspector comfortably when opening Sidebar Browser or File Inspector
+  if ((nextView === 'browser' || nextView === 'files') && window.innerWidth >= 1024) {
+    const minW = nextView === 'browser' ? 430 : 420;
+    if (!state.rightInspectorWidth || state.rightInspectorWidth < minW) {
       state.rightInspectorWidth = Math.min(480, Math.floor(window.innerWidth * 0.42));
       const rightInspector = document.getElementById('right-inspector');
       if (rightInspector && state.rightInspectorOpen && !state.isSubagentSplitOpen) {
         rightInspector.style.width = state.rightInspectorWidth + 'px';
       }
     }
-    if (typeof ensureInitialBrowserLoaded === 'function') {
+    if (nextView === 'browser' && typeof ensureInitialBrowserLoaded === 'function') {
       ensureInitialBrowserLoaded();
     }
   }

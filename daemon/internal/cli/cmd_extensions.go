@@ -49,10 +49,7 @@ func handleWorkflows(sess *CommandSession, args string) (handled bool, prompt st
 				fmt.Printf("     %s\n", desc)
 			}
 			if promptText != "" && promptText != "<nil>" {
-				preview := promptText
-				if len(preview) > 100 {
-					preview = preview[:97] + "..."
-				}
+				preview := TruncateRunes(promptText, 100)
 				fmt.Printf("     %sPrompt: %s%s\n", ColorDim, preview, ColorReset)
 			}
 		}
@@ -237,10 +234,7 @@ func handleSubagents(ctx context.Context, sess *CommandSession, cmdName, args st
 			if t, ok := r["turns"].([]any); ok {
 				turns = len(t)
 			}
-			task := fmt.Sprint(r["task"])
-			if len(task) > 60 {
-				task = task[:57] + "..."
-			}
+			task := TruncateRunes(fmt.Sprint(r["task"]), 60)
 
 			statusColor := ColorCyan
 			switch status {
@@ -431,7 +425,7 @@ func handleSkills(sess *CommandSession, args string) {
 		if err != nil {
 			PrintError(fmt.Sprintf("Skill installation failed: %v", err))
 		} else {
-			PrintSuccess(fmt.Sprintf("Skill installed successfully: %v", res["name"]))
+			PrintSuccess(fmt.Sprintf("Skill installed successfully: %s", formatInstalledSkillsResponse(res)))
 		}
 		return
 	}
@@ -452,6 +446,81 @@ func handleSkills(sess *CommandSession, args string) {
 	}
 
 	PrintWarn("Usage: /skills [list|install <github_url>|delete <name>]")
+}
+
+// handleSkillsOrActivate handles /skill and /skills: subcommands (list/install/delete)
+// execute directly, while `/skill <name>` activates an installed skill as a prompt.
+func handleSkillsOrActivate(sess *CommandSession, args string) string {
+	parts := strings.Fields(strings.TrimSpace(args))
+	if len(parts) == 0 {
+		handleSkills(sess, "")
+		return ""
+	}
+	sub := strings.ToLower(parts[0])
+	switch sub {
+	case "list", "install", "delete", "remove":
+		handleSkills(sess, args)
+		return ""
+	default:
+		skillName := strings.TrimSpace(args)
+		PrintInfo(fmt.Sprintf("Activating skill: %s", skillName))
+		return fmt.Sprintf("Activate and execute skill: %s", skillName)
+	}
+}
+
+// formatInstalledSkillsResponse extracts the installed skill name(s) from the map
+// returned by skills.InstallFromGitHub (keys: "installed", "skill", "skills").
+func formatInstalledSkillsResponse(res map[string]any) string {
+	if res == nil {
+		return "unknown"
+	}
+	if installed, ok := res["installed"].([]string); ok && len(installed) > 0 {
+		return strings.Join(installed, ", ")
+	}
+	if installedAny, ok := res["installed"].([]any); ok && len(installedAny) > 0 {
+		names := make([]string, 0, len(installedAny))
+		for _, item := range installedAny {
+			if s := strings.TrimSpace(fmt.Sprint(item)); s != "" && s != "<nil>" {
+				names = append(names, s)
+			}
+		}
+		if len(names) > 0 {
+			return strings.Join(names, ", ")
+		}
+	}
+	if primary, ok := res["skill"].(map[string]any); ok {
+		if n := strings.TrimSpace(fmt.Sprint(primary["name"])); n != "" && n != "<nil>" {
+			return n
+		}
+	}
+	if list, ok := res["skills"].([]map[string]any); ok && len(list) > 0 {
+		names := make([]string, 0, len(list))
+		for _, sk := range list {
+			if n := strings.TrimSpace(fmt.Sprint(sk["name"])); n != "" && n != "<nil>" {
+				names = append(names, n)
+			}
+		}
+		if len(names) > 0 {
+			return strings.Join(names, ", ")
+		}
+	}
+	if listAny, ok := res["skills"].([]any); ok && len(listAny) > 0 {
+		names := make([]string, 0, len(listAny))
+		for _, item := range listAny {
+			if sk, ok := item.(map[string]any); ok {
+				if n := strings.TrimSpace(fmt.Sprint(sk["name"])); n != "" && n != "<nil>" {
+					names = append(names, n)
+				}
+			}
+		}
+		if len(names) > 0 {
+			return strings.Join(names, ", ")
+		}
+	}
+	if n, ok := res["name"].(string); ok && strings.TrimSpace(n) != "" {
+		return strings.TrimSpace(n)
+	}
+	return "installed"
 }
 
 func handleMemory(sess *CommandSession, args string) {
@@ -520,10 +589,7 @@ func handleMemory(sess *CommandSession, args string) {
 			wsTag = fmt.Sprintf(" %s[ws: %s]%s", ColorDim, filepath.Base(m.Workspace), ColorReset)
 		}
 		fmt.Printf("  %s%s[%s]%s %s(%s)%s%s\n", ColorBold, ColorCyanBright, m.Key, ColorReset, ColorDim, m.Category, ColorReset, wsTag)
-		preview := m.Content
-		if len(preview) > 120 {
-			preview = preview[:117] + "..."
-		}
+		preview := TruncateRunes(m.Content, 120)
 		fmt.Printf("     %s\n", preview)
 	}
 	fmt.Println()
@@ -674,19 +740,13 @@ func handleBrowser(ctx context.Context, sess *CommandSession, args string) {
 		}
 		for i := 0; i < maxElem; i++ {
 			el := res.Elements[i]
-			textPreview := el.Text
-			if len(textPreview) > 40 {
-				textPreview = textPreview[:37] + "..."
-			}
+			textPreview := TruncateRunes(el.Text, 40)
 			fmt.Printf("  [%d] <%s> %s\n", el.Index, el.Tag, textPreview)
 		}
 	}
 
 	if res.PageText != "" {
-		snippet := res.PageText
-		if len(snippet) > 300 {
-			snippet = snippet[:297] + "..."
-		}
+		snippet := TruncateRunes(res.PageText, 300)
 		fmt.Printf("\n%sPage Text Preview:%s\n%s\n", ColorDim, ColorReset, snippet)
 	}
 	fmt.Println()
@@ -727,10 +787,7 @@ func handleSchedule(ctx context.Context, sess *CommandSession, args string) {
 			fmt.Printf("  %s%s%-12s%s %s %s%-18s%s %s\n", ColorBold, ColorCyanBright, t.ID, ColorReset, statusStr, ColorYellow, t.CronExpression, ColorReset, t.Title)
 			fmt.Printf("     %sAction: %s | Next: %s | Last: %s (%s)%s\n", ColorDim, t.Action, nextRun, lastRun, t.LastStatus, ColorReset)
 			if t.Prompt != "" {
-				promptPrev := t.Prompt
-				if len(promptPrev) > 80 {
-					promptPrev = promptPrev[:77] + "..."
-				}
+				promptPrev := TruncateRunes(t.Prompt, 80)
 				fmt.Printf("     %sPrompt: %s%s\n", ColorDim, promptPrev, ColorReset)
 			}
 		}

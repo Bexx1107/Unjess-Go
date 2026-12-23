@@ -59,3 +59,262 @@
   background-color: var(--danger-bg-hover) !important;
 }
 
+/* ==========================================================================
+   Skills Update Controls, Conflict Diff Dialog & Link Repo Modal
+   ========================================================================== */
+.skill-dialog-sheet {
+  background-color: var(--pad);
+  color: var(--fg);
+  border-radius: 22px;
+  box-shadow: var(--raise);
+  border: 0;
+}
+.skill-dialog-btn-secondary {
+  padding: 7px 14px;
+  border-radius: 11px;
+  background: var(--well);
+  color: var(--fg-secondary);
+  border: 1px solid var(--divider);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.skill-dialog-btn-secondary:hover {
+  background: var(--pad-hover);
+  color: var(--fg);
+}
+.skill-dialog-btn-primary {
+  padding: 7px 14px;
+  border-radius: 11px;
+  background: var(--primary-bg);
+  color: var(--primary-fg);
+  box-shadow: var(--primary-raise);
+  border: 0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.skill-dialog-btn-danger {
+  padding: 7px 14px;
+  border-radius: 11px;
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  box-shadow: var(--raise-sm);
+  border: 0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.skill-dialog-btn-danger:hover {
+  background: var(--danger-bg-hover);
+}
+.skill-toolbar-btn {
+  background: var(--well);
+  color: var(--fg-secondary);
+  border: 1px solid var(--divider);
+}
+.skill-toolbar-btn:hover {
+  background: var(--pad-hover);
+  color: var(--fg);
+}
+.skill-toolbar-btn-primary {
+  background: var(--primary-bg);
+  color: var(--primary-fg);
+  box-shadow: var(--primary-raise);
+  border: 0;
+}
+.skill-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background: var(--well);
+  color: var(--fg-muted);
+  border: 1px solid var(--divider);
+}
+.skill-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  border: 1px solid transparent;
+}
+.skill-status-pill.is-ok {
+  background: rgba(34, 197, 94, 0.12);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.25);
+}
+html.light .skill-status-pill.is-ok {
+  background: #dfeee5;
+  color: #1c6141;
+  border-color: rgba(28, 97, 65, 0.2);
+}
+.skill-status-pill.is-update {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.32);
+}
+html.light .skill-status-pill.is-update {
+  background: #e1ecf3;
+  color: #1b5578;
+  border-color: rgba(27, 85, 120, 0.24);
+}
+.skill-status-pill.is-warn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.32);
+}
+html.light .skill-status-pill.is-warn {
+  background: #f4eadc;
+  color: #8a5418;
+  border-color: rgba(138, 84, 24, 0.22);
+}
+.skill-status-pill.is-danger {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  border-color: rgba(238, 130, 122, 0.35);
+}
+.btn-update-skill {
+  background: var(--well);
+  color: var(--fg-secondary);
+  border: 1px solid var(--divider);
+  cursor: pointer;
+}
+.btn-update-skill:hover {
+  background: var(--pad-hover);
+  color: var(--fg);
+}
+.btn-update-skill.is-highlighted {
+  background: var(--primary-bg);
+  color: var(--primary-fg);
+  border-color: transparent;
+  box-shadow: var(--raise-sm);
+}
+.skill-origin-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--well);
+  color: var(--fg-secondary);
+  box-shadow: var(--recess);
+  font-size: 11px;
+}
+.skill-diff-file-list {
+  background: var(--well);
+  box-shadow: var(--recess);
+  border-radius: 12px;
+  padding: 6px 10px;
+  max-height: 150px;
+  overflow-y: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+}
+.skill-diff-file-row {
+  padding: 2px 0;
+  color: var(--fg);
+  word-break: break-all;
+}
+.skill-scripts-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.34);
+}
+html.light .skill-scripts-warning {
+  background: #f4eadc;
+  color: #8a5418;
+  border-color: rgba(138, 84, 24, 0.25);
+}
+
+/* MCP Lazy / Eager Toggle Pill */
+.mcp-mode-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+  border: 1px solid var(--divider);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.mcp-mode-pill.is-lazy {
+  background: rgba(34, 197, 94, 0.12);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.28);
+}
+html.light .mcp-mode-pill.is-lazy {
+  background: #dfeee5;
+  color: #1c6141;
+  border-color: rgba(28, 97, 65, 0.22);
+}
+.mcp-mode-pill.is-eager {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.34);
+}
+html.light .mcp-mode-pill.is-eager {
+  background: #f4eadc;
+  color: #8a5418;
+  border-color: rgba(138, 84, 24, 0.25);
+}
+
+/* Updates: Version History, Pinned Banner & Rollback Panel */
+.rollback-pinned-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  font-size: 12px;
+}
+html.light .rollback-pinned-banner {
+  background: #f4eadc;
+  color: #8a5418;
+  border-color: rgba(138, 84, 24, 0.24);
+}
+.rollback-release-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: var(--well);
+  box-shadow: var(--recess);
+}
+.rollback-release-btn {
+  padding: 5px 11px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--pad);
+  color: var(--fg);
+  box-shadow: var(--raise-sm);
+  border: 0;
+  cursor: pointer;
+}
+.rollback-release-btn:hover:not(:disabled) {
+  background: var(--pad-hover);
+}
+.rollback-release-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+

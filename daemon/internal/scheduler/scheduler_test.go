@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -251,5 +253,193 @@ func TestScheduler_CRUDAndRun(t *testing.T) {
 	}
 	if len(s2.ListTasks()) != 0 {
 		t.Errorf("expected 0 tasks after deletion")
+	}
+}
+
+func TestStandardCronSchedule_VixieDOMDOWOrSemantics(t *testing.T) {
+	// "0 9 15 * 1": 09:00 on the 15th of the month OR every Monday (weekday 1).
+	sched, err := ParseSchedule("0 9 15 * 1")
+	if err != nil {
+		t.Fatalf("ParseSchedule failed: %v", err)
+	}
+
+	// 2026-12-15 is a Tuesday (Matches DOM=15, does NOT match DOW=Monday) -> MUST match (OR).
+	domOnly := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	if domOnly.Weekday() != time.Tuesday {
+		t.Fatalf("sanity check failed: 2026-12-15 is %v", domOnly.Weekday())
+	}
+	if !sched.Matches(domOnly) {
+		t.Errorf("expected Vixie OR match on DOM-only date %v", domOnly)
+	}
+
+	// 2026-12-14 is a Monday (Matches DOW=Monday, does NOT match DOM=15) -> MUST match (OR).
+	dowOnly := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	if dowOnly.Weekday() != time.Monday {
+		t.Fatalf("sanity check failed: 2026-12-14 is %v", dowOnly.Weekday())
+	}
+	if !sched.Matches(dowOnly) {
+		t.Errorf("expected Vixie OR match on DOW-only date %v", dowOnly)
+	}
+
+	// 2026-12-16 is a Wednesday (neither 15th nor Monday) -> MUST NOT match.
+	neither := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
+	if sched.Matches(neither) {
+		t.Errorf("expected no match on %v (neither 15th nor Monday)", neither)
+	}
+
+	// Next() starting Sunday 2026-12-13 10:00 should pick Monday 2026-12-14 09:00, not wait for a Monday the 15th.
+	from := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	gotNext := sched.Next(from)
+	wantNext := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	if !gotNext.Equal(wantNext) {
+		t.Errorf("expected Next=%v, got %v", wantNext, gotNext)
+	}
+
+	// Only DOW restricted: "0 9 * * 1" must NOT match Tuesday 15th.
+	dowOnlySched, _ := ParseSchedule("0 9 * * 1")
+	if dowOnlySched.Matches(domOnly) {
+		t.Errorf("expected DOW-only schedule not to match Tuesday 15th")
+	}
+	if !dowOnlySched.Matches(dowOnly) {
+		t.Errorf("expected DOW-only schedule to match Monday 14th")
+	}
+
+	// Only DOM restricted: "0 9 15 * *" must NOT match Monday 14th.
+	domOnlySched, _ := ParseSchedule("0 9 15 * *")
+	if domOnlySched.Matches(dowOnly) {
+		t.Errorf("expected DOM-only schedule not to match Monday 14th")
+	}
+	if !domOnlySched.Matches(domOnly) {
+		t.Errorf("expected DOM-only schedule to match Tuesday 15th")
+	}
+}
+
+func TestScheduler_InFlightPreventsOverlapForkBomb(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "schedules.json")
+
+	var activeCount int32
+	var maxConcurrent int32
+	var totalRuns int32
+	started := make(chan struct{}, 5)
+	release := make(chan struct{})
+
+	execFn := TaskExecutorFunc(func(ctx context.Context, task *ScheduledTask) (string, error) {
+		cur := atomic.AddInt32(&activeCount, 1)
+		defer atomic.AddInt32(&activeCount, -1)
+		for {
+			prev := atomic.LoadInt32(&maxConcurrent)
+			if cur <= prev || atomic.CompareAndSwapInt32(&maxConcurrent, prev, cur) {
+				break
+			}
+		}
+		atomic.AddInt32(&totalRuns, 1)
+		started <- struct{}{}
+		select {
+		case <-release:
+			return "done", nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	})
+
+	s := NewScheduler(storePath, execFn)
+	created, err := s.AddTask(ScheduledTask{
+		Title:          "Slow Task",
+		CronExpression: "every 1m",
+		Action:         "watchdog",
+		Enabled:        true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Force NextRunAt to the past so multiple consecutive ticks see it as due.
+	past := time.Now().Add(-5 * time.Minute)
+	s.mu.Lock()
+	s.tasks[created.ID].NextRunAt = &past
+	s.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Fire 5 overlapping scheduler ticks rapidly.
+	s.checkAndTriggerPendingTasks(ctx, time.Now())
+	<-started
+
+	for i := 0; i < 4; i++ {
+		// Even if something reset NextRunAt to past while still running, inFlight blocks re-entry.
+		s.mu.Lock()
+		p := time.Now().Add(-1 * time.Minute)
+		s.tasks[created.ID].NextRunAt = &p
+		s.mu.Unlock()
+		s.checkAndTriggerPendingTasks(ctx, time.Now())
+	}
+
+	// Manual RunTaskNow while in flight must also be rejected.
+	if _, err := s.RunTaskNow(ctx, created.ID); err == nil {
+		t.Errorf("expected RunTaskNow to reject overlapping execution while task is in flight")
+	}
+
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		s.mu.RLock()
+		stillRunning := s.inFlight[created.ID]
+		s.mu.RUnlock()
+		if !stillRunning {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if got := atomic.LoadInt32(&maxConcurrent); got != 1 {
+		t.Errorf("expected max concurrent runs == 1, got %d", got)
+	}
+	if got := atomic.LoadInt32(&totalRuns); got != 1 {
+		t.Errorf("expected total runs == 1 across overlapping ticks, got %d", got)
+	}
+
+	// After completion, inFlight is cleared so a subsequent RunTaskNow succeeds.
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-started
+	}()
+	if _, err := s.RunTaskNow(ctx, created.ID); err != nil {
+		t.Fatalf("expected subsequent RunTaskNow after completion to succeed, got: %v", err)
+	}
+	wg.Wait()
+}
+
+func TestScheduler_ContextCancellationSkipsTrigger(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "schedules.json")
+	var runs int32
+	s := NewScheduler(storePath, TaskExecutorFunc(func(ctx context.Context, task *ScheduledTask) (string, error) {
+		atomic.AddInt32(&runs, 1)
+		return "ok", nil
+	}))
+	created, err := s.AddTask(ScheduledTask{
+		Title:          "Cancel Test",
+		CronExpression: "every 1m",
+		Enabled:        true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-5 * time.Minute)
+	s.mu.Lock()
+	s.tasks[created.ID].NextRunAt = &past
+	s.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	s.checkAndTriggerPendingTasks(ctx, time.Now())
+	if _, err := s.RunTaskNow(ctx, created.ID); !errors.Is(err, context.Canceled) {
+		t.Errorf("expected context.Canceled from RunTaskNow with cancelled ctx, got %v", err)
+	}
+	if got := atomic.LoadInt32(&runs); got != 0 {
+		t.Errorf("expected 0 runs after ctx cancellation, got %d", got)
 	}
 }

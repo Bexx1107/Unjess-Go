@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -189,7 +190,36 @@ func saveCustomToolsLocked(tools []CustomTool) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0644)
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tools-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmpPath, 0644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 // DeleteCustomTool removes a tool from tools.json and deletes its script or binary file.
@@ -317,6 +347,10 @@ func CustomToolDefinitions() []map[string]any {
 		return []map[string]any{}
 	}
 
+	sort.Slice(tools, func(i, j int) bool {
+		return tools[i].Name < tools[j].Name
+	})
+
 	defs := make([]map[string]any, 0, len(tools))
 	for _, t := range tools {
 		params := t.Parameters
@@ -327,7 +361,10 @@ func CustomToolDefinitions() []map[string]any {
 			}
 		}
 		defs = append(defs, map[string]any{
-			"type": "function",
+			"type":        "function",
+			"name":        t.Name,
+			"description": t.Description,
+			"parameters":  params,
 			"function": map[string]any{
 				"name":        t.Name,
 				"description": t.Description,

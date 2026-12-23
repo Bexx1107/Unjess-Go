@@ -3,27 +3,139 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
+	"syscall"
 	"time"
 	"unjess-daemon/internal/frontier"
 )
 
+const (
+	maxWebProxyHTMLBytes  = 10 * 1024 * 1024
+	maxWebProxyAssetBytes = 25 * 1024 * 1024
+	maxWebProxyRedirects  = 5
+)
+
+var errSSRFBlocked = errors.New("blocked by SSRF protection")
+
+func isBlockedProxyIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		ip = ip4
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() ||
+		ip.IsInterfaceLocalMulticast() {
+		return true
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		if ip4[0] == 0 {
+			return true
+		}
+		// CGNAT / Tailscale 100.64.0.0/10
+		if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+			return true
+		}
+		// Benchmarking 198.18.0.0/15
+		if ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19) {
+			return true
+		}
+		return false
+	}
+	// IPv6 ULA fc00::/7
+	if ip6 := ip.To16(); ip6 != nil && (ip6[0]&0xfe) == 0xfc {
+		return true
+	}
+	return false
+}
+
+func validateProxyURL(u *url.URL) error {
+	if u == nil {
+		return fmt.Errorf("%w: empty URL", errSSRFBlocked)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("%w: unsupported scheme %q", errSSRFBlocked, u.Scheme)
+	}
+	host := strings.ToLower(strings.Trim(u.Hostname(), "[]"))
+	if host == "" {
+		return fmt.Errorf("%w: missing hostname", errSSRFBlocked)
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") ||
+		host == "metadata.google.internal" || host == "metadata.goog" {
+		return fmt.Errorf("%w: forbidden host %q", errSSRFBlocked, host)
+	}
+	if ip := net.ParseIP(host); ip != nil && isBlockedProxyIP(ip) {
+		return fmt.Errorf("%w: forbidden IP %s", errSSRFBlocked, ip.String())
+	}
+	return nil
+}
+
+func newSSRFProtectedProxyClient() *http.Client {
+	dialer := &net.Dialer{
+		Timeout:   10 * time.Second,
+		KeepAlive: 30 * time.Second,
+		Control: func(network, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return fmt.Errorf("%w: invalid dial address", errSSRFBlocked)
+			}
+			ip := net.ParseIP(strings.Trim(host, "[]"))
+			if isBlockedProxyIP(ip) {
+				return fmt.Errorf("%w: forbidden destination IP %s", errSSRFBlocked, host)
+			}
+			return nil
+		},
+	}
+	transport := &http.Transport{
+		Proxy:               nil,
+		DialContext:         dialer.DialContext,
+		TLSHandshakeTimeout: 10 * time.Second,
+		MaxIdleConns:        16,
+		IdleConnTimeout:     30 * time.Second,
+	}
+	return &http.Client{
+		Timeout:   20 * time.Second,
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= maxWebProxyRedirects {
+				return fmt.Errorf("too many redirects (max %d)", maxWebProxyRedirects)
+			}
+			return validateProxyURL(req.URL)
+		},
+	}
+}
+
 // handleWebProxy proxies external websites for iframe rendering, stripping X-Frame-Options
-// and CSP frame-ancestors, rewriting base href, and injecting a navigation bridge.
+// and CSP frame-ancestors, enforcing SSRF protection, bounding body reads, sandboxing the
+// proxied document into an opaque origin, and injecting a navigation bridge.
 func (s *Server) handleWebProxy(w http.ResponseWriter, r *http.Request) {
 	targetURL := strings.TrimSpace(r.URL.Query().Get("url"))
 	if targetURL == "" {
 		http.Error(w, "Missing 'url' query parameter", http.StatusBadRequest)
 		return
 	}
-	if !strings.HasPrefix(targetURL, "http://") && !strings.HasPrefix(targetURL, "https://") {
+	if !strings.Contains(targetURL, "://") {
 		targetURL = "https://" + targetURL
 	}
+	parsedURL, err := url.Parse(targetURL)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Invalid target URL: %v", err), http.StatusBadRequest)
+		return
+	}
+	if err := validateProxyURL(parsedURL); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, targetURL, nil)
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, parsedURL.String(), nil)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Invalid target URL: %v", err), http.StatusBadRequest)
 		return
@@ -31,12 +143,17 @@ func (s *Server) handleWebProxy(w http.ResponseWriter, r *http.Request) {
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
 
-	client := &http.Client{
-		Timeout: 20 * time.Second,
+	client := s.webProxyClient
+	if client == nil {
+		client = newSSRFProtectedProxyClient()
 	}
 
 	resp, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, errSSRFBlocked) {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
 		http.Error(w, fmt.Sprintf("Failed to fetch target URL: %v", err), http.StatusBadGateway)
 		return
 	}
@@ -51,6 +168,9 @@ func (s *Server) handleWebProxy(w http.ResponseWriter, r *http.Request) {
 		"cross-origin-resource-policy":        true,
 		"content-length":                      true,
 		"content-encoding":                    true,
+		"set-cookie":                          true,
+		"set-cookie2":                         true,
+		"access-control-allow-origin":         true,
 	}
 
 	for k, vv := range resp.Header {
@@ -61,13 +181,19 @@ func (s *Server) handleWebProxy(w http.ResponseWriter, r *http.Request) {
 			w.Header().Add(k, v)
 		}
 	}
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// Isolate proxied content in an opaque origin so third-party scripts cannot hit Unjess APIs.
+	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups")
 
 	contentType := resp.Header.Get("Content-Type")
 	if strings.Contains(strings.ToLower(contentType), "text/html") {
-		bodyBytes, err := io.ReadAll(resp.Body)
+		bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxWebProxyHTMLBytes+1))
 		if err != nil {
 			http.Error(w, fmt.Sprintf("Failed to read response: %v", err), http.StatusBadGateway)
+			return
+		}
+		if len(bodyBytes) > maxWebProxyHTMLBytes {
+			http.Error(w, "Proxied HTML response exceeds maximum allowed size", http.StatusBadGateway)
 			return
 		}
 
@@ -146,7 +272,7 @@ func (s *Server) handleWebProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, maxWebProxyAssetBytes))
 }
 
 // handleBrowserAction executes interactive CDP browser automation actions.
@@ -191,6 +317,10 @@ func (s *Server) handleBrowserAction(w http.ResponseWriter, r *http.Request) {
 
 // handleRegisterNativeBrowserBridge registers the active Rust Desktop child WebView2 browser bridge.
 func (s *Server) handleRegisterNativeBrowserBridge(w http.ResponseWriter, r *http.Request) {
+	if !isLoopbackRemote(r) {
+		writeError(w, http.StatusForbidden, "Native bridge registration is restricted to loopback")
+		return
+	}
 	var body struct {
 		BridgeURL string `json:"bridge_url"`
 		Token     string `json:"token"`

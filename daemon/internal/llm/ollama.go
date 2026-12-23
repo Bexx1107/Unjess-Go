@@ -11,10 +11,39 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
-var contextExceededRegex = regexp.MustCompile(`(?:n_prompt_tokens["']?\s*:\s*(\d+)|request\s*\((\d+)\s*tokens\)\s*exceeds)`)
+var (
+	contextExceededRegex = regexp.MustCompile(`(?:n_prompt_tokens["']?\s*:\s*(\d+)|request\s*\((\d+)\s*tokens\)\s*exceeds)`)
+	ollamaNumCtxParamRe  = regexp.MustCompile(`(?m)^\s*PARAMETER\s+num_ctx\s+(\d+)\s*$`)
+
+	ollamaShowCacheMu sync.RWMutex
+	ollamaShowCache   = make(map[string]ollamaShowCacheEntry)
+)
+
+const (
+	ollamaShowCacheTTL         = 5 * time.Minute
+	ollamaShowNegativeCacheTTL = 60 * time.Second
+	defaultOllamaKeepAlive     = "15m"
+)
+
+// OllamaModelShow holds metadata discovered from POST /api/show.
+type OllamaModelShow struct {
+	ContextLength   int       `json:"context_length,omitempty"`
+	DefaultNumCtx   int       `json:"default_num_ctx,omitempty"`
+	ThinkingValues  []string  `json:"thinking_values,omitempty"`
+	ThinkingBool    bool      `json:"thinking_bool,omitempty"`
+	ThinkingDefault string    `json:"thinking_default,omitempty"`
+	Capabilities    []string  `json:"capabilities,omitempty"`
+	FetchedAt       time.Time `json:"fetched_at"`
+}
+
+type ollamaShowCacheEntry struct {
+	info      *OllamaModelShow
+	expiresAt time.Time
+}
 
 func extractExceededContextTokens(errText string) int {
 	matches := contextExceededRegex.FindStringSubmatch(errText)
@@ -28,6 +57,164 @@ func extractExceededContextTokens(errText string) int {
 		}
 	}
 	return 0
+}
+
+// FetchModelShow performs a cached POST /api/show lookup for context_length and thinking.values.
+func FetchModelShow(ctx context.Context, baseURL, apiKey, model string) (*OllamaModelShow, error) {
+	normBase := normalizeOllamaBaseURL(baseURL)
+	if normBase == "" || strings.TrimSpace(model) == "" {
+		return nil, nil
+	}
+	cacheKey := normBase + "::" + strings.TrimSpace(model)
+
+	now := time.Now()
+	ollamaShowCacheMu.RLock()
+	if entry, ok := ollamaShowCache[cacheKey]; ok && now.Before(entry.expiresAt) {
+		ollamaShowCacheMu.RUnlock()
+		return entry.info, nil
+	}
+	ollamaShowCacheMu.RUnlock()
+
+	reqBody, err := json.Marshal(map[string]any{"model": model})
+	if err != nil {
+		return nil, err
+	}
+	showCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(showCtx, "POST", normBase+"/api/show", bytes.NewReader(reqBody))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "Unjess-Daemon/1.0")
+	if apiKey != "" && apiKey != "ollama" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		ollamaShowCacheMu.Lock()
+		ollamaShowCache[cacheKey] = ollamaShowCacheEntry{info: nil, expiresAt: now.Add(ollamaShowNegativeCacheTTL)}
+		ollamaShowCacheMu.Unlock()
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		ollamaShowCacheMu.Lock()
+		ollamaShowCache[cacheKey] = ollamaShowCacheEntry{info: nil, expiresAt: now.Add(ollamaShowNegativeCacheTTL)}
+		ollamaShowCacheMu.Unlock()
+		return nil, fmt.Errorf("ollama /api/show returned %d", resp.StatusCode)
+	}
+
+	var raw struct {
+		ModelInfo    map[string]any `json:"model_info"`
+		Parameters   string         `json:"parameters"`
+		Capabilities []string       `json:"capabilities"`
+		Thinking     *struct {
+			Values  []any  `json:"values"`
+			Default string `json:"default"`
+		} `json:"thinking"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return nil, err
+	}
+
+	info := &OllamaModelShow{
+		Capabilities: raw.Capabilities,
+		FetchedAt:    now,
+	}
+
+	for k, v := range raw.ModelInfo {
+		if strings.HasSuffix(strings.ToLower(k), ".context_length") {
+			if f, ok := v.(float64); ok && int(f) > info.ContextLength {
+				info.ContextLength = int(f)
+			}
+		}
+	}
+	if m := ollamaNumCtxParamRe.FindStringSubmatch(raw.Parameters); len(m) == 2 {
+		if n, convErr := strconv.Atoi(m[1]); convErr == nil && n > 0 {
+			info.DefaultNumCtx = n
+		}
+	}
+	if raw.Thinking != nil {
+		info.ThinkingDefault = strings.ToLower(strings.TrimSpace(raw.Thinking.Default))
+		hasBool := false
+		for _, val := range raw.Thinking.Values {
+			switch tv := val.(type) {
+			case string:
+				s := strings.ToLower(strings.TrimSpace(tv))
+				if s != "" {
+					info.ThinkingValues = append(info.ThinkingValues, s)
+				}
+			case bool:
+				hasBool = true
+			}
+		}
+		if hasBool && len(info.ThinkingValues) == 0 {
+			info.ThinkingBool = true
+		}
+	}
+
+	ollamaShowCacheMu.Lock()
+	ollamaShowCache[cacheKey] = ollamaShowCacheEntry{info: info, expiresAt: now.Add(ollamaShowCacheTTL)}
+	ollamaShowCacheMu.Unlock()
+	return info, nil
+}
+
+// resolveOllamaThinkValue maps a canonical effort tier to Ollama's "think" JSON value
+// (bool or model-advertised string tier), respecting /api/show thinking.values when known.
+// Returns (value, shouldSet).
+func resolveOllamaThinkValue(effort string, show *OllamaModelShow) (any, bool) {
+	norm := NormalizeEffort(effort)
+	if norm == "auto" {
+		return nil, false
+	}
+	if norm == "none" {
+		return false, true
+	}
+
+	if show != nil && show.ThinkingBool && len(show.ThinkingValues) == 0 {
+		return true, true
+	}
+
+	// Preserve "medium" — do NOT flatten to "high"!
+	candidate := norm
+	switch candidate {
+	case "minimal":
+		candidate = "low"
+	case "xhigh":
+		candidate = "max"
+	}
+
+	if show == nil || len(show.ThinkingValues) == 0 {
+		return candidate, true
+	}
+
+	has := func(t string) bool {
+		for _, v := range show.ThinkingValues {
+			if v == t {
+				return true
+			}
+		}
+		return false
+	}
+	if has(candidate) {
+		return candidate, true
+	}
+	fallbacks := map[string][]string{
+		"max":    {"xhigh", "high", "medium", "low"},
+		"high":   {"medium", "max", "low"},
+		"medium": {"high", "low"},
+		"low":    {"medium", "high"},
+	}
+	for _, fb := range fallbacks[candidate] {
+		if has(fb) {
+			return fb, true
+		}
+	}
+	return true, true
 }
 
 func prepareOllamaMessages(opts ChatOptions) []map[string]any {
@@ -147,7 +334,6 @@ func streamOllama(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 		if baseURL == "" {
 			baseURL = getBaseURL(opts, "ollama-api", "https://ollama.com")
 		}
-		// If provider was left on ollama-api without any API key configured, route to local Ollama instead of failing 401 on ollama.com
 		if strings.TrimSpace(apiKey) == "" || apiKey == "ollama" {
 			localCandidate := opts.OllamaBaseURL
 			if localCandidate == "" {
@@ -162,7 +348,6 @@ func streamOllama(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 		if baseURL == "" {
 			baseURL = getBaseURL(opts, "ollama", "http://localhost:11434")
 		}
-		// Only attach Bearer key for non-loopback remote Ollama hosts; local Ollama daemon authenticates :cloud models itself
 		if !isLoopbackOllamaURL(baseURL) {
 			apiKey = getAPIKey(opts, "ollama", "OLLAMA_API_KEY")
 		}
@@ -173,9 +358,22 @@ func streamOllama(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 
 	preparedMessages := prepareOllamaMessages(opts)
 	preparedTools := prepareOllamaTools(opts.Tools)
-	numCtx := computeOllamaNumCtx(opts)
 
 	isCloudModel := opts.Provider == "ollama-api" || strings.HasSuffix(strings.ToLower(strings.TrimSpace(opts.Model)), ":cloud")
+
+	// Best-effort cached /api/show lookup for real context_length and thinking.values.
+	var showInfo *OllamaModelShow
+	if info, err := FetchModelShow(ctx, baseURL, apiKey, opts.Model); err == nil {
+		showInfo = info
+	}
+
+	// Respect discovered context_length (e.g. deepseek-v4.1-flash:1214 or large-context local models)
+	// instead of blindly clamping to 65536.
+	ctxCap := 65536
+	if showInfo != nil && showInfo.ContextLength > 0 {
+		ctxCap = showInfo.ContextLength
+	}
+	numCtx := computeOllamaNumCtxWithCap(opts, ctxCap)
 
 	buildPayload := func(currentCtx int) map[string]any {
 		optionsMap := map[string]any{}
@@ -195,15 +393,13 @@ func streamOllama(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 			"messages": preparedMessages,
 			"stream":   true,
 		}
-		effort := NormalizeEffort(opts.ReasoningEffort)
-		if effort == "none" {
-			payload["thinking"] = false
-		} else if effort == "max" {
-			payload["thinking"] = "max"
-		} else if effort == "low" {
-			payload["thinking"] = "low"
-		} else if effort == "high" || effort == "medium" {
-			payload["thinking"] = "high"
+		if thinkVal, ok := resolveOllamaThinkValue(opts.ReasoningEffort, showInfo); ok {
+			payload["think"] = thinkVal
+		}
+		if keepAlive := strings.TrimSpace(opts.KeepAlive); keepAlive != "" {
+			payload["keep_alive"] = keepAlive
+		} else if !isCloudModel {
+			payload["keep_alive"] = defaultOllamaKeepAlive
 		}
 		if len(optionsMap) > 0 {
 			payload["options"] = optionsMap
@@ -232,8 +428,6 @@ func streamOllama(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
-			// If a :cloud model failed to connect to local Ollama and an Ollama API key is available,
-			// transparently retry against OllamaAPIBaseURL (default https://ollama.com).
 			if opts.Provider != "ollama-api" && strings.HasSuffix(strings.ToLower(strings.TrimSpace(opts.Model)), ":cloud") {
 				cloudKey := getAPIKey(opts, "ollama-api", "OLLAMA_API_KEY")
 				if cloudKey != "" && cloudKey != "ollama" {
@@ -267,8 +461,6 @@ func streamOllama(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 		if resp.StatusCode != http.StatusOK {
 			errBytes, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
-			// If ollama-api returned 401 Unauthorized (e.g. stale provider selection or expired key) and local Ollama is running,
-			// transparently retry against the local Ollama daemon (which handles :cloud and local models natively).
 			if resp.StatusCode == http.StatusUnauthorized && strings.Contains(strings.ToLower(baseURL), "ollama.com") {
 				localBase := opts.OllamaBaseURL
 				if localBase == "" {
@@ -342,31 +534,38 @@ func streamOllama(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 			if newCtx < 16384 {
 				newCtx = 16384
 			}
-			if newCtx > 65536 {
-				newCtx = 65536
+			if newCtx > ctxCap {
+				newCtx = ctxCap
 			}
 
-			// Retry with enlarged context
 			resp, bodyBytes, err = sendReq(newCtx)
 			if err != nil {
 				return nil, err
 			}
 		} else {
-			return nil, fmt.Errorf("ollama API error (%d): %s", resp.StatusCode, errText)
+			return nil, &APIError{
+				Provider:   opts.Provider,
+				Model:      opts.Model,
+				StatusCode: resp.StatusCode,
+				Body:       errText,
+			}
 		}
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("ollama API error (%d): %s", resp.StatusCode, string(bodyBytes))
+		return nil, &APIError{
+			Provider:   opts.Provider,
+			Model:      opts.Model,
+			StatusCode: resp.StatusCode,
+			Body:       string(bodyBytes),
+		}
 	}
 	defer resp.Body.Close()
 
 	parser := NewThinkStreamParser(cb)
 	result := &ChatResult{}
 	scanner := bufio.NewScanner(resp.Body)
-	// Allow large tokens buffer
-	buf := make([]byte, 1024*1024)
-	scanner.Buffer(buf, 10*1024*1024)
+	scanner.Buffer(make([]byte, 1024*1024), 10*1024*1024)
 
 	type ollamaToolCallRaw struct {
 		ID       string `json:"id"`
@@ -388,8 +587,11 @@ func streamOllama(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 			Thinking  string              `json:"thinking"`
 			ToolCalls []ollamaToolCallRaw `json:"tool_calls"`
 		} `json:"message"`
-		PromptEvalCount int `json:"prompt_eval_count"`
-		EvalCount       int `json:"eval_count"`
+		PromptEvalCount       int   `json:"prompt_eval_count"`
+		PromptEvalCachedCount int   `json:"prompt_eval_cached_count"`
+		PromptEvalDuration    int64 `json:"prompt_eval_duration"`
+		EvalCount             int   `json:"eval_count"`
+		EvalDuration          int64 `json:"eval_duration"`
 	}
 
 	callSeq := 0
@@ -404,25 +606,19 @@ func streamOllama(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 			continue
 		}
 
-		// 1. Thinking from message.thinking
 		if chunk.Message.Thinking != "" {
 			parser.FeedThinking(chunk.Message.Thinking)
 		}
-
-		// 2. Content from message.content (with inline <think>...</think> extraction)
 		if chunk.Message.Content != "" {
 			parser.FeedContent(chunk.Message.Content)
 		}
 
-		// 3. Tool calls
 		if len(chunk.Message.ToolCalls) > 0 {
 			for _, tcRaw := range chunk.Message.ToolCalls {
 				args := make(map[string]any)
 				rawArgs := bytes.TrimSpace(tcRaw.Function.Arguments)
 				if len(rawArgs) > 0 {
-					// Try direct map unmarshal
 					if err := json.Unmarshal(rawArgs, &args); err != nil {
-						// Could be a JSON-encoded string
 						var strArgs string
 						if errStr := json.Unmarshal(rawArgs, &strArgs); errStr == nil {
 							if errMap := json.Unmarshal([]byte(strArgs), &args); errMap != nil {
@@ -448,10 +644,14 @@ func streamOllama(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*C
 			}
 		}
 
-		// 4. Token counts and stop reason on done
 		if chunk.Done {
 			result.InputTokens = chunk.PromptEvalCount
 			result.OutputTokens = chunk.EvalCount
+			if chunk.PromptEvalCachedCount > 0 {
+				result.CacheReadTokens = chunk.PromptEvalCachedCount
+			}
+			result.PromptEvalDurationNs = chunk.PromptEvalDuration
+			result.EvalDurationNs = chunk.EvalDuration
 			if chunk.DoneReason != "" {
 				result.StopReason = chunk.DoneReason
 			}

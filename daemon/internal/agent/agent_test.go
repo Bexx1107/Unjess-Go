@@ -1840,7 +1840,7 @@ func TestTransparentBookkeepingRepeatToolGuard(t *testing.T) {
 func TestTwoStageCompactionAndEightSectionCheckpoint(t *testing.T) {
 	// 1. Test Stage-1 Model-Free Pruner (4096 head + 1024 tail for >8192 char tool results when total > 100k)
 	// Create 3 older large tool outputs (40,000 chars each = 120,000 chars total, exceeding 100k Stage-1 threshold)
-	// plus 6 recent tool outputs so the first 3 are eligible for Stage-1 pruning.
+	// plus 12 recent tool outputs so the first 3 are eligible for Stage-1 pruning (keepRecentStage1 = 12).
 	bigOut := "HEAD_MARKER_" + strings.Repeat("M", 39970) + "_TAIL_MARKER"
 	msgs := []llm.Message{
 		{Role: "tool", ToolName: "run_command", Content: bigOut},
@@ -1852,6 +1852,12 @@ func TestTwoStageCompactionAndEightSectionCheckpoint(t *testing.T) {
 		{Role: "tool", ToolName: "read_file", Content: "recent 4"},
 		{Role: "tool", ToolName: "read_file", Content: "recent 5"},
 		{Role: "tool", ToolName: "read_file", Content: "recent 6"},
+		{Role: "tool", ToolName: "read_file", Content: "recent 7"},
+		{Role: "tool", ToolName: "read_file", Content: "recent 8"},
+		{Role: "tool", ToolName: "read_file", Content: "recent 9"},
+		{Role: "tool", ToolName: "read_file", Content: "recent 10"},
+		{Role: "tool", ToolName: "read_file", Content: "recent 11"},
+		{Role: "tool", ToolName: "read_file", Content: "recent 12"},
 	}
 
 	compactMessagesSmartly(msgs)
@@ -1978,39 +1984,44 @@ func TestTwoStageCompactionAndEightSectionCheckpoint(t *testing.T) {
 }
 
 func TestModelAwareCompactionBudgetsAndOverflowRecovery(t *testing.T) {
-	// 1. Model-aware budgets: DeepSeek V4.1 Flash compacts earlier (110k) to prevent context-rot hallucinations
+	// 1. Model-aware budgets backed strictly by modelreg
 	autoFlash, s1Flash, s2Flash := computeCompactionBudgets("deepseek-v4.1-flash:cloud", 0)
-	if autoFlash != 250000 {
-		t.Errorf("expected deepseek-v4.1-flash autoCompactTokens = 250000, got %d", autoFlash)
+	if autoFlash != 280000 {
+		t.Errorf("expected deepseek-v4.1-flash autoCompactTokens = 280000, got %d", autoFlash)
 	}
-	if s1Flash != 400000 || s2Flash != 600000 {
-		t.Errorf("expected deepseek-v4.1-flash pruning thresholds 400k/600k chars, got %d/%d", s1Flash, s2Flash)
+	if s1Flash != 616000 || s2Flash != 896000 {
+		t.Errorf("expected deepseek-v4.1-flash pruning thresholds 616k/896k chars, got %d/%d", s1Flash, s2Flash)
 	}
 
 	autoGemini, _, _ := computeCompactionBudgets("gemini-3.1-pro", 0)
-	if autoGemini != 250000 {
-		t.Errorf("expected gemini autoCompactTokens capped at 250000, got %d", autoGemini)
+	if autoGemini != 350000 {
+		t.Errorf("expected gemini autoCompactTokens = 350000, got %d", autoGemini)
 	}
 
 	autoClaude55, _, _ := computeCompactionBudgets("claude-sonnet-5-5", 0)
-	if autoClaude55 != 250000 {
-		t.Errorf("expected 1M Claude 5.5 autoCompactTokens capped at 250000, got %d", autoClaude55)
+	if autoClaude55 != 360000 {
+		t.Errorf("expected 1M Claude 5.5 autoCompactTokens = 360000, got %d", autoClaude55)
 	}
 
 	autoClaude, s1Claude, s2Claude := computeCompactionBudgets("claude-sonnet-4-6", 0)
-	if autoClaude != 130000 {
-		t.Errorf("expected 200k Claude 4.6 autoCompactTokens = 130000 (65%%), got %d", autoClaude)
+	if autoClaude != 360000 {
+		t.Errorf("expected 1M Claude 4.6 autoCompactTokens = 360000, got %d", autoClaude)
 	}
-	if s1Claude != 240000 || s2Claude != 360000 {
-		t.Errorf("expected 200k Claude 4.6 pruning thresholds 240k/360k chars, got %d/%d", s1Claude, s2Claude)
+	if s1Claude != 792000 || s2Claude != 1152000 {
+		t.Errorf("expected Claude 4.6 pruning thresholds 792k/1152k chars, got %d/%d", s1Claude, s2Claude)
+	}
+
+	autoAstra, _, _ := computeCompactionBudgets("gpt-6.3-astra", 0)
+	if autoAstra != 220000 {
+		t.Errorf("expected gpt-6.3-astra autoCompactTokens = 220000 (below 272K cliff), got %d", autoAstra)
 	}
 
 	autoSmall, s1Small, s2Small := computeCompactionBudgets("llama3.2:latest", 0)
 	if autoSmall != 21299 {
 		t.Errorf("expected 32768 model autoCompactTokens = 21299, got %d", autoSmall)
 	}
-	if s1Small != 100000 || s2Small != 160000 {
-		t.Errorf("expected small model baseline floor 100k/160k chars, got %d/%d", s1Small, s2Small)
+	if s1Small != 46857 || s2Small != 68156 {
+		t.Errorf("expected small model pruning thresholds 46857/68156 chars, got %d/%d", s1Small, s2Small)
 	}
 
 	// 2. Context overflow error detection across providers

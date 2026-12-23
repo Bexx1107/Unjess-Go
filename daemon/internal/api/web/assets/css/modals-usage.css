@@ -631,3 +631,131 @@ html.light #btn-bg-tasks:hover {
 html.light #bg-tasks-popover {
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.12);
 }
+
+/* ==========================================================================
+   Context Telemetry Badges, Auto-Compact/Cliff Markers & Warnings
+   ========================================================================== */
+.ctx-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1.4;
+  border: 1px solid var(--divider);
+  white-space: nowrap;
+}
+.ctx-badge-neutral {
+  background: var(--well);
+  color: var(--fg-secondary);
+}
+.ctx-badge-ok {
+  background: rgba(34, 197, 94, 0.12);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.28);
+}
+html.light .ctx-badge-ok {
+  background: #dfeee5;
+  color: #1c6141;
+  border-color: rgba(28, 97, 65, 0.22);
+}
+.ctx-badge-info {
+  background: rgba(56, 189, 248, 0.12);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.28);
+}
+html.light .ctx-badge-info {
+  background: #e1ecf3;
+  color: #1b5578;
+  border-color: rgba(27, 85, 120, 0.22);
+}
+.ctx-badge-warn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.32);
+}
+html.light .ctx-badge-warn {
+  background: #f4eadc;
+  color: #8a5418;
+  border-color: rgba(138, 84, 24, 0.24);
+}
+.ctx-badge-danger {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  border-color: rgba(238, 130, 122, 0.35);
+}
+.ctx-text-ok { color: #86efac; }
+.ctx-text-warn { color: #fcd34d; }
+.ctx-text-danger { color: var(--danger-fg); }
+html.light .ctx-text-ok { color: #1c6141; }
+html.light .ctx-text-warn { color: #8a5418; }
+html.light .ctx-text-danger { color: #a8352d; }
+
+.ctx-bar-ok { background: #22c55e; }
+.ctx-bar-warn { background: #f59e0b; }
+.ctx-bar-danger { background: #ef4444; }
+
+.ctx-auto-marker {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 2px;
+  background: rgba(252, 211, 77, 0.9);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  z-index: 2;
+  pointer-events: auto;
+}
+.ctx-cliff-marker {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 2px;
+  background: rgba(248, 113, 113, 0.95);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  z-index: 3;
+  pointer-events: auto;
+}
+.ctx-tile-tag {
+  font-size: 9px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--pad);
+  color: var(--fg-secondary);
+  border: 1px solid var(--divider);
+}
+.ctx-cliff-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 11px;
+  line-height: 1.45;
+  margin-top: 6px;
+  border: 1px solid var(--divider);
+}
+.ctx-cliff-banner.is-info {
+  background: var(--well);
+  color: var(--fg-secondary);
+}
+.ctx-cliff-banner.is-warn {
+  background: rgba(245, 158, 11, 0.12);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.32);
+}
+html.light .ctx-cliff-banner.is-warn {
+  background: #f4eadc;
+  color: #8a5418;
+  border-color: rgba(138, 84, 24, 0.24);
+}
+.ctx-cliff-banner.is-danger {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  border-color: rgba(238, 130, 122, 0.4);
+}
+#usage-context-modal .ctx-cliff-banner svg {
+  color: currentColor !important;
+  margin-top: 1px;
+}

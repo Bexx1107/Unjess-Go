@@ -14,7 +14,6 @@ import (
 	"unjess-daemon/internal/mcp"
 	"unjess-daemon/internal/security"
 	"unjess-daemon/internal/skills"
-	"unjess-daemon/internal/workspace"
 )
 
 func (t *ToolExecutor) executeMCPStatus(args map[string]any) (string, bool) {
@@ -125,7 +124,7 @@ func (t *ToolExecutor) executeASTEditSymbol(ctx context.Context, args map[string
 	}
 	newCode := getString(args, "new_code", "code", "replacement")
 
-	safePath, err := workspace.ResolveSafePath(t.WorkspacePath, relPath)
+	safePath, err := ResolveSafePath(t.WorkspacePath, relPath)
 	if err != nil {
 		return fmt.Sprintf("Error: %v", err), false
 	}
@@ -135,8 +134,17 @@ func (t *ToolExecutor) executeASTEditSymbol(ctx context.Context, args map[string
 	}
 	relSlash := filepath.ToSlash(rel)
 
+	if t.IsProtected(relPath) || t.IsProtected(safePath) || t.IsProtected(relSlash) {
+		return fmt.Sprintf("PermissionDenied: '%s' is locked by task specification. Modifying or overwriting this file is strictly forbidden.", relSlash), false
+	}
+
 	var oldContent string
 	if existingBytes, err := os.ReadFile(safePath); err == nil {
+		if t.EnforceReadBeforeEdit {
+			if freshErr := t.CheckFileFreshness(safePath, relSlash, existingBytes); freshErr != nil {
+				return freshErr.Error(), false
+			}
+		}
 		oldContent = string(existingBytes)
 	}
 
@@ -155,6 +163,8 @@ func (t *ToolExecutor) executeASTEditSymbol(ctx context.Context, args map[string
 	t.touchFile(relSlash, "modified", false)
 	t.recordDiff(relSlash, "modified", diffStr, adds, dels)
 	t.mu.Unlock()
+	t.MarkFileRead(safePath)
+	t.MarkFileRead(relSlash)
 
 	lintFeedback := codeintel.RunPostEditCheck(ctx, t.WorkspacePath, relSlash)
 

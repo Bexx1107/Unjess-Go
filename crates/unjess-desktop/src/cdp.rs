@@ -107,7 +107,7 @@ pub fn dispatch_key_sequence(proxy: &EventLoopProxy<UserEvent>, raw_key: &str) {
         down["text"] = serde_json::Value::String(text.to_string());
         down["unmodifiedText"] = serde_json::Value::String(text.to_string());
     }
-    let _ = proxy_cdp_call(proxy, "Input.dispatchKeyEvent", down, 2500);
+    let down_ok = proxy_cdp_call(proxy, "Input.dispatchKeyEvent", down, 2500).is_ok();
 
     let mut up = serde_json::json!({
         "type": "keyUp",
@@ -119,17 +119,21 @@ pub fn dispatch_key_sequence(proxy: &EventLoopProxy<UserEvent>, raw_key: &str) {
         up["text"] = serde_json::Value::String(text.to_string());
         up["unmodifiedText"] = serde_json::Value::String(text.to_string());
     }
-    let _ = proxy_cdp_call(proxy, "Input.dispatchKeyEvent", up, 2500);
+    let up_ok = proxy_cdp_call(proxy, "Input.dispatchKeyEvent", up, 2500).is_ok();
 
-    let key_json = serde_json::to_string(key).unwrap_or_else(|_| "\"Enter\"".to_string());
-    let code_json = serde_json::to_string(code).unwrap_or_else(|_| "\"Enter\"".to_string());
-    let js = format!(
-        r#"(() => {{
-            const target = document.activeElement || document.body;
-            if (!target) return;
-            target.dispatchEvent(new KeyboardEvent('keydown', {{ key: {key_json}, code: {code_json}, keyCode: {vkey}, which: {vkey}, bubbles: true }}));
-            target.dispatchEvent(new KeyboardEvent('keyup', {{ key: {key_json}, code: {code_json}, keyCode: {vkey}, which: {vkey}, bubbles: true }}));
-        }})()"#
-    );
-    let _ = proxy_eval_js(proxy, js, 2500);
+    // Only synthesize JS keyboard events if CDP dispatch failed; otherwise firing both
+    // triggers duplicate keydown handlers (e.g., double Enter form submissions).
+    if !(down_ok && up_ok) {
+        let key_json = serde_json::to_string(key).unwrap_or_else(|_| "\"Enter\"".to_string());
+        let code_json = serde_json::to_string(code).unwrap_or_else(|_| "\"Enter\"".to_string());
+        let js = format!(
+            r#"(() => {{
+                const target = document.activeElement || document.body;
+                if (!target) return;
+                target.dispatchEvent(new KeyboardEvent('keydown', {{ key: {key_json}, code: {code_json}, keyCode: {vkey}, which: {vkey}, bubbles: true }}));
+                target.dispatchEvent(new KeyboardEvent('keyup', {{ key: {key_json}, code: {code_json}, keyCode: {vkey}, which: {vkey}, bubbles: true }}));
+            }})()"#
+        );
+        let _ = proxy_eval_js(proxy, js, 2500);
+    }
 }

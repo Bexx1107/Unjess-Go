@@ -362,8 +362,8 @@ func coreFrontierAndSecurityToolDefinitions() []map[string]any {
 				"properties": map[string]any{
 					"action": map[string]any{
 						"type":        "string",
-						"enum":        []string{"navigate", "click", "type", "scroll", "press_key", "evaluate", "extract", "screenshot", "close"},
-						"description": "Browser action: navigate (load URL), click (click element by index or selector), type (fill text into element), scroll (scroll page), press_key (send keyboard key), evaluate (run JS), extract/screenshot (refresh DOM and capture annotated Set-of-Mark screenshot), close (terminate browser session).",
+						"enum":        []string{"navigate", "click", "type", "scroll", "press_key", "evaluate", "extract", "screenshot", "back", "forward", "reload", "clear_data", "close"},
+						"description": "Browser action: navigate (load URL), click (click element by index or selector), type (fill text into element), scroll (scroll page), press_key (send keyboard key), evaluate (run JS), extract/screenshot (refresh DOM and capture annotated Set-of-Mark screenshot), back/forward/reload (history navigation), clear_data (clear cookies/storage), close (terminate standalone browser session).",
 					},
 					"url": map[string]any{
 						"type":        "string",

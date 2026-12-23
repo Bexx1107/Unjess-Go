@@ -609,6 +609,10 @@ func TestOllamaVisionFallback(t *testing.T) {
 	attempt := 0
 	var finalMessages []map[string]any
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/chat" {
+			http.NotFound(w, r)
+			return
+		}
 		attempt++
 		var payload map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&payload)

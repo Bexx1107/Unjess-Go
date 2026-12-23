@@ -494,6 +494,10 @@ func FindSymbolCallers(wsPath, symbolName string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	realWs, err := evalSymlinksWithFallback(cleanWs)
+	if err != nil {
+		return "", err
+	}
 
 	wordRegex, err := regexp.Compile(`\b` + regexp.QuoteMeta(symbolName) + `\b`)
 	if err != nil {
@@ -509,7 +513,7 @@ func FindSymbolCallers(wsPath, symbolName string) (string, error) {
 	var definitions []matchLocation
 	var references []matchLocation
 
-	err = filepath.Walk(cleanWs, func(path string, info os.FileInfo, walkErr error) error {
+	err = filepath.Walk(realWs, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
 			return nil
 		}
@@ -519,19 +523,27 @@ func FindSymbolCallers(wsPath, symbolName string) (string, error) {
 			}
 			return nil
 		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil
+		}
 
 		ext := strings.ToLower(filepath.Ext(path))
 		if !isCodeFile(ext) {
 			return nil
 		}
 
-		rel, err := filepath.Rel(cleanWs, path)
+		safePath, safeErr := resolveSafePath(realWs, path)
+		if safeErr != nil {
+			return nil
+		}
+
+		rel, err := filepath.Rel(realWs, safePath)
 		if err != nil {
-			rel = path
+			return nil
 		}
 		rel = filepath.ToSlash(rel)
 
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(safePath)
 		if err != nil {
 			return nil
 		}
@@ -541,7 +553,7 @@ func FindSymbolCallers(wsPath, symbolName string) (string, error) {
 		}
 
 		// Extract symbols to distinguish definitions from calls
-		symbols, _ := ExtractSymbols(cleanWs, rel)
+		symbols, _ := ExtractSymbols(realWs, rel)
 		defLines := make(map[int]bool)
 		for _, s := range symbols {
 			if matchesSymbolName(s.Name, symbolName) {

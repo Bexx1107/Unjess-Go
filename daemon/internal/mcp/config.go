@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -43,7 +44,8 @@ type ServerConfig struct {
 	Args        []string          `json:"args"`
 	Cwd         string            `json:"cwd,omitempty"`
 	Env         map[string]string `json:"env"`
-	EagerTools  []string          `json:"eager_tools,omitempty"`
+	Eager       bool              `json:"eager,omitempty" yaml:"eager,omitempty"`
+	EagerTools  []string          `json:"eager_tools,omitempty" yaml:"eager_tools,omitempty"`
 	Enabled     bool              `json:"enabled"`
 	URL         string            `json:"url,omitempty"`
 	Headers     map[string]string `json:"headers,omitempty"`
@@ -192,7 +194,7 @@ func SaveMCPServerToPath(cfgPath string, cfg ServerConfig) error {
 
 	servers, err := LoadMCPConfigFromPath(cfgPath)
 	if err != nil {
-		servers = make(map[string]ServerConfig)
+		return fmt.Errorf("failed loading existing MCP config %s: %w", cfgPath, err)
 	}
 
 	// Normalize command/url
@@ -230,7 +232,7 @@ func SaveMCPServerToPath(cfgPath string, cfg ServerConfig) error {
 		return err
 	}
 
-	return os.WriteFile(cfgPath, out, 0644)
+	return atomicWriteFile(cfgPath, out, 0600)
 }
 
 // DeleteMCPServer removes a server from ~/.unjess/mcp.json.
@@ -268,19 +270,70 @@ func DeleteMCPServerFromPath(cfgPath string, name string) error {
 		return err
 	}
 
-	return os.WriteFile(cfgPath, out, 0644)
+	return atomicWriteFile(cfgPath, out, 0600)
 }
 
-// ListMCPServers returns a slice of all configured servers from ~/.unjess/mcp.json.
+// atomicWriteFile writes data via a temporary file in the same directory and renames it atomically.
+func atomicWriteFile(cfgPath string, data []byte, defaultPerm os.FileMode) error {
+	dir := filepath.Dir(cfgPath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+
+	perm := defaultPerm
+	if info, err := os.Stat(cfgPath); err == nil {
+		perm = info.Mode().Perm()
+	}
+
+	tmp, err := os.CreateTemp(dir, ".mcp-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+
+	cleanup := func() {
+		_ = os.Remove(tmpPath)
+	}
+
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := os.Rename(tmpPath, cfgPath); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
+}
+
+// ListMCPServers returns a deterministically sorted slice of all configured servers from ~/.unjess/mcp.json.
 func ListMCPServers() ([]ServerConfig, error) {
 	cfg, err := LoadMCPConfig()
 	if err != nil {
 		return nil, err
 	}
-	var list []ServerConfig
+	list := make([]ServerConfig, 0, len(cfg))
 	for _, s := range cfg {
 		list = append(list, s)
 	}
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].Name < list[j].Name
+	})
 	return list, nil
 }
 

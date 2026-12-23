@@ -158,7 +158,7 @@ func executeViaNativeBridge(ctx context.Context, wsPath string, opts BrowserUseO
 	}
 	defer resp.Body.Close()
 
-	bodyBytes, err := io.ReadAll(resp.Body)
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 25*1024*1024))
 	if err != nil {
 		return nil, true, fmt.Errorf("failed reading native browser bridge response: %w", err)
 	}
@@ -209,7 +209,7 @@ func executeViaNativeBridge(ctx context.Context, wsPath string, opts BrowserUseO
 			}
 			_ = os.MkdirAll(screenshotsDir, 0755)
 			ssPath := filepath.Join(screenshotsDir, fmt.Sprintf("browser_use_%d.png", time.Now().UnixNano()))
-			if writeErr := os.WriteFile(ssPath, pngBytes, 0644); writeErr == nil {
+			if writeErr := os.WriteFile(ssPath, pngBytes, 0600); writeErr == nil {
 				res.ScreenshotPath = ssPath
 				if dataURI, _, imgW, imgH, _, optSz, optErr := LoadAndOptimizeImageForVision(ssPath, 1568); optErr == nil && dataURI != "" {
 					res.VisionDataURI = dataURI

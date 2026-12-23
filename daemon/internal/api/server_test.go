@@ -55,7 +55,7 @@ func TestCORS(t *testing.T) {
 
 	handler := srv.corsMiddleware(srv.Routes())
 
-	// 1. OPTIONS preflight
+	// 1. OPTIONS preflight (no Origin header -> must NOT emit wildcard '*')
 	reqOptions := httptest.NewRequest("OPTIONS", "/api/health", nil)
 	recOptions := httptest.NewRecorder()
 	handler.ServeHTTP(recOptions, reqOptions)
@@ -63,17 +63,17 @@ func TestCORS(t *testing.T) {
 	if recOptions.Code != http.StatusOK {
 		t.Errorf("expected 200 for OPTIONS, got %d", recOptions.Code)
 	}
-	origin := recOptions.Header().Get("Access-Control-Allow-Origin")
-	if origin != "*" {
-		t.Errorf("expected Access-Control-Allow-Origin '*', got '%s'", origin)
+	if origin := recOptions.Header().Get("Access-Control-Allow-Origin"); origin != "" {
+		t.Errorf("expected no wildcard Access-Control-Allow-Origin without Origin header, got '%s'", origin)
 	}
 	methods := recOptions.Header().Get("Access-Control-Allow-Methods")
 	if methods == "" {
 		t.Errorf("expected Access-Control-Allow-Methods header to be set")
 	}
 
-	// 2. GET /api/health with CORS
+	// 2. GET /api/health from loopback Origin reflects exact origin
 	reqGet := httptest.NewRequest("GET", "/api/health", nil)
+	reqGet.Header.Set("Origin", "http://127.0.0.1:9757")
 	recGet := httptest.NewRecorder()
 	handler.ServeHTTP(recGet, reqGet)
 
@@ -81,8 +81,8 @@ func TestCORS(t *testing.T) {
 		t.Fatalf("expected 200 OK from /api/health, got %d: %s", recGet.Code, recGet.Body.String())
 	}
 
-	if recGet.Header().Get("Access-Control-Allow-Origin") != "*" {
-		t.Errorf("expected CORS header on GET request")
+	if got := recGet.Header().Get("Access-Control-Allow-Origin"); got != "http://127.0.0.1:9757" {
+		t.Errorf("expected reflected loopback CORS origin, got %q", got)
 	}
 
 	var health map[string]any
@@ -327,6 +327,7 @@ func TestExecCommand(t *testing.T) {
 	}
 	b, _ := json.Marshal(execPayload)
 	req := httptest.NewRequest("POST", "/api/harness/exec", bytes.NewReader(b))
+	req.RemoteAddr = "127.0.0.1:12345"
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -865,18 +866,33 @@ func TestWebProxy(t *testing.T) {
 		t.Fatalf("expected 400 for missing url, got %d", wBad.Code)
 	}
 
-	// 2. HTML target server
-	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("<!DOCTYPE html><html><head><title>Test Page</title></head><body><h1>Hello Proxy</h1><a href=\"/subpage\">Link</a></body></html>"))
-	}))
-	defer upstreamServer.Close()
+	// Use a mock RoundTripper for public-domain URLs so SSRF checks remain fully active.
+	srv.webProxyClient = &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			rec := httptest.NewRecorder()
+			if req.URL.String() == "https://proxy-test.example/page" {
+				rec.Header().Set("Content-Type", "text/html; charset=utf-8")
+				rec.Header().Set("X-Frame-Options", "DENY")
+				rec.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+				rec.Header().Set("Set-Cookie", "sid=secret; Path=/")
+				rec.Header().Set("Cache-Control", "no-cache")
+				rec.WriteHeader(http.StatusOK)
+				_, _ = rec.Write([]byte("<!DOCTYPE html><html><head><title>Test Page</title></head><body><h1>Hello Proxy</h1><a href=\"/subpage\">Link</a></body></html>"))
+			} else if req.URL.String() == "https://proxy-test.example/data.json" {
+				rec.Header().Set("Content-Type", "application/json")
+				rec.WriteHeader(http.StatusOK)
+				_, _ = rec.Write([]byte(`{"test": "ok"}`))
+			} else {
+				rec.WriteHeader(http.StatusNotFound)
+			}
+			resp := rec.Result()
+			resp.Request = req
+			return resp, nil
+		}),
+	}
 
-	reqProxy := httptest.NewRequest("GET", "/api/harness/web-proxy?url="+upstreamServer.URL, nil)
+	// 2. HTML target server
+	reqProxy := httptest.NewRequest("GET", "/api/harness/web-proxy?url=https://proxy-test.example/page", nil)
 	wProxy := httptest.NewRecorder()
 	handler.ServeHTTP(wProxy, reqProxy)
 
@@ -886,11 +902,18 @@ func TestWebProxy(t *testing.T) {
 	if wProxy.Header().Get("X-Frame-Options") != "" {
 		t.Errorf("expected X-Frame-Options to be stripped, got: %s", wProxy.Header().Get("X-Frame-Options"))
 	}
-	if wProxy.Header().Get("Content-Security-Policy") != "" {
-		t.Errorf("expected Content-Security-Policy to be stripped, got: %s", wProxy.Header().Get("Content-Security-Policy"))
+	csp := wProxy.Header().Get("Content-Security-Policy")
+	if strings.Contains(csp, "frame-ancestors") || !strings.Contains(csp, "sandbox") || strings.Contains(csp, "allow-same-origin") {
+		t.Errorf("expected opaque sandbox CSP without frame-ancestors or allow-same-origin, got: %q", csp)
 	}
-	if wProxy.Header().Get("Access-Control-Allow-Origin") != "*" {
-		t.Errorf("expected Access-Control-Allow-Origin '*', got: %s", wProxy.Header().Get("Access-Control-Allow-Origin"))
+	if wProxy.Header().Get("Set-Cookie") != "" {
+		t.Errorf("expected Set-Cookie to be stripped, got: %s", wProxy.Header().Get("Set-Cookie"))
+	}
+	if wProxy.Header().Get("Access-Control-Allow-Origin") == "*" {
+		t.Errorf("expected web-proxy NOT to emit wildcard Access-Control-Allow-Origin")
+	}
+	if wProxy.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("expected nosniff on web-proxy response")
 	}
 
 	respBody := wProxy.Body.String()
@@ -902,14 +925,7 @@ func TestWebProxy(t *testing.T) {
 	}
 
 	// 3. Non-HTML target server
-	upstreamJSON := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"test": "ok"}`))
-	}))
-	defer upstreamJSON.Close()
-
-	reqJSON := httptest.NewRequest("GET", "/api/harness/web-proxy?url="+upstreamJSON.URL, nil)
+	reqJSON := httptest.NewRequest("GET", "/api/harness/web-proxy?url=https://proxy-test.example/data.json", nil)
 	wJSON := httptest.NewRecorder()
 	handler.ServeHTTP(wJSON, reqJSON)
 
@@ -919,6 +935,12 @@ func TestWebProxy(t *testing.T) {
 	if wJSON.Body.String() != `{"test": "ok"}` {
 		t.Errorf("expected raw json body, got: %s", wJSON.Body.String())
 	}
+}
+
+type roundTripFunc func(req *http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }
 
 func TestBrowserAction(t *testing.T) {

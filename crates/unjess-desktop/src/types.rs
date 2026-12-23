@@ -168,6 +168,12 @@ pub struct UiIpcMessage {
     pub action: String,
     #[serde(default)]
     pub url: String,
+    #[serde(default)]
+    pub path: String,
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub request_id: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -250,6 +256,7 @@ pub enum UserEvent {
         action: String,
     },
     EnsureCaptureReady {
+        show: bool,
         tx: mpsc::Sender<bool>,
     },
     RestoreHiddenAfterCapture,
@@ -272,5 +279,15 @@ pub enum UserEvent {
     },
     WindowControl {
         action: String,
+    },
+    FileActionResult {
+        request_id: String,
+        action: String,
+        ok: bool,
+        path: String,
+        error: String,
+    },
+    OpenExternalUrlSilent {
+        url: String,
     },
 }

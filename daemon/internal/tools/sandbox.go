@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unjess-daemon/internal/workspace"
 )
 
 func checkCommandSandbox(command, workspaceRoot string) error {
@@ -187,7 +186,7 @@ func checkStrictCommandSandbox(command, workspaceRoot, workDir string) error {
 		// 1. Block home-directory (~) references unless resolved path stays inside workspaceRoot.
 		if tok == "~" || strings.HasPrefix(tok, "~/") || strings.HasPrefix(tok, `~\`) {
 			expanded := expandHomeDir(tok)
-			if _, err := workspace.ResolveSafePath(workspaceRoot, expanded); err != nil {
+			if _, err := ResolveSafePath(workspaceRoot, expanded); err != nil {
 				return fmt.Errorf("access denied (Strict Workspace Sandbox is enabled): shell command references path '%s' outside the active workspace '%s'", tok, workspaceRoot)
 			}
 			continue
@@ -195,7 +194,7 @@ func checkStrictCommandSandbox(command, workspaceRoot, workDir string) error {
 
 		// 2. Check Windows drive-letter or UNC paths.
 		if (len(tok) >= 2 && isASCIIAlpha(tok[0]) && tok[1] == ':') || strings.HasPrefix(tok, `\\`) {
-			if _, err := workspace.ResolveSafePath(workspaceRoot, tok); err == nil {
+			if _, err := ResolveSafePath(workspaceRoot, tok); err == nil {
 				continue
 			}
 			normSlash := strings.ToLower(strings.ReplaceAll(filepath.Clean(tok), `\`, "/"))
@@ -213,7 +212,7 @@ func checkStrictCommandSandbox(command, workspaceRoot, workDir string) error {
 					continue
 				}
 			}
-			if _, err := workspace.ResolveSafePath(workspaceRoot, tok); err == nil {
+			if _, err := ResolveSafePath(workspaceRoot, tok); err == nil {
 				continue
 			}
 			normSlash := strings.ToLower(filepath.ToSlash(filepath.Clean(tok)))
@@ -226,7 +225,7 @@ func checkStrictCommandSandbox(command, workspaceRoot, workDir string) error {
 		// 4. Check parent traversal (..), allowing in-workspace parent steps such as ../sibling inside workspace.
 		if tok == ".." || strings.Contains(tok, "../") || strings.Contains(tok, `..\`) || strings.HasSuffix(tok, "/..") || strings.HasSuffix(tok, `\..`) {
 			cand := filepath.Clean(filepath.Join(baseDir, filepath.FromSlash(tok)))
-			if _, err := workspace.ResolveSafePath(workspaceRoot, cand); err != nil {
+			if _, err := ResolveSafePath(workspaceRoot, cand); err != nil {
 				return fmt.Errorf("access denied (Strict Workspace Sandbox is enabled): shell command references path '%s' outside the active workspace '%s'", tok, workspaceRoot)
 			}
 		}
@@ -298,10 +297,7 @@ func recordSyntaxErrorHint(pattern, errorOutput, hintText string) {
 		_ = json.Unmarshal(data, &hints)
 	}
 
-	sample := errorOutput
-	if len(sample) > 200 {
-		sample = sample[:200]
-	}
+	sample := truncateRunesHead(errorOutput, 200)
 
 	found := false
 	for i, h := range hints {
@@ -325,8 +321,8 @@ func recordSyntaxErrorHint(pattern, errorOutput, hintText string) {
 		hints = hints[len(hints)-50:]
 	}
 
-	_ = os.MkdirAll(filepath.Dir(filePath), 0755)
+	_ = os.MkdirAll(filepath.Dir(filePath), 0700)
 	if data, err := json.MarshalIndent(hints, "", "  "); err == nil {
-		_ = os.WriteFile(filePath, data, 0644)
+		_ = writeFileAtomic(filePath, data, 0600)
 	}
 }

@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -122,18 +124,68 @@ func (s *Server) handleRunAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+func cleanEagerTools(items []string) []string {
+	out := make([]string, 0, len(items))
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" || seen[trimmed] {
+			continue
+		}
+		seen[trimmed] = true
+		out = append(out, trimmed)
+	}
+	return out
+}
+
+func serializeMCPServer(cfg mcp.ServerConfig) map[string]any {
+	args := cfg.Args
+	if args == nil {
+		args = []string{}
+	}
+	env := cfg.Env
+	if env == nil {
+		env = map[string]string{}
+	}
+	headers := cfg.Headers
+	if headers == nil {
+		headers = map[string]string{}
+	}
+	m := map[string]any{
+		"name":        cfg.Name,
+		"command":     cfg.Command,
+		"args":        args,
+		"env":         env,
+		"headers":     headers,
+		"enabled":     cfg.Enabled,
+		"eager":       cfg.Eager,
+		"eager_tools": cleanEagerTools(cfg.EagerTools),
+	}
+	if cfg.Cwd != "" {
+		m["cwd"] = cfg.Cwd
+	}
+	if cfg.URL != "" {
+		m["url"] = cfg.URL
+	}
+	if cfg.Description != "" {
+		m["description"] = cfg.Description
+	}
+	return m
+}
+
 func (s *Server) handleListMCP(w http.ResponseWriter, r *http.Request) {
 	servers, err := mcp.ListMCPServers()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if servers == nil {
-		servers = []mcp.ServerConfig{}
+	serialized := make([]map[string]any, 0, len(servers))
+	for _, cfg := range servers {
+		serialized = append(serialized, serializeMCPServer(cfg))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",
-		"servers": servers,
+		"servers": serialized,
 		"presets": mcp.MCPPresets,
 	})
 }
@@ -144,9 +196,81 @@ func (s *Server) handleSaveMCP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
 		return
 	}
-	if strings.TrimSpace(cfg.Name) == "" {
+	cfg.Name = strings.TrimSpace(cfg.Name)
+	if cfg.Name == "" {
 		writeError(w, http.StatusBadRequest, "name is required")
 		return
+	}
+	cfg.EagerTools = cleanEagerTools(cfg.EagerTools)
+	if err := mcp.SaveMCPServer(cfg); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status": "ok",
+		"server": serializeMCPServer(cfg),
+	})
+}
+
+func (s *Server) handleMCPSummaries(w http.ResponseWriter, r *http.Request) {
+	cfgs, err := mcp.LoadMCPConfig()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ws := ""
+	if s.Harness != nil {
+		ws = s.Harness.ActiveWorkspace()
+	}
+	// Note: HarnessManager does not yet expose a live MCP() accessor; construct an
+	// in-memory manager from persisted configs (no subprocesses spawned) to reuse
+	// the canonical ServerSummaries() formatting and eager flags.
+	mgr := mcp.NewManagerWithConfig(cfgs, ws)
+	summaries := mgr.ServerSummaries()
+	if summaries == nil {
+		summaries = []mcp.ServerSummary{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"servers": summaries,
+	})
+}
+
+func (s *Server) handleToggleMCPEager(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name       string    `json:"name"`
+		Eager      *bool     `json:"eager"`
+		EagerTools *[]string `json:"eager_tools"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		writeError(w, http.StatusBadRequest, "name is required")
+		return
+	}
+	if req.Eager == nil && req.EagerTools == nil {
+		writeError(w, http.StatusBadRequest, "eager or eager_tools is required")
+		return
+	}
+	cfgs, err := mcp.LoadMCPConfig()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	cfg, ok := cfgs[name]
+	if !ok {
+		writeError(w, http.StatusNotFound, fmt.Sprintf("MCP server %q not found", name))
+		return
+	}
+	cfg.Name = name
+	if req.Eager != nil {
+		cfg.Eager = *req.Eager
+	}
+	if req.EagerTools != nil {
+		cfg.EagerTools = cleanEagerTools(*req.EagerTools)
 	}
 	if err := mcp.SaveMCPServer(cfg); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -154,7 +278,7 @@ func (s *Server) handleSaveMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status": "ok",
-		"server": cfg,
+		"server": serializeMCPServer(cfg),
 	})
 }
 
@@ -275,6 +399,32 @@ func (s *Server) handleSaveSkill(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func isSkillValidationError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, needle := range []string{
+		"is required",
+		"invalid ",
+		"refusing to ",
+		"outside allowed",
+		"must be strictly inside",
+		"must not contain",
+		"escapes skills root",
+		"reserved device name",
+		"absolute path not allowed",
+		"not tracked to a github repository",
+		"cannot be auto-updated",
+		"only directory-based skills",
+	} {
+		if strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) handleDeleteSkills(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if name == "" {
@@ -286,27 +436,45 @@ func (s *Server) handleDeleteSkills(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = r.URL.Query().Get("name")
 	}
+	if name == "" {
+		name = r.URL.Query().Get("slug")
+	}
 	pathParam := r.URL.Query().Get("path")
 	ws := r.URL.Query().Get("workspace")
+
+	if (name == "" && pathParam == "" || strings.TrimSpace(ws) == "") && r.Body != nil {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err == nil {
+			if name == "" {
+				if n, ok := body["name"].(string); ok {
+					name = strings.TrimSpace(n)
+				} else if sl, ok := body["slug"].(string); ok {
+					name = strings.TrimSpace(sl)
+				}
+			}
+			if pathParam == "" {
+				if p, ok := body["path"].(string); ok {
+					pathParam = strings.TrimSpace(p)
+				}
+			}
+			if strings.TrimSpace(ws) == "" {
+				if bw, ok := body["workspace"].(string); ok {
+					ws = strings.TrimSpace(bw)
+				}
+			}
+		}
+	}
 	if strings.TrimSpace(ws) == "" {
 		ws = s.Harness.ActiveWorkspace()
 	}
 
-	if name == "" && pathParam == "" && r.Body != nil {
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err == nil {
-			if n, ok := body["name"].(string); ok {
-				name = strings.TrimSpace(n)
-			}
-			if p, ok := body["path"].(string); ok {
-				pathParam = strings.TrimSpace(p)
-			}
-		}
-	}
-
 	deleted, err := skills.DeleteSkill(name, pathParam, ws)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		status := http.StatusInternalServerError
+		if isSkillValidationError(err) {
+			status = http.StatusBadRequest
+		}
+		writeError(w, status, err.Error())
 		return
 	}
 	if deleted == nil {
@@ -342,6 +510,210 @@ func (s *Server) handleInstallGitHubSkill(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func decodeOptionalJSON(r *http.Request, dst any) error {
+	if r.Body == nil {
+		return nil
+	}
+	err := json.NewDecoder(r.Body).Decode(dst)
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	return err
+}
+
+func (s *Server) handleCheckSkillUpdates(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Slug      string `json:"slug"`
+		Name      string `json:"name"`
+		Workspace string `json:"workspace"`
+	}
+	if err := decodeOptionalJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	slug := strings.TrimSpace(req.Slug)
+	if slug == "" {
+		slug = strings.TrimSpace(req.Name)
+	}
+	ws := strings.TrimSpace(req.Workspace)
+	if ws == "" && s.Harness != nil {
+		ws = s.Harness.ActiveWorkspace()
+	}
+	updates, err := skills.CheckUpdatesInWorkspace(r.Context(), slug, ws)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if updates == nil {
+		updates = []skills.SkillUpdateStatus{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"updates": updates,
+	})
+}
+
+func nonNilStrings(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+	return in
+}
+
+func (s *Server) handleUpdateSkill(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Slug      string `json:"slug"`
+		Name      string `json:"name"`
+		Force     bool   `json:"force"`
+		Workspace string `json:"workspace"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	slug := strings.TrimSpace(req.Slug)
+	if slug == "" {
+		slug = strings.TrimSpace(req.Name)
+	}
+	if slug == "" {
+		writeError(w, http.StatusBadRequest, "slug is required")
+		return
+	}
+	ws := strings.TrimSpace(req.Workspace)
+	if ws == "" && s.Harness != nil {
+		ws = s.Harness.ActiveWorkspace()
+	}
+	res, err := skills.UpdateSkillInWorkspace(r.Context(), slug, req.Force, ws)
+	if err != nil {
+		var lme *skills.LocalModificationError
+		if errors.As(err, &lme) {
+			conflictSlug := lme.Slug
+			if conflictSlug == "" {
+				conflictSlug = slug
+			}
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"status":         "conflict",
+				"error":          err.Error(),
+				"slug":           conflictSlug,
+				"modified_files": nonNilStrings(lme.ModifiedFiles),
+				"added_files":    nonNilStrings(lme.AddedFiles),
+				"removed_files":  nonNilStrings(lme.RemovedFiles),
+				"summary":        lme.Summary,
+			})
+			return
+		}
+		if errors.Is(err, skills.ErrLocalModifications) {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"status":         "conflict",
+				"error":          err.Error(),
+				"slug":           slug,
+				"modified_files": []string{},
+				"added_files":    []string{},
+				"removed_files":  []string{},
+				"summary":        err.Error(),
+			})
+			return
+		}
+		status := http.StatusInternalServerError
+		if strings.Contains(strings.ToLower(err.Error()), "not found") {
+			status = http.StatusNotFound
+		} else if isSkillValidationError(err) {
+			status = http.StatusBadRequest
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	resp := map[string]any{
+		"status": "ok",
+		"result": res,
+	}
+	if res != nil && res.Skill != nil {
+		resp["skill"] = res.Skill
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleUpdateAllSkills(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Force     bool   `json:"force"`
+		Workspace string `json:"workspace"`
+	}
+	if err := decodeOptionalJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	ws := strings.TrimSpace(req.Workspace)
+	if ws == "" && s.Harness != nil {
+		ws = s.Harness.ActiveWorkspace()
+	}
+	results, err := skills.UpdateAllInWorkspace(r.Context(), req.Force, ws)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if results == nil {
+		results = []skills.SkillUpdateResult{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"results": results,
+	})
+}
+
+func (s *Server) handleLinkSkillRepo(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Slug      string `json:"slug"`
+		Name      string `json:"name"`
+		RepoURL   string `json:"repo_url"`
+		URL       string `json:"url"`
+		SubPath   string `json:"subpath"`
+		Ref       string `json:"ref"`
+		Branch    string `json:"branch"`
+		Workspace string `json:"workspace"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	slug := strings.TrimSpace(req.Slug)
+	if slug == "" {
+		slug = strings.TrimSpace(req.Name)
+	}
+	repoURL := strings.TrimSpace(req.RepoURL)
+	if repoURL == "" {
+		repoURL = strings.TrimSpace(req.URL)
+	}
+	ref := strings.TrimSpace(req.Ref)
+	if ref == "" {
+		ref = strings.TrimSpace(req.Branch)
+	}
+	if slug == "" {
+		writeError(w, http.StatusBadRequest, "slug is required")
+		return
+	}
+	if repoURL == "" {
+		writeError(w, http.StatusBadRequest, "repo_url is required")
+		return
+	}
+	ws := strings.TrimSpace(req.Workspace)
+	if ws == "" && s.Harness != nil {
+		ws = s.Harness.ActiveWorkspace()
+	}
+	sidecar, err := skills.LinkRepoInWorkspace(slug, repoURL, req.SubPath, ref, ws)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(strings.ToLower(err.Error()), "not found") {
+			status = http.StatusNotFound
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"sidecar": sidecar,
+	})
 }
 
 // ---------------------------------------------------------------------------

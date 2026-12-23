@@ -1,13 +1,52 @@
 package tools
 
 import (
+	"sort"
 	"strings"
 	"unjess-daemon/internal/frontier"
 )
 
-// CoreToolDefinitions returns JSON Schema definitions for all core tools.
+func sortToolDefinitionsByName(defs []map[string]any) {
+	sort.Slice(defs, func(i, j int) bool {
+		ni, _ := defs[i]["name"].(string)
+		if ni == "" {
+			if fn, ok := defs[i]["function"].(map[string]any); ok {
+				ni, _ = fn["name"].(string)
+			}
+		}
+		nj, _ := defs[j]["name"].(string)
+		if nj == "" {
+			if fn, ok := defs[j]["function"].(map[string]any); ok {
+				nj, _ = fn["name"].(string)
+			}
+		}
+		return ni < nj
+	})
+}
+
+func customToolNameSet() map[string]bool {
+	customs := frontier.CustomToolDefinitions()
+	if len(customs) == 0 {
+		return nil
+	}
+	set := make(map[string]bool, len(customs))
+	for _, ct := range customs {
+		n, _ := ct["name"].(string)
+		if n == "" {
+			if fn, ok := ct["function"].(map[string]any); ok {
+				n, _ = fn["name"].(string)
+			}
+		}
+		if n != "" {
+			set[n] = true
+		}
+	}
+	return set
+}
+
+// CoreToolDefinitions returns deterministically ordered JSON Schema definitions for all core and custom tools.
 func CoreToolDefinitions() []map[string]any {
-	defs := make([]map[string]any, 0, 42)
+	defs := make([]map[string]any, 0, 44)
 	defs = append(defs, coreFilesystemAndExecToolDefinitions()...)
 	defs = append(defs, coreAgentAndWebToolDefinitions()...)
 	defs = append(defs, coreCodeIntelToolDefinitions()...)
@@ -18,6 +57,7 @@ func CoreToolDefinitions() []map[string]any {
 	if len(customs) > 0 {
 		defs = append(defs, customs...)
 	}
+	sortToolDefinitionsByName(defs)
 	return defs
 }
 
@@ -39,8 +79,8 @@ var coreListedToolNames = map[string]bool{
 	"render_ui_widget": true,
 }
 
-// ListedToolDefinitions returns the lean active tool definitions for a turn, dynamically including deferred tools
-// only when relevant to turnMode, prompt keywords, attached images, or explicitly unlocked via tool_search.
+// ListedToolDefinitions returns the lean, deterministically ordered active tool definitions for a turn,
+// dynamically including deferred tools only when relevant to turnMode, prompt keywords, attached images, or explicitly unlocked via tool_search.
 func ListedToolDefinitions(turnMode string, prompt string, hasImages bool, unlocked map[string]bool) []map[string]any {
 	allDefs := CoreToolDefinitions()
 	lowerPrompt := strings.ToLower(prompt)
@@ -63,6 +103,7 @@ func ListedToolDefinitions(turnMode string, prompt string, hasImages bool, unloc
 				listed = append(listed, d)
 			}
 		}
+		sortToolDefinitionsByName(listed)
 		return listed
 	}
 
@@ -119,6 +160,8 @@ func ListedToolDefinitions(turnMode string, prompt string, hasImages bool, unloc
 		strings.Contains(lowerPrompt, "synthesize") || strings.Contains(lowerPrompt, "custom tool") {
 		allow["manage_unjess"] = true
 		allow["mcp_status"] = true
+		allow["mcp_search"] = true
+		allow["mcp_call"] = true
 		allow["synthesize_tool"] = true
 	}
 	if strings.Contains(lowerPrompt, "ast_") || strings.Contains(lowerPrompt, "callers") || strings.Contains(lowerPrompt, "speculative") {
@@ -129,17 +172,19 @@ func ListedToolDefinitions(turnMode string, prompt string, hasImages bool, unloc
 		allow["speculative_execute"] = true
 	}
 
+	customs := customToolNameSet()
 	listed := make([]map[string]any, 0, len(allow))
 	for _, d := range allDefs {
 		name, _ := d["name"].(string)
-		if allow[name] || isCustomToolName(name) {
+		if allow[name] || customs[name] {
 			listed = append(listed, d)
 		}
 	}
+	sortToolDefinitionsByName(listed)
 	return listed
 }
 
-// SubagentToolDefinitions returns JSON Schema definitions for tools available to subagents (excluding invoke_subagent, ask_question, propose_plan, speculative_execute).
+// SubagentToolDefinitions returns deterministically ordered JSON Schema definitions for tools available to subagents (excluding invoke_subagent, ask_question, propose_plan, speculative_execute).
 func SubagentToolDefinitions() []map[string]any {
 	defs := CoreToolDefinitions()
 	subDefs := make([]map[string]any, 0, len(defs))
@@ -149,13 +194,15 @@ func SubagentToolDefinitions() []map[string]any {
 			subDefs = append(subDefs, d)
 		}
 	}
+	sortToolDefinitionsByName(subDefs)
 	return subDefs
 }
 
-// ReadOnlySubagentToolDefinitions returns JSON Schema definitions for tools available to read-only research subagents
-// (filtering out write/execution tools and synthesized tools).
+// ReadOnlySubagentToolDefinitions returns deterministically ordered JSON Schema definitions for tools available to read-only research subagents
+// (filtering out write/execution tools, mcp_call, and synthesized tools).
 func ReadOnlySubagentToolDefinitions() []map[string]any {
 	defs := CoreToolDefinitions()
+	customs := customToolNameSet()
 	subDefs := make([]map[string]any, 0, len(defs))
 	for _, d := range defs {
 		name, _ := d["name"].(string)
@@ -163,18 +210,15 @@ func ReadOnlySubagentToolDefinitions() []map[string]any {
 			name != "write_file" && name != "edit_file" && name != "run_command" &&
 			name != "ast_edit_symbol" && name != "ast_rename_symbol" && name != "synthesize_tool" &&
 			name != "debug_trace" && name != "sec_smart_fuzz" && name != "run_security_duel" &&
-			name != "speculative_execute" && name != "browser_use" && name != "manage_unjess" && !isCustomToolName(name) {
+			name != "speculative_execute" && name != "browser_use" && name != "manage_unjess" &&
+			name != "mcp_call" && !customs[name] {
 			subDefs = append(subDefs, d)
 		}
 	}
+	sortToolDefinitionsByName(subDefs)
 	return subDefs
 }
 
 func isCustomToolName(name string) bool {
-	for _, ct := range frontier.CustomToolDefinitions() {
-		if n, _ := ct["name"].(string); n == name {
-			return true
-		}
-	}
-	return false
+	return customToolNameSet()[name]
 }

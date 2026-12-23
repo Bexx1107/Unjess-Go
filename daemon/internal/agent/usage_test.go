@@ -15,10 +15,10 @@ func TestEstimateModelCostUSD(t *testing.T) {
 		t.Fatalf("expected 0.0 for local ollama, got cost=%v, in=%v, out=%v", cost, inRate, outRate)
 	}
 
-	// 2. Ollama Cloud
+	// 2. Ollama Cloud (unknown :cloud model falls back to modelreg default $1.00/$3.00, never $0)
 	costCloud, inCloud, outCloud := EstimateModelCostUSD("qwen2.5-coder:cloud", "ollama", 1000000, 1000000)
-	if inCloud != 0.40 || outCloud != 1.20 || costCloud != 1.60 {
-		t.Fatalf("expected cloud rates (0.40, 1.20), got cost=%v in=%v out=%v", costCloud, inCloud, outCloud)
+	if costCloud <= 0 || inCloud != 1.00 || outCloud != 3.00 {
+		t.Fatalf("expected non-free cloud fallback rates (1.00, 3.00), got cost=%v in=%v out=%v", costCloud, inCloud, outCloud)
 	}
 
 	// 3. Claude Opus
@@ -39,22 +39,22 @@ func TestEstimateModelCostUSD(t *testing.T) {
 		t.Fatalf("expected haiku rates (0.80, 4.00), got in=%v out=%v", inHaiku, outHaiku)
 	}
 
-	// 6. Gemini Pro / Argon
+	// 6. Gemini 4 Argon (routes to Gemini 4 Carbon: $4.00/$20.00 in modelreg)
 	_, inGem, outGem := EstimateModelCostUSD("gemini-4-argon", "gemini", 1000, 1000)
-	if inGem != 1.25 || outGem != 10.00 {
-		t.Fatalf("expected gemini pro rates (1.25, 10.00), got in=%v out=%v", inGem, outGem)
+	if inGem != 4.00 || outGem != 20.00 {
+		t.Fatalf("expected gemini-4-argon rates (4.00, 20.00), got in=%v out=%v", inGem, outGem)
 	}
 
-	// 7. Gemini Flash
+	// 7. Gemini 3.8 Flash ($0.75/$3.75 through Dec 31, 2026 in modelreg)
 	_, inFlash, outFlash := EstimateModelCostUSD("gemini-3.8-flash", "gemini", 1000, 1000)
-	if inFlash != 0.15 || outFlash != 0.60 {
-		t.Fatalf("expected flash rates (0.15, 0.60), got in=%v out=%v", inFlash, outFlash)
+	if inFlash != 0.75 || outFlash != 3.75 {
+		t.Fatalf("expected gemini-3.8-flash rates (0.75, 3.75), got in=%v out=%v", inFlash, outFlash)
 	}
 
-	// 8. GPT-5 / o3
+	// 8. GPT-5 ($1.25/$10.00 in modelreg)
 	_, inGPT5, outGPT5 := EstimateModelCostUSD("gpt-5-preview", "openai", 1000, 1000)
-	if inGPT5 != 2.50 || outGPT5 != 10.00 {
-		t.Fatalf("expected gpt-5 rates (2.50, 10.00), got in=%v out=%v", inGPT5, outGPT5)
+	if inGPT5 != 1.25 || outGPT5 != 10.00 {
+		t.Fatalf("expected gpt-5 rates (1.25, 10.00), got in=%v out=%v", inGPT5, outGPT5)
 	}
 
 	// 9. Qwen Max
@@ -102,47 +102,47 @@ func TestGetModelContextLimit(t *testing.T) {
 	if GetModelContextLimit("deepseek-v4", 0) != 1000000 {
 		t.Errorf("expected 1000000 for deepseek-v4")
 	}
-	if GetModelContextLimit("deepseek-r1", 0) != 262144 {
-		t.Errorf("expected 262144 for deepseek-r1")
+	if GetModelContextLimit("deepseek-r1", 0) != 131072 {
+		t.Errorf("expected 131072 for deepseek-r1, got %d", GetModelContextLimit("deepseek-r1", 0))
 	}
 	if GetModelContextLimit("claude-sonnet-3-5", 0) != 200000 {
-		t.Errorf("expected 200000 for claude-sonnet-3-5")
+		t.Errorf("expected 200000 for claude-sonnet-3-5, got %d", GetModelContextLimit("claude-sonnet-3-5", 0))
 	}
 	if GetModelContextLimit("claude-opus-5-5", 0) != 1000000 {
-		t.Errorf("expected 1000000 for claude-opus-5-5")
+		t.Errorf("expected 1000000 for claude-opus-5-5, got %d", GetModelContextLimit("claude-opus-5-5", 0))
 	}
 	if GetModelContextLimit("claude-sonnet-5-5", 0) != 1000000 {
-		t.Errorf("expected 1000000 for claude-sonnet-5-5")
+		t.Errorf("expected 1000000 for claude-sonnet-5-5, got %d", GetModelContextLimit("claude-sonnet-5-5", 0))
 	}
 	if GetModelContextLimit("gemini-4-carbon", 0) != 1000000 {
-		t.Errorf("expected 1000000 for gemini-4-carbon")
+		t.Errorf("expected 1000000 for gemini-4-carbon, got %d", GetModelContextLimit("gemini-4-carbon", 0))
 	}
 	if GetModelContextLimit("gemini-4-neon", 0) != 1000000 {
-		t.Errorf("expected 1000000 for gemini-4-neon")
+		t.Errorf("expected 1000000 for gemini-4-neon, got %d", GetModelContextLimit("gemini-4-neon", 0))
 	}
-	if GetModelContextLimit("gpt-5", 0) != 200000 {
-		t.Errorf("expected 200000 for gpt-5")
+	if GetModelContextLimit("gpt-5", 0) != 400000 {
+		t.Errorf("expected 400000 for gpt-5, got %d", GetModelContextLimit("gpt-5", 0))
 	}
-	if GetModelContextLimit("gpt-6.3-astra", 0) != 1000000 {
-		t.Errorf("expected 1000000 for gpt-6.3-astra")
+	if GetModelContextLimit("gpt-6.3-astra", 0) != 1050000 {
+		t.Errorf("expected 1050000 for gpt-6.3-astra, got %d", GetModelContextLimit("gpt-6.3-astra", 0))
 	}
 	if GetModelContextLimit("qwen4-max", 0) != 1000000 {
-		t.Errorf("expected 1000000 for qwen4-max")
+		t.Errorf("expected 1000000 for qwen4-max, got %d", GetModelContextLimit("qwen4-max", 0))
 	}
 	if GetModelContextLimit("glm-5.3", 0) != 1000000 {
-		t.Errorf("expected 1000000 for glm-5.3")
+		t.Errorf("expected 1000000 for glm-5.3, got %d", GetModelContextLimit("glm-5.3", 0))
 	}
 	if GetModelContextLimit("grok-4.7", 0) != 500000 {
-		t.Errorf("expected 500000 for grok-4.7")
+		t.Errorf("expected 500000 for grok-4.7, got %d", GetModelContextLimit("grok-4.7", 0))
 	}
-	if GetModelContextLimit("kimi-k3", 0) != 1000000 {
-		t.Errorf("expected 1000000 for kimi-k3")
+	if GetModelContextLimit("kimi-k3", 0) != 1048576 {
+		t.Errorf("expected 1048576 for kimi-k3, got %d", GetModelContextLimit("kimi-k3", 0))
 	}
-	if GetModelContextLimit("qwen2.5-coder:cloud", 0) != 262144 {
-		t.Errorf("expected 262144 for cloud")
+	if GetModelContextLimit("qwen2.5-coder:cloud", 0) != 131072 {
+		t.Errorf("expected 131072 for qwen2.5-coder:cloud, got %d", GetModelContextLimit("qwen2.5-coder:cloud", 0))
 	}
-	if GetModelContextLimit("qwen2.5-coder", 0) != 131072 {
-		t.Errorf("expected 131072 for local qwen")
+	if GetModelContextLimit("qwen2.5-coder", 0) != 32768 {
+		t.Errorf("expected 32768 for local qwen2.5-coder, got %d", GetModelContextLimit("qwen2.5-coder", 0))
 	}
 	if GetModelContextLimit("custom-model", 50000) != 50000 {
 		t.Errorf("expected override 50000 to take precedence")

@@ -223,5 +223,61 @@ const state = {
 
   // Chat attachments (Photos & Documents)
   pendingAttachments: [],
+
+  // Canonical modelreg metadata caches
+  modelMetaByKey: {},
+  modelDefaults: null,
+  effortTiers: [],
+  modelProviders: [],
+
+  // Skills update check cache & MCP summaries
+  skillUpdatesBySlug: {},
+  skillUpdateCheckLoading: false,
+  mcpSummaries: [],
+
+  // Release history, rollback backups & version pinning
+  availableReleases: [],
+  rollbackBackups: [],
+  pinnedVersion: '',
+
+  // Last compaction metadata & redacted secret field state
+  lastCompactInfo: null,
+  redactedKeyState: {},
 };
+
+// Strict http(s) URL guard to prevent javascript:/data: XSS in rendered links
+function isSafeHttpUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  return /^https?:\/\/\S+/i.test(s);
+}
+window.isSafeHttpUrl = isSafeHttpUrl;
+
+// Helper that preserves JSON error payloads (e.g. HTTP 409 Conflict diffs) cleanly
+async function apiFetch(path, options = {}) {
+  const url = (typeof path === 'string' && path.startsWith('/')) ? `${API_BASE}${path}` : path;
+  const opts = Object.assign({}, options);
+  const headers = new Headers(opts.headers || {});
+  if (opts.body && typeof opts.body === 'object' && !(opts.body instanceof FormData) && !(opts.body instanceof Blob) && !(opts.body instanceof URLSearchParams)) {
+    if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+    opts.body = JSON.stringify(opts.body);
+  }
+  opts.headers = headers;
+
+  const resp = await fetch(url, opts);
+  const contentType = resp.headers.get('content-type') || '';
+  let data = null;
+  if (contentType.includes('application/json')) {
+    data = await resp.json().catch(() => null);
+  } else {
+    const text = await resp.text().catch(() => '');
+    if (text) {
+      try { data = JSON.parse(text); } catch (_) { data = { raw: text }; }
+    }
+  }
+  const errorMsg = !resp.ok
+    ? ((data && (data.error || data.summary || data.message)) || resp.statusText || `HTTP ${resp.status}`)
+    : '';
+  return { ok: resp.ok, status: resp.status, data, error: errorMsg, response: resp };
+}
+window.apiFetch = apiFetch;
 

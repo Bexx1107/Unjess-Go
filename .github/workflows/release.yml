@@ -1,0 +1,294 @@
+name: Unjess Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build/publish (e.g. v3.3.14)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows Assets
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build daemon, CLI, desktop shell, installer & portable zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $repoRoot = (Get-Location).Path
+          $outDir = Join-Path $repoRoot "release-out-win"
+          $daemonDir = Join-Path $repoRoot "daemon"
+          $cratesDir = Join-Path $repoRoot "crates\unjess-desktop"
+          $installerCmdDir = Join-Path $daemonDir "cmd\installer"
+          New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+          New-Item -ItemType Directory -Path $installerCmdDir -Force | Out-Null
+
+          Push-Location $daemonDir
+          try {
+            go build -trimpath -ldflags="-s -w -H=windowsgui -buildid=" -o (Join-Path $outDir "unjessd.exe") ./cmd/unjessd
+            if ($LASTEXITCODE -ne 0) { throw "unjessd build failed" }
+            go build -trimpath -ldflags="-s -w -buildid=" -o (Join-Path $outDir "unjess-cli.exe") ./cmd/unjess-cli
+            if ($LASTEXITCODE -ne 0) { throw "unjess-cli build failed" }
+            go build -trimpath -ldflags="-s -w -H=windowsgui -buildid=" -o (Join-Path $installerCmdDir "Unjess-Uninstall.exe") ./cmd/uninstaller
+            if ($LASTEXITCODE -ne 0) { throw "Unjess-Uninstall build failed" }
+          } finally {
+            Pop-Location
+          }
+
+          Push-Location $cratesDir
+          try {
+            $env:RUSTFLAGS = "--remap-path-prefix=$repoRoot=/unjess --remap-path-prefix=$env:USERPROFILE=/builder"
+            cargo build --release
+            if ($LASTEXITCODE -ne 0) { throw "unjess-desktop build failed" }
+            Copy-Item (Join-Path $cratesDir "target\release\unjess-desktop.exe") (Join-Path $outDir "Unjess.exe") -Force
+            $wv2 = Get-ChildItem -Path (Join-Path $cratesDir "target\release\build") -Filter "WebView2Loader.dll" -Recurse |
+              Where-Object { $_.DirectoryName -like "*\x64" } | Select-Object -First 1
+            if (-not $wv2) { throw "WebView2Loader.dll not found in cargo build output" }
+            Copy-Item $wv2.FullName (Join-Path $outDir "WebView2Loader.dll") -Force
+          } finally {
+            Pop-Location
+          }
+
+          Copy-Item (Join-Path $repoRoot "assets\unjess_icon.ico") (Join-Path $installerCmdDir "unjess_icon.ico") -Force -ErrorAction SilentlyContinue
+          Copy-Item (Join-Path $outDir "Unjess.exe") (Join-Path $installerCmdDir "Unjess.exe") -Force
+          Copy-Item (Join-Path $outDir "unjessd.exe") (Join-Path $installerCmdDir "unjessd.exe") -Force
+          Copy-Item (Join-Path $outDir "unjess-cli.exe") (Join-Path $installerCmdDir "unjess-cli.exe") -Force
+          Copy-Item (Join-Path $outDir "WebView2Loader.dll") (Join-Path $installerCmdDir "WebView2Loader.dll") -Force
+
+          Push-Location $daemonDir
+          try {
+            go build -trimpath -ldflags="-s -w -H=windowsgui -buildid=" -o (Join-Path $outDir "Unjess-Setup.exe") ./cmd/installer
+            if ($LASTEXITCODE -ne 0) { throw "Unjess-Setup build failed" }
+          } finally {
+            Pop-Location
+          }
+
+          $portableDir = Join-Path $repoRoot "portable-staging"
+          New-Item -ItemType Directory -Path $portableDir -Force | Out-Null
+          foreach ($f in @("Unjess.exe", "WebView2Loader.dll", "unjessd.exe", "unjess-cli.exe")) {
+            Copy-Item (Join-Path $outDir $f) (Join-Path $portableDir $f) -Force
+          }
+          Compress-Archive -Path (Join-Path $portableDir "*") -DestinationPath (Join-Path $outDir "Unjess-Portable-win64.zip") -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-assets
+          path: release-out-win/*
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux Assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install GTK3 & WebKit2GTK system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev pkg-config
+
+      - name: Build Linux Go CLI/Daemon (amd64 & arm64) and Rust GUI (amd64)
+        run: |
+          set -euo pipefail
+          mkdir -p release-out-linux
+          cd daemon
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -buildid=" -o ../release-out-linux/unjess-linux-amd64 ./cmd/unjess-cli
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -buildid=" -o ../release-out-linux/unjess-linux-arm64 ./cmd/unjess-cli
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -buildid=" -o ../release-out-linux/unjessd-linux-amd64 ./cmd/unjessd
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -buildid=" -o ../release-out-linux/unjessd-linux-arm64 ./cmd/unjessd
+          cd ../crates/unjess-desktop
+          RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/unjess --remap-path-prefix=${HOME}=/builder" cargo build --release
+          cp target/release/unjess-desktop ../../release-out-linux/unjess-linux-desktop-amd64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-release-assets
+          path: release-out-linux/*
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release & Sync Manifest
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release-assets
+          path: release-assets
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-release-assets
+          path: release-assets
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum * | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* --title "Unjess $TAG" --generate-notes
+          fi
+
+      - name: Regenerate version.json & installer fallback hashes
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import datetime, hashlib, json, os, re
+
+          tag = os.environ["TAG"].strip()
+          ver = tag.lstrip("vV")
+          repo = "Bexx1107/Unjess-Go"
+          base_url = f"https://github.com/{repo}/releases/download/v{ver}"
+          assets_dir = "release-assets"
+
+          def sha256_file(name):
+              p = os.path.join(assets_dir, name)
+              h = hashlib.sha256()
+              with open(p, "rb") as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          hashes = {
+              "Unjess.exe": sha256_file("Unjess.exe"),
+              "Unjess-Setup.exe": sha256_file("Unjess-Setup.exe"),
+              "Unjess-Portable-win64.zip": sha256_file("Unjess-Portable-win64.zip"),
+              "WebView2Loader.dll": sha256_file("WebView2Loader.dll"),
+              "unjessd.exe": sha256_file("unjessd.exe"),
+              "unjess-cli.exe": sha256_file("unjess-cli.exe"),
+              "unjess-linux-desktop-amd64": sha256_file("unjess-linux-desktop-amd64"),
+              "unjess-linux-amd64": sha256_file("unjess-linux-amd64"),
+              "unjess-linux-arm64": sha256_file("unjess-linux-arm64"),
+              "unjessd-linux-amd64": sha256_file("unjessd-linux-amd64"),
+              "unjessd-linux-arm64": sha256_file("unjessd-linux-arm64"),
+          }
+
+          with open("version.json", "rb") as f:
+              raw = f.read().lstrip(b"\xef\xbb\xbf").decode("utf-8")
+          existing = json.loads(raw)
+
+          manifest = {
+              "version": ver,
+              "published_at": datetime.date.today().isoformat(),
+              "channel": existing.get("channel", "stable"),
+              "download_url": f"{base_url}/Unjess.exe",
+              "installer_url": f"{base_url}/Unjess-Setup.exe",
+              "portable_url": f"{base_url}/Unjess-Portable-win64.zip",
+              "webview2_loader_url": f"{base_url}/WebView2Loader.dll",
+              "daemon_url": f"{base_url}/unjessd.exe",
+              "cli_url": f"{base_url}/unjess-cli.exe",
+              "desktop_linux_amd64_url": f"{base_url}/unjess-linux-desktop-amd64",
+              "desktop_linux_amd64_sha256": hashes["unjess-linux-desktop-amd64"],
+              "cli_linux_amd64_url": f"{base_url}/unjess-linux-amd64",
+              "cli_linux_amd64_sha256": hashes["unjess-linux-amd64"],
+              "cli_linux_arm64_url": f"{base_url}/unjess-linux-arm64",
+              "cli_linux_arm64_sha256": hashes["unjess-linux-arm64"],
+              "daemon_linux_amd64_url": f"{base_url}/unjessd-linux-amd64",
+              "daemon_linux_amd64_sha256": hashes["unjessd-linux-amd64"],
+              "daemon_linux_arm64_url": f"{base_url}/unjessd-linux-arm64",
+              "daemon_linux_arm64_sha256": hashes["unjessd-linux-arm64"],
+              "sha256": hashes["Unjess.exe"],
+              "installer_sha256": hashes["Unjess-Setup.exe"],
+              "portable_sha256": hashes["Unjess-Portable-win64.zip"],
+              "daemon_sha256": hashes["unjessd.exe"],
+              "cli_sha256": hashes["unjess-cli.exe"],
+              "desktop_sha256": hashes["Unjess.exe"],
+              "webview2_loader_sha256": hashes["WebView2Loader.dll"],
+              "notes": existing.get("notes", f"Unjess v{ver}"),
+              "changelog": existing.get("changelog", []),
+          }
+
+          with open("version.json", "w", encoding="utf-8", newline="\n") as f:
+              json.dump(manifest, f, indent=4, ensure_ascii=False)
+              f.write("\n")
+
+          def update_file(path, replacements):
+              with open(path, "r", encoding="utf-8") as f:
+                  txt = f.read().lstrip("\ufeff")
+              for pattern, repl in replacements:
+                  txt, n = re.subn(pattern, repl, txt)
+                  if n == 0:
+                      raise RuntimeError(f"Pattern {pattern} did not match in {path}")
+              with open(path, "w", encoding="utf-8", newline="\n") as f:
+                  f.write(txt)
+
+          update_file("install.ps1", [
+              (r'\$fallbackVersion\s*=\s*"[^"]+"', f'$fallbackVersion = "{ver}"'),
+              (r'\$fallbackHash\s*=\s*"[^"]+"', f'$fallbackHash = "{hashes["Unjess-Setup.exe"]}"'),
+          ])
+          update_file("install-cli.ps1", [
+              (r'\$fallbackVersion\s*=\s*"[^"]+"', f'$fallbackVersion = "{ver}"'),
+              (r'\$fallbackHash\s*=\s*"[^"]+"', f'$fallbackHash = "{hashes["unjess-cli.exe"]}"'),
+          ])
+          update_file("install.sh", [
+              (r'FALLBACK_VERSION="[^"]+"', f'FALLBACK_VERSION="{ver}"'),
+              (r'FALLBACK_HASH="[^"]+"', f'FALLBACK_HASH="{hashes["unjess-linux-desktop-amd64"]}"'),
+          ])
+          update_file("install-cli.sh", [
+              (r'FALLBACK_VERSION="[^"]+"', f'FALLBACK_VERSION="{ver}"'),
+              (r'FALLBACK_HASH_AMD64="[^"]+"', f'FALLBACK_HASH_AMD64="{hashes["unjess-linux-amd64"]}"'),
+              (r'FALLBACK_HASH_ARM64="[^"]+"', f'FALLBACK_HASH_ARM64="{hashes["unjess-linux-arm64"]}"'),
+          ])
+          print(f"Updated version.json and all 4 installer scripts for v{ver}.")
+          PY
+
+      - name: Commit updated manifest & installer scripts to main
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.json install.ps1 install-cli.ps1 install.sh install-cli.sh
+          if git diff --cached --quiet; then
+            echo "No manifest or installer updates to commit."
+            exit 0
+          fi
+          git commit -m "chore(release): sync version.json and installer SHA-256 hashes for ${TAG} [skip ci]"
+          git push origin main

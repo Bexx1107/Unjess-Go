@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"unjess-daemon/internal/modelreg"
 )
 
 // Default paths and values
@@ -54,7 +56,7 @@ func isRunningUnderGoTest() bool {
 	return false
 }
 
-// Settings holds all runtime configuration for Unjess, maintaining 100% compatibility
+// Settings holds all runtime configuration for Unjess, maintaining compatibility
 // with src/unjess/config.py and src/unjess/api/routes.py.
 type Settings struct {
 	// Model / Provider
@@ -72,6 +74,9 @@ type Settings struct {
 	LMStudioBaseURL  string `yaml:"lmstudio_base_url" json:"lmstudio_base_url"`
 	KimiBaseURL      string `yaml:"kimi_base_url" json:"kimi_base_url"`
 	QwenBaseURL      string `yaml:"qwen_base_url" json:"qwen_base_url"`
+	DeepSeekBaseURL  string `yaml:"deepseek_base_url,omitempty" json:"deepseek_base_url,omitempty"`
+	ZaiBaseURL       string `yaml:"zai_base_url,omitempty" json:"zai_base_url,omitempty"`
+	MiniMaxBaseURL   string `yaml:"minimax_base_url,omitempty" json:"minimax_base_url,omitempty"`
 
 	// Workspace
 	Workspace string `yaml:"workspace,omitempty" json:"workspace"`
@@ -141,14 +146,14 @@ type Settings struct {
 	IgnorePatterns []string `yaml:"ignore_patterns" json:"ignore_patterns"`
 }
 
-// NewDefaultSettings returns a Settings instance populated with all defaults.
+// NewDefaultSettings returns a Settings instance populated with secure defaults for new installs.
 func NewDefaultSettings() *Settings {
 	ignorePatterns := make([]string, len(DefaultIgnoreRules))
 	copy(ignorePatterns, DefaultIgnoreRules)
 
 	return &Settings{
 		Provider:               "ollama",
-		Model:                  "qwen2.5-coder:7b",
+		Model:                  modelreg.DefaultModel,
 		APIKeys:                make(map[string]string),
 		APIKeyPool:             make(map[string][]string),
 		OllamaBaseURL:          "http://localhost:11434",
@@ -157,14 +162,17 @@ func NewDefaultSettings() *Settings {
 		LMStudioBaseURL:        "http://localhost:1234",
 		KimiBaseURL:            "https://api.moonshot.ai/v1",
 		QwenBaseURL:            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+		DeepSeekBaseURL:        "https://api.deepseek.com/v1",
+		ZaiBaseURL:             "https://api.z.ai/api/paas/v4",
+		MiniMaxBaseURL:         "https://api.minimax.io/v1",
 		Workspace:              ".",
 		FallbackChain:          []string{},
 		StarredModels:          []string{},
 		MobilePin:              "",
-		EnablePinAuth:          false,
-		AllowNetworkAccess:     true,
+		EnablePinAuth:          true,
+		AllowNetworkAccess:     false,
 		NetworkPort:            8080,
-		MobileEnabled:          true,
+		MobileEnabled:          false,
 		MobilePort:             8080,
 		MaxIterations:          200,
 		SubagentMaxTurns:       300,
@@ -185,7 +193,7 @@ func NewDefaultSettings() *Settings {
 		MaxTokensPerMessage:    0,
 		FreeModeEnabled:        false,
 		PlanningMode:           "auto",
-		ReasoningEffort:        "high",
+		ReasoningEffort:        modelreg.DefaultReasoningEffort,
 		EnableCompaction:       true,
 		ContextWindowOverride:  0,
 		EnableRAG:              false,
@@ -197,4 +205,19 @@ func NewDefaultSettings() *Settings {
 		UpdateServerURL:        "https://unjess.si/releases/version.json",
 		IgnorePatterns:         ignorePatterns,
 	}
+}
+
+// NetworkAuthWarning returns a human-readable security warning if LAN/network access
+// is enabled without PIN authentication configured, or "" if safe.
+func (s *Settings) NetworkAuthWarning() string {
+	if s == nil {
+		return ""
+	}
+	if !s.AllowNetworkAccess && !s.MobileEnabled {
+		return ""
+	}
+	if !s.EnablePinAuth || strings.TrimSpace(s.MobilePin) == "" {
+		return "Network access is enabled without PIN authentication. Set a mobile PIN and enable PIN auth before exposing Unjess on a LAN (0.0.0.0)."
+	}
+	return ""
 }

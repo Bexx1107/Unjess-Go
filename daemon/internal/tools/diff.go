@@ -74,22 +74,92 @@ type diffEdit struct {
 	text string
 }
 
+const (
+	// Caps protect against OOM/hangs when diffing huge rewritten files.
+	maxMyersEditDistance = 256
+	maxMyersMiddleLines  = 1500
+)
+
 func myersDiff(a, b []string) []diffEdit {
 	n := len(a)
 	m := len(b)
-	max := n + m
-	if max == 0 {
+	if n+m == 0 {
 		return nil
 	}
 
-	v := make([]int, 2*max+1)
-	offset := max
-	trace := make([][]int, 0, max+1)
+	// Trim common prefix and suffix first so small edits in huge files stay O(changed lines).
+	prefix := 0
+	for prefix < n && prefix < m && a[prefix] == b[prefix] {
+		prefix++
+	}
+	suffix := 0
+	for suffix < n-prefix && suffix < m-prefix && a[n-1-suffix] == b[m-1-suffix] {
+		suffix++
+	}
+
+	midA := a[prefix : n-suffix]
+	midB := b[prefix : m-suffix]
+
+	var midEdits []diffEdit
+	if len(midA) == 0 && len(midB) == 0 {
+		midEdits = nil
+	} else if len(midA) == 0 {
+		midEdits = make([]diffEdit, len(midB))
+		for i, line := range midB {
+			midEdits[i] = diffEdit{op: opInsert, text: line}
+		}
+	} else if len(midB) == 0 {
+		midEdits = make([]diffEdit, len(midA))
+		for i, line := range midA {
+			midEdits[i] = diffEdit{op: opDelete, text: line}
+		}
+	} else if len(midA)+len(midB) > maxMyersMiddleLines {
+		midEdits = fallbackReplaceDiff(midA, midB)
+	} else {
+		midEdits = myersDiffBounded(midA, midB, maxMyersEditDistance)
+	}
+
+	edits := make([]diffEdit, 0, prefix+len(midEdits)+suffix)
+	for i := 0; i < prefix; i++ {
+		edits = append(edits, diffEdit{op: opEqual, text: a[i]})
+	}
+	edits = append(edits, midEdits...)
+	for i := n - suffix; i < n; i++ {
+		edits = append(edits, diffEdit{op: opEqual, text: a[i]})
+	}
+	return edits
+}
+
+func fallbackReplaceDiff(a, b []string) []diffEdit {
+	edits := make([]diffEdit, 0, len(a)+len(b))
+	for _, line := range a {
+		edits = append(edits, diffEdit{op: opDelete, text: line})
+	}
+	for _, line := range b {
+		edits = append(edits, diffEdit{op: opInsert, text: line})
+	}
+	return edits
+}
+
+func myersDiffBounded(a, b []string, maxD int) []diffEdit {
+	n := len(a)
+	m := len(b)
+	maxSteps := n + m
+	if maxSteps == 0 {
+		return nil
+	}
+	if maxD <= 0 || maxD > maxSteps {
+		maxD = maxSteps
+	}
+
+	v := make([]int, 2*maxSteps+1)
+	offset := maxSteps
+	trace := make([][]int, 0, min(maxSteps, maxD)+1)
 
 	v[offset+1] = 0
 
 	found := false
-	for d := 0; d <= max; d++ {
+	for d := 0; d <= maxD; d++ {
 		vCopy := make([]int, len(v))
 		copy(vCopy, v)
 
@@ -123,8 +193,12 @@ func myersDiff(a, b []string) []diffEdit {
 		copy(v, vCopy)
 	}
 
+	if !found {
+		return fallbackReplaceDiff(a, b)
+	}
+
 	// Backtrack
-	edits := make([]diffEdit, 0, max)
+	edits := make([]diffEdit, 0, maxSteps)
 	x := n
 	y := m
 
@@ -471,6 +545,15 @@ func applySmartReplacement(oldContent, oldStr, newStr, relPath string) (string, 
 	return applySmartReplacementWithOptions(oldContent, oldStr, newStr, relPath, false)
 }
 
+func hasDominantCRLF(s string) bool {
+	crlf := strings.Count(s, "\r\n")
+	if crlf == 0 {
+		return false
+	}
+	lfOnly := strings.Count(s, "\n") - crlf
+	return crlf > lfOnly
+}
+
 func applySmartReplacementWithOptions(oldContent, oldStr, newStr, relPath string, replaceAll bool) (string, error) {
 	// Strategy 1: Exact substring match
 	count := strings.Count(oldContent, oldStr)
@@ -489,19 +572,26 @@ func applySmartReplacementWithOptions(oldContent, oldStr, newStr, relPath string
 	normOld := normalizeNewlines(oldContent)
 	normOldStr := normalizeNewlines(oldStr)
 	normNewStr := normalizeNewlines(newStr)
+	useCRLF := hasDominantCRLF(oldContent)
 
-	// Strategy 2.5: Strip accidental read_file line-number prefixes (e.g. "42: code") if raw match failed
-	if strippedOld, wasStripped := stripReadFileLinePrefixes(normOldStr); wasStripped && strings.TrimSpace(strippedOld) != "" {
-		normOldStr = strippedOld
-		if strippedNew, newWasStripped := stripReadFileLinePrefixes(normNewStr); newWasStripped {
-			normNewStr = strippedNew
+	countNorm := strings.Count(normOld, normOldStr)
+	// Strategy 2.5: Strip accidental read_file line-number prefixes ONLY if raw newline-normalized match failed,
+	// so legitimate YAML/JSON numeric keys like `1: "a"` are never stripped.
+	if countNorm == 0 {
+		if strippedOld, wasStripped := stripReadFileLinePrefixes(normOldStr); wasStripped && strings.TrimSpace(strippedOld) != "" {
+			if strippedCount := strings.Count(normOld, strippedOld); strippedCount > 0 {
+				normOldStr = strippedOld
+				countNorm = strippedCount
+				if strippedNew, newWasStripped := stripReadFileLinePrefixes(normNewStr); newWasStripped {
+					normNewStr = strippedNew
+				}
+			}
 		}
 	}
 
-	countNorm := strings.Count(normOld, normOldStr)
 	if countNorm == 1 {
 		replaced := strings.Replace(normOld, normOldStr, normNewStr, 1)
-		if strings.Contains(oldContent, "\r\n") {
+		if useCRLF {
 			return strings.ReplaceAll(replaced, "\n", "\r\n"), nil
 		}
 		return replaced, nil
@@ -509,7 +599,7 @@ func applySmartReplacementWithOptions(oldContent, oldStr, newStr, relPath string
 	if countNorm > 1 {
 		if replaceAll {
 			replaced := strings.ReplaceAll(normOld, normOldStr, normNewStr)
-			if strings.Contains(oldContent, "\r\n") {
+			if useCRLF {
 				return strings.ReplaceAll(replaced, "\n", "\r\n"), nil
 			}
 			return replaced, nil
@@ -569,7 +659,7 @@ func applySmartReplacementWithOptions(oldContent, oldStr, newStr, relPath string
 			if strings.HasSuffix(normOld, "\n") {
 				joined += "\n"
 			}
-			if strings.Contains(oldContent, "\r\n") {
+			if useCRLF {
 				return strings.ReplaceAll(joined, "\n", "\r\n"), nil
 			}
 			return joined, nil
@@ -592,7 +682,7 @@ func applySmartReplacementWithOptions(oldContent, oldStr, newStr, relPath string
 				if strings.HasSuffix(normOld, "\n") {
 					joined += "\n"
 				}
-				if strings.Contains(oldContent, "\r\n") {
+				if useCRLF {
 					return strings.ReplaceAll(joined, "\n", "\r\n"), nil
 				}
 				return joined, nil

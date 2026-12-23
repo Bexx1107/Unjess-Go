@@ -74,8 +74,153 @@ func isIgnoredRelPath(rel string) bool {
 	return false
 }
 
-// copyFile copies a single file from src to dst, creating parent directories as needed.
+// errSymlinkSkipped is returned when copyFile encounters a symlink or non-regular file.
+var errSymlinkSkipped = errors.New("symlink or non-regular file skipped")
+
+// evalSymlinksWithFallback resolves symlinks on path, walking up to the nearest
+// existing ancestor when the leaf path does not yet exist.
+func evalSymlinksWithFallback(path string) (string, error) {
+	cleaned := filepath.Clean(path)
+	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+		return resolved, nil
+	}
+	var tail []string
+	cur := cleaned
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return cleaned, nil
+		}
+		tail = append([]string{filepath.Base(cur)}, tail...)
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			parts := append([]string{resolved}, tail...)
+			return filepath.Clean(filepath.Join(parts...)), nil
+		}
+	}
+}
+
+func isPathWithin(root, target string) bool {
+	rel, err := filepath.Rel(root, target)
+	if err != nil {
+		return false
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return false
+	}
+	return true
+}
+
+// resolveSafePath verifies that targetPath resides strictly within wsPath,
+// rejecting directory traversal, cross-volume escapes, null bytes, and symlink escapes.
+func resolveSafePath(wsPath, targetPath string) (string, error) {
+	if strings.TrimSpace(wsPath) == "" {
+		return "", errors.New("workspace path cannot be empty")
+	}
+	if strings.TrimSpace(targetPath) == "" {
+		return "", errors.New("target path cannot be empty")
+	}
+	if strings.ContainsRune(targetPath, 0) {
+		return "", errors.New("target path contains invalid null byte")
+	}
+	cleanWs, err := filepath.Abs(wsPath)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve workspace path: %w", err)
+	}
+	realWs, err := evalSymlinksWithFallback(cleanWs)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve workspace symlinks: %w", err)
+	}
+
+	nativeTarget := filepath.FromSlash(targetPath)
+	var target string
+	if filepath.IsAbs(nativeTarget) {
+		target = filepath.Clean(nativeTarget)
+	} else {
+		target = filepath.Clean(filepath.Join(cleanWs, nativeTarget))
+	}
+	if !isPathWithin(cleanWs, target) {
+		return "", fmt.Errorf("path %q escapes workspace root %q", targetPath, wsPath)
+	}
+
+	realTarget, err := evalSymlinksWithFallback(target)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve target symlinks: %w", err)
+	}
+	if !isPathWithin(realWs, realTarget) {
+		return "", fmt.Errorf("path %q escapes workspace root %q via symlink", targetPath, wsPath)
+	}
+	return realTarget, nil
+}
+
+// resolveSafeRelPath rejects absolute/root-relative paths as well as traversal and symlink escapes.
+func resolveSafeRelPath(wsPath, relPath string) (string, error) {
+	if strings.TrimSpace(relPath) == "" {
+		return "", errors.New("relative path cannot be empty")
+	}
+	if strings.ContainsRune(relPath, 0) {
+		return "", errors.New("relative path contains invalid null byte")
+	}
+	if strings.HasPrefix(relPath, "/") || strings.HasPrefix(relPath, `\`) || filepath.IsAbs(relPath) || filepath.VolumeName(relPath) != "" {
+		return "", fmt.Errorf("path %q escapes workspace root %q: absolute path not allowed", relPath, wsPath)
+	}
+	return resolveSafePath(wsPath, relPath)
+}
+
+// atomicWriteFile writes data via a unique temp file in the destination directory + fsync + rename.
+func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	if fi, err := os.Lstat(path); err == nil {
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("refusing to overwrite symlink %s", path)
+		}
+		perm = fi.Mode().Perm()
+	}
+	tmp, err := os.CreateTemp(dir, ".unjess-wt-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	_ = os.Chmod(tmpPath, perm)
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+// copyFile copies a single regular file from src to dst atomically, refusing symlinks.
 func copyFile(src, dst string) error {
+	srcInfo, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	if srcInfo.Mode()&os.ModeSymlink != 0 || !srcInfo.Mode().IsRegular() {
+		return errSymlinkSkipped
+	}
+	if dstInfo, err := os.Lstat(dst); err == nil && dstInfo.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkSkipped
+	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
 		return err
 	}
@@ -85,31 +230,49 @@ func copyFile(src, dst string) error {
 	}
 	defer in.Close()
 
-	out, err := os.Create(dst)
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".unjess-copy-*.tmp")
 	if err != nil {
 		return err
 	}
-	defer out.Close()
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
 
-	if _, err := io.Copy(out, in); err != nil {
+	if _, err := io.Copy(tmp, in); err != nil {
+		_ = tmp.Close()
 		return err
 	}
-
-	if fi, err := in.Stat(); err == nil {
-		_ = out.Chmod(fi.Mode())
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
 	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	_ = os.Chmod(tmpPath, srcInfo.Mode().Perm())
+	if err := os.Rename(tmpPath, dst); err != nil {
+		return err
+	}
+	cleanup = false
 	return nil
 }
 
-// filesEqual returns true if two files have identical size and content.
+// filesEqual returns true if two regular files have identical size and content.
 func filesEqual(path1, path2 string) (bool, error) {
-	fi1, err := os.Stat(path1)
+	fi1, err := os.Lstat(path1)
 	if err != nil {
 		return false, err
 	}
-	fi2, err := os.Stat(path2)
+	fi2, err := os.Lstat(path2)
 	if err != nil {
 		return false, err
+	}
+	if fi1.Mode()&os.ModeSymlink != 0 || fi2.Mode()&os.ModeSymlink != 0 {
+		return false, errSymlinkSkipped
 	}
 	if fi1.Size() != fi2.Size() {
 		return false, nil
@@ -125,13 +288,14 @@ func filesEqual(path1, path2 string) (bool, error) {
 	return bytes.Equal(b1, b2), nil
 }
 
-// forceRemoveAll recursively deletes a directory tree, clearing read-only attributes on Windows.
+// forceRemoveAll recursively deletes a directory tree, clearing read-only attributes on Windows
+// while skipping symlinks so external targets are never chmod'd.
 func forceRemoveAll(dir string) error {
 	if dir == "" {
 		return nil
 	}
 	_ = filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
-		if err == nil && info != nil {
+		if err == nil && info != nil && info.Mode()&os.ModeSymlink == 0 {
 			_ = os.Chmod(p, 0777)
 		}
 		return nil
@@ -139,7 +303,8 @@ func forceRemoveAll(dir string) error {
 	return os.RemoveAll(dir)
 }
 
-// cowMirrorWorkspace performs a fast copy-on-write mirror of originPath into shadowPath.
+// cowMirrorWorkspace performs a fast copy-on-write mirror of originPath into shadowPath,
+// skipping symlinks and validating destination paths stay inside shadowPath.
 func cowMirrorWorkspace(originPath, shadowPath string) error {
 	if err := os.MkdirAll(shadowPath, 0755); err != nil {
 		return err
@@ -151,6 +316,10 @@ func cowMirrorWorkspace(originPath, shadowPath string) error {
 		}
 		rel, err := filepath.Rel(originPath, path)
 		if err != nil || rel == "." {
+			return nil
+		}
+
+		if d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
 
@@ -173,12 +342,20 @@ func cowMirrorWorkspace(originPath, shadowPath string) error {
 			return nil
 		}
 
-		dst := filepath.Join(shadowPath, rel)
-		return copyFile(path, dst)
+		dst, err := resolveSafeRelPath(shadowPath, rel)
+		if err != nil {
+			return nil
+		}
+		if err := copyFile(path, dst); errors.Is(err, errSymlinkSkipped) {
+			return nil
+		} else {
+			return err
+		}
 	})
 }
 
-// overlayDirtyFiles copies or removes uncommitted dirty files from wsPath to shadowPath.
+// overlayDirtyFiles copies or removes uncommitted dirty files from wsPath to shadowPath,
+// validating paths remain strictly inside both roots and skipping symlinks.
 func overlayDirtyFiles(wsPath, shadowPath string) {
 	cmd := exec.Command("git", "status", "--porcelain=v1", "-uall")
 	cmd.Dir = wsPath
@@ -204,12 +381,17 @@ func overlayDirtyFiles(wsPath, shadowPath string) {
 				oldP := strings.Trim(parts[0], "\"")
 				newP := strings.Trim(parts[1], "\"")
 				if !isIgnoredRelPath(oldP) {
-					_ = os.Remove(filepath.Join(shadowPath, oldP))
+					if safeOldDst, err := resolveSafeRelPath(shadowPath, oldP); err == nil {
+						_ = os.Remove(safeOldDst)
+					}
 				}
 				if !isIgnoredRelPath(newP) {
-					srcP := filepath.Join(wsPath, newP)
-					if fi, err := os.Stat(srcP); err == nil && !fi.IsDir() && fi.Size() <= MaxCopyFileSize {
-						_ = copyFile(srcP, filepath.Join(shadowPath, newP))
+					srcP, srcErr := resolveSafeRelPath(wsPath, newP)
+					dstP, dstErr := resolveSafeRelPath(shadowPath, newP)
+					if srcErr == nil && dstErr == nil {
+						if fi, err := os.Lstat(srcP); err == nil && fi.Mode()&os.ModeSymlink == 0 && !fi.IsDir() && fi.Size() <= MaxCopyFileSize {
+							_ = copyFile(srcP, dstP)
+						}
 					}
 				}
 			}
@@ -221,16 +403,19 @@ func overlayDirtyFiles(wsPath, shadowPath string) {
 			continue
 		}
 
-		dstPath := filepath.Join(shadowPath, filePath)
-		srcPath := filepath.Join(wsPath, filePath)
+		dstPath, dstErr := resolveSafeRelPath(shadowPath, filePath)
+		srcPath, srcErr := resolveSafeRelPath(wsPath, filePath)
+		if dstErr != nil || srcErr != nil {
+			continue
+		}
 
 		if strings.Contains(statusCode, "D") {
 			_ = os.Remove(dstPath)
 			continue
 		}
 
-		fi, err := os.Stat(srcPath)
-		if err != nil || fi.IsDir() || fi.Size() > MaxCopyFileSize {
+		fi, err := os.Lstat(srcPath)
+		if err != nil || fi.Mode()&os.ModeSymlink != 0 || fi.IsDir() || fi.Size() > MaxCopyFileSize {
 			continue
 		}
 
@@ -345,7 +530,7 @@ func ComputeSandboxDiffs(sb *Sandbox) (modified []string, created []string, dele
 	originFiles := make(map[string]string)
 	shadowFiles := make(map[string]string)
 
-	// Collect files from OriginPath
+	// Collect files from OriginPath (skip symlinks)
 	if _, err := os.Stat(sb.OriginPath); err == nil {
 		_ = filepath.WalkDir(sb.OriginPath, func(path string, d fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
@@ -353,6 +538,9 @@ func ComputeSandboxDiffs(sb *Sandbox) (modified []string, created []string, dele
 			}
 			rel, err := filepath.Rel(sb.OriginPath, path)
 			if err != nil || rel == "." {
+				return nil
+			}
+			if d.Type()&os.ModeSymlink != 0 {
 				return nil
 			}
 			if d.IsDir() {
@@ -370,7 +558,7 @@ func ComputeSandboxDiffs(sb *Sandbox) (modified []string, created []string, dele
 		})
 	}
 
-	// Collect files from ShadowPath
+	// Collect files from ShadowPath (skip symlinks)
 	if _, err := os.Stat(sb.ShadowPath); err == nil {
 		_ = filepath.WalkDir(sb.ShadowPath, func(path string, d fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
@@ -378,6 +566,9 @@ func ComputeSandboxDiffs(sb *Sandbox) (modified []string, created []string, dele
 			}
 			rel, err := filepath.Rel(sb.ShadowPath, path)
 			if err != nil || rel == "." {
+				return nil
+			}
+			if d.Type()&os.ModeSymlink != 0 {
 				return nil
 			}
 			if d.IsDir() {
@@ -435,16 +626,28 @@ func PromoteSandbox(sb *Sandbox) (appliedFiles []string, err error) {
 	}
 
 	for _, rel := range append(modified, created...) {
-		src := filepath.Join(sb.ShadowPath, filepath.FromSlash(rel))
-		dst := filepath.Join(sb.OriginPath, filepath.FromSlash(rel))
-		if err := copyFile(src, dst); err != nil {
+		src, err := resolveSafeRelPath(sb.ShadowPath, rel)
+		if err != nil {
+			return appliedFiles, fmt.Errorf("unsafe shadow path %s: %w", rel, err)
+		}
+		dst, err := resolveSafeRelPath(sb.OriginPath, rel)
+		if err != nil {
+			return appliedFiles, fmt.Errorf("unsafe origin path %s: %w", rel, err)
+		}
+		if err := copyFile(src, dst); errors.Is(err, errSymlinkSkipped) {
+			continue
+		} else if err != nil {
 			return appliedFiles, fmt.Errorf("failed copying %s: %w", rel, err)
 		}
 		appliedFiles = append(appliedFiles, rel)
 	}
 
+	realOrigin, _ := evalSymlinksWithFallback(sb.OriginPath)
 	for _, rel := range deleted {
-		dst := filepath.Join(sb.OriginPath, filepath.FromSlash(rel))
+		dst, err := resolveSafeRelPath(sb.OriginPath, rel)
+		if err != nil || dst == realOrigin {
+			continue
+		}
 		_ = os.Remove(dst)
 		appliedFiles = append(appliedFiles, rel)
 	}
@@ -469,8 +672,28 @@ func DiscardSandbox(sb *Sandbox) error {
 		_ = cmdPrune.Run()
 	}
 
-	_ = forceRemoveAll(sb.ShadowPath)
-	_ = forceRemoveAll(sb.EnvCacheDir)
+	isSafeToDelete := func(p string) bool {
+		if strings.TrimSpace(p) == "" {
+			return false
+		}
+		cleanP, err := filepath.Abs(p)
+		if err != nil || filepath.Dir(cleanP) == cleanP {
+			return false
+		}
+		if sb.OriginPath != "" {
+			if cleanOrig, origErr := filepath.Abs(sb.OriginPath); origErr == nil && strings.EqualFold(cleanP, cleanOrig) {
+				return false
+			}
+		}
+		return true
+	}
+
+	if isSafeToDelete(sb.ShadowPath) {
+		_ = forceRemoveAll(sb.ShadowPath)
+	}
+	if isSafeToDelete(sb.EnvCacheDir) {
+		_ = forceRemoveAll(sb.EnvCacheDir)
+	}
 
 	sb.Status = StatusDiscarded
 	return nil
@@ -748,7 +971,13 @@ func RevertHunkInFile(wsPath, relPath string, hunkIndex int, diffText string) (s
 	}
 
 	targetHunk := hunks[hunkIndex]
-	filePath := filepath.Join(wsPath, filepath.Clean(filepath.FromSlash(relPath)))
+	filePath, err := resolveSafeRelPath(wsPath, relPath)
+	if err != nil {
+		return "", fmt.Errorf("invalid file path %q: %w", relPath, err)
+	}
+	if info, statErr := os.Stat(filePath); statErr == nil && info.IsDir() {
+		return "", fmt.Errorf("path %q is a directory, not a file", relPath)
+	}
 
 	rawBytes, err := os.ReadFile(filePath)
 	if err != nil {
@@ -888,7 +1117,7 @@ func RevertHunkInFile(wsPath, relPath string, hunkIndex int, diffText string) (s
 		updatedContent += lineSep
 	}
 
-	if err := os.WriteFile(filePath, []byte(updatedContent), 0644); err != nil {
+	if err := atomicWriteFile(filePath, []byte(updatedContent), 0644); err != nil {
 		return "", fmt.Errorf("failed to write updated file %s: %w", filePath, err)
 	}
 

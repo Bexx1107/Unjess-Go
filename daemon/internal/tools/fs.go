@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 	"unjess-daemon/internal/codeintel"
 	"unjess-daemon/internal/frontier"
 )
@@ -92,8 +93,8 @@ func (t *ToolExecutor) executeReadFile(args map[string]any) (string, bool) {
 				lineNum++
 				if !byteCapped && lineNum >= (s+1) && lineNum <= e {
 					cleanLine := strings.TrimRight(lineStr, "\r\n")
-					if len(cleanLine) > 4000 {
-						cleanLine = cleanLine[:4000] + fmt.Sprintf(" ... [line truncated: %d chars total]", len(cleanLine))
+					if runeLen := utf8.RuneCountInString(cleanLine); runeLen > 4000 {
+						cleanLine = truncateRunesHead(cleanLine, 4000) + fmt.Sprintf(" ... [line truncated: %d chars total]", runeLen)
 					}
 					entry := fmt.Sprintf("%d: %s\n", lineNum, cleanLine)
 					if sb.Len()+len(entry) > maxReadBytes {
@@ -164,8 +165,8 @@ func (t *ToolExecutor) executeReadFile(args map[string]any) (string, bool) {
 	lastShownLine := s
 	for i := s; i < e; i++ {
 		line := lines[i]
-		if len(line) > 4000 {
-			line = line[:4000] + fmt.Sprintf(" ... [line truncated: %d chars total]", len(line))
+		if runeLen := utf8.RuneCountInString(line); runeLen > 4000 {
+			line = truncateRunesHead(line, 4000) + fmt.Sprintf(" ... [line truncated: %d chars total]", runeLen)
 		}
 		entry := fmt.Sprintf("%d: %s\n", i+1, line)
 		if body.Len()+len(entry) > maxReadBytes {
@@ -189,11 +190,49 @@ func (t *ToolExecutor) executeReadFile(args map[string]any) (string, bool) {
 	return sb.String(), true
 }
 
-// writeFileWithRetry writes data to a file, retrying up to 3 times on Windows in case of transient file locks.
+// writeFileAtomic writes data via a temporary file in the same directory, calls Sync(),
+// preserves existing file permissions when overwriting, and atomically renames into place.
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	mode := perm
+	if info, statErr := os.Stat(path); statErr == nil && !info.IsDir() {
+		mode = info.Mode().Perm()
+	}
+	tmp, err := os.CreateTemp(dir, ".unjess-tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	_ = os.Chmod(tmpPath, mode)
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+// writeFileWithRetry atomically writes data to a file, retrying up to 3 times on Windows in case of transient file locks.
 func writeFileWithRetry(path string, data []byte, perm os.FileMode) error {
 	var err error
 	for attempt := 0; attempt < 4; attempt++ {
-		err = os.WriteFile(path, data, perm)
+		err = writeFileAtomic(path, data, perm)
 		if err == nil {
 			return nil
 		}
@@ -488,16 +527,22 @@ func (t *ToolExecutor) executeGrepSearch(ctx context.Context, args map[string]an
 		return fmt.Sprintf("Error: %v", err), false
 	}
 
-	// Try ripgrep if available
+	// Try ripgrep if available (pass "--" before pattern to prevent flag injection like --pre=...)
 	if rgPath, err := exec.LookPath("rg"); err == nil {
-		cmd := exec.CommandContext(ctx, rgPath, "--line-number", "--no-heading", "--color=never", "--max-count=50", pattern, safePath)
+		cmd := exec.CommandContext(ctx, rgPath, "--line-number", "--no-heading", "--color=never", "--max-count=50", "--no-follow", "--", pattern, safePath)
 		cmd.Dir = t.WorkspacePath
 		setHideWindow(cmd)
-		out, _ := cmd.CombinedOutput()
-		res := strings.TrimSpace(string(out))
-		if res != "" {
-			lines := strings.Split(res, "\n")
-			return fmt.Sprintf("Found %d match(es) for '%s':\n\n%s", len(lines), pattern, res), true
+		out, runErr := cmd.Output()
+		if runErr == nil {
+			res := strings.TrimSpace(string(out))
+			if res != "" {
+				lines := strings.Split(res, "\n")
+				return fmt.Sprintf("Found %d match(es) for '%s':\n\n%s", len(lines), pattern, res), true
+			}
+			return fmt.Sprintf("No matches found for: %s", pattern), true
+		}
+		if exitErr, ok := runErr.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
+			return fmt.Sprintf("No matches found for: %s", pattern), true
 		}
 	}
 

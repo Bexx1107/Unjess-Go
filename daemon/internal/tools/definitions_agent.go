@@ -294,6 +294,96 @@ func coreAgentAndWebToolDefinitions() []map[string]any {
 		},
 		{
 			"type":        "function",
+			"name":        "mcp_search",
+			"description": "Search connected Model Context Protocol (MCP) servers lazily by keyword or server name, returning matching tool names, descriptions, and full JSON parameter schemas so you can invoke them with mcp_call.",
+			"function": map[string]any{
+				"name":        "mcp_search",
+				"description": "Search connected Model Context Protocol (MCP) servers lazily by keyword or server name, returning matching tool names, descriptions, and full JSON parameter schemas so you can invoke them with mcp_call.",
+				"parameters": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"query": map[string]any{
+							"type":        "string",
+							"description": "Keyword or tool name to search for across connected MCP tools (use '*' or 'all' to list all tools).",
+						},
+						"server": map[string]any{
+							"type":        "string",
+							"description": "Optional MCP server name to restrict the search to.",
+						},
+						"limit": map[string]any{
+							"type":        "integer",
+							"description": "Maximum number of matching tools to return (default: 10).",
+						},
+					},
+					"required": []string{"query"},
+				},
+			},
+			"parameters": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"query": map[string]any{
+						"type":        "string",
+						"description": "Keyword or tool name to search for across connected MCP tools (use '*' or 'all' to list all tools).",
+					},
+					"server": map[string]any{
+						"type":        "string",
+						"description": "Optional MCP server name to restrict the search to.",
+					},
+					"limit": map[string]any{
+						"type":        "integer",
+						"description": "Maximum number of matching tools to return (default: 10).",
+					},
+				},
+				"required": []string{"query"},
+			},
+		},
+		{
+			"type":        "function",
+			"name":        "mcp_call",
+			"description": "Execute a connected Model Context Protocol (MCP) tool discovered via mcp_search.",
+			"function": map[string]any{
+				"name":        "mcp_call",
+				"description": "Execute a connected Model Context Protocol (MCP) tool discovered via mcp_search.",
+				"parameters": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"server": map[string]any{
+							"type":        "string",
+							"description": "Connected MCP server name hosting the tool.",
+						},
+						"tool": map[string]any{
+							"type":        "string",
+							"description": "Tool name on that MCP server (without server prefix, or full prefixed name).",
+						},
+						"arguments": map[string]any{
+							"type":        "object",
+							"description": "Optional JSON object of arguments matching the tool's parameter schema from mcp_search.",
+						},
+					},
+					"required": []string{"server", "tool"},
+				},
+			},
+			"parameters": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"server": map[string]any{
+						"type":        "string",
+						"description": "Connected MCP server name hosting the tool.",
+					},
+					"tool": map[string]any{
+						"type":        "string",
+						"description": "Tool name on that MCP server (without server prefix, or full prefixed name).",
+					},
+					"arguments": map[string]any{
+						"type":        "object",
+						"description": "Optional JSON object of arguments matching the tool's parameter schema from mcp_search.",
+					},
+				},
+				"required": []string{"server", "tool"},
+			},
+		},
+		{
+			"type":        "function",
 			"name":        "ask_question",
 			"description": "Ask the user one or more interactive multiple-choice questions with optional custom text input to clarify requirements, select implementation choices, or resolve ambiguities before taking action.",
 			"function": map[string]any{

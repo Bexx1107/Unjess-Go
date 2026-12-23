@@ -1,12 +1,15 @@
 package agent
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"unjess-daemon/internal/llm"
 	"unjess-daemon/internal/mcp"
@@ -801,12 +804,89 @@ func formatLiveResourceMeter(ctxTokens, modelLimit, safeBudget int, costUSD floa
 		fmtTok(ctxTokens), fmtTok(modelLimit), pct, fmtTok(safeBudget), costUSD, elapsedSec, step, maxSteps)
 }
 
-func buildActiveToolDefinitions(turnMode, prompt string, hasImages bool, unlocked map[string]bool, mcpTools []mcp.ToolInfo, disabledTools map[string]bool) []map[string]any {
+func mcpToolToDef(t mcp.ToolInfo) map[string]any {
+	params := t.Parameters
+	if params == nil {
+		params = map[string]any{"type": "object", "properties": map[string]any{}}
+	}
+	return map[string]any{
+		"type":        "function",
+		"name":        t.PrefixedName,
+		"description": t.Description,
+		"function": map[string]any{
+			"name":        t.PrefixedName,
+			"description": t.Description,
+			"parameters":  params,
+		},
+		"parameters": params,
+	}
+}
+
+func toolDefName(td map[string]any) string {
+	if n, _ := td["name"].(string); n != "" {
+		return n
+	}
+	if fn, ok := td["function"].(map[string]any); ok {
+		if n, _ := fn["name"].(string); n != "" {
+			return n
+		}
+	}
+	return ""
+}
+
+func sortToolDefs(defs []map[string]any) {
+	sort.Slice(defs, func(i, j int) bool {
+		return toolDefName(defs[i]) < toolDefName(defs[j])
+	})
+}
+
+func ensureMCPDiscoveryTools(defs []map[string]any, includeCall bool, disabledTools map[string]bool) []map[string]any {
+	present := make(map[string]bool, len(defs))
+	for _, td := range defs {
+		if n := toolDefName(td); n != "" {
+			present[n] = true
+		}
+	}
+	want := []string{"mcp_search"}
+	if includeCall {
+		want = append(want, "mcp_call")
+	}
+	needLookup := false
+	for _, w := range want {
+		if !present[w] && !disabledTools[w] {
+			needLookup = true
+			break
+		}
+	}
+	if needLookup {
+		allCore := tools.CoreToolDefinitions()
+		coreByName := make(map[string]map[string]any, len(allCore))
+		for _, cd := range allCore {
+			if n := toolDefName(cd); n != "" {
+				coreByName[n] = cd
+			}
+		}
+		for _, w := range want {
+			if !present[w] && !disabledTools[w] {
+				if cd, ok := coreByName[w]; ok {
+					defs = append(defs, cd)
+					present[w] = true
+				}
+			}
+		}
+	}
+	return defs
+}
+
+// buildActiveToolDefinitions constructs the active listed tool surface for a turn using lazy MCP:
+// only explicitly Eager MCP tools are attached directly, and mcp_search/mcp_call are always included
+// whenever MCP servers are connected so hundreds of MCP schemas never bloat the prompt.
+func buildActiveToolDefinitions(turnMode, prompt string, hasImages bool, unlocked map[string]bool, eagerMCPTools []mcp.ToolInfo, disabledTools map[string]bool, hasMCPServers ...bool) []map[string]any {
 	if strings.EqualFold(turnMode, "Freehand") {
 		allDefs := tools.ListedToolDefinitions("Autonomous", prompt, hasImages, nil)
 		freehandDefs := make([]map[string]any, 0, 2)
 		for _, td := range allDefs {
-			name, _ := td["name"].(string)
+			name := toolDefName(td)
 			if name == "run_command" && !disabledTools[name] {
 				freehandDefs = append(freehandDefs, td)
 				break
@@ -822,30 +902,173 @@ func buildActiveToolDefinitions(turnMode, prompt string, hasImages bool, unlocke
 	if !strings.EqualFold(turnMode, "Chat") {
 		toolDefs = append(toolDefs, compactContextToolDefinition())
 	}
-	for _, t := range mcpTools {
-		toolDefs = append(toolDefs, map[string]any{
-			"type":        "function",
-			"name":        t.PrefixedName,
-			"description": t.Description,
-			"function": map[string]any{
-				"name":        t.PrefixedName,
-				"description": t.Description,
-				"parameters":  t.Parameters,
-			},
-			"parameters": t.Parameters,
-		})
+
+	mcpActive := len(eagerMCPTools) > 0 || (len(hasMCPServers) > 0 && hasMCPServers[0])
+	if !strings.EqualFold(turnMode, "Chat") && mcpActive {
+		toolDefs = ensureMCPDiscoveryTools(toolDefs, true, disabledTools)
 	}
+
+	sortedEager := make([]mcp.ToolInfo, len(eagerMCPTools))
+	copy(sortedEager, eagerMCPTools)
+	sort.Slice(sortedEager, func(i, j int) bool {
+		return sortedEager[i].PrefixedName < sortedEager[j].PrefixedName
+	})
+	for _, t := range sortedEager {
+		toolDefs = append(toolDefs, mcpToolToDef(t))
+	}
+
 	if len(disabledTools) > 0 {
 		filtered := make([]map[string]any, 0, len(toolDefs))
 		for _, td := range toolDefs {
-			name, _ := td["name"].(string)
+			name := toolDefName(td)
 			if !disabledTools[name] {
 				filtered = append(filtered, td)
 			}
 		}
 		toolDefs = filtered
 	}
+	sortToolDefs(toolDefs)
 	return toolDefs
+}
+
+// buildActiveToolDefinitionsForSubagent constructs the lazy-MCP-aware tool list for subagents.
+// Read-only subagents may discover MCP schemas via mcp_search, but NEVER receive mcp_call.
+func buildActiveToolDefinitionsForSubagent(isReadOnly bool, eagerMCPTools []mcp.ToolInfo, hasMCPServers bool) []map[string]any {
+	var toolDefs []map[string]any
+	if isReadOnly {
+		toolDefs = tools.ReadOnlySubagentToolDefinitions()
+	} else {
+		toolDefs = tools.SubagentToolDefinitions()
+	}
+	mcpActive := hasMCPServers || len(eagerMCPTools) > 0
+	if mcpActive {
+		toolDefs = ensureMCPDiscoveryTools(toolDefs, !isReadOnly, nil)
+	}
+	sortedEager := make([]mcp.ToolInfo, len(eagerMCPTools))
+	copy(sortedEager, eagerMCPTools)
+	sort.Slice(sortedEager, func(i, j int) bool {
+		return sortedEager[i].PrefixedName < sortedEager[j].PrefixedName
+	})
+	for _, t := range sortedEager {
+		toolDefs = append(toolDefs, mcpToolToDef(t))
+	}
+	// Extra safety: never leave mcp_call inside read-only subagents.
+	if isReadOnly {
+		filtered := make([]map[string]any, 0, len(toolDefs))
+		for _, td := range toolDefs {
+			if toolDefName(td) != "mcp_call" {
+				filtered = append(filtered, td)
+			}
+		}
+		toolDefs = filtered
+	}
+	sortToolDefs(toolDefs)
+	return toolDefs
+}
+
+// formatCompactMCPServerSummaries renders a compact, deterministic <connected_mcp_servers> block
+// (~100 tokens total vs ~5-8k tokens when dumping every tool name).
+func formatCompactMCPServerSummaries(summaries []mcp.ServerSummary) string {
+	if len(summaries) == 0 {
+		return ""
+	}
+	sorted := make([]mcp.ServerSummary, len(summaries))
+	copy(sorted, summaries)
+	sort.Slice(sorted, func(i, j int) bool {
+		return sorted[i].Name < sorted[j].Name
+	})
+	var sb strings.Builder
+	sb.WriteString("<connected_mcp_servers>\n")
+	sb.WriteString("Connected MCP servers (lazy loading enabled — call `mcp_search` for schemas and `mcp_call` to invoke):\n")
+	for _, s := range sorted {
+		status := "connected"
+		if !s.Connected {
+			status = "disconnected"
+		}
+		modeTag := ""
+		if s.Eager {
+			modeTag = ", eager"
+		}
+		line := fmt.Sprintf("- %s (%d tools, %s%s)", s.Name, s.ToolCount, status, modeTag)
+		if summary := strings.TrimSpace(s.Summary); summary != "" {
+			line += ": " + truncateStr(summary, 120)
+		}
+		sb.WriteString(line + "\n")
+	}
+	sb.WriteString("</connected_mcp_servers>\n\n")
+	return sb.String()
+}
+
+// estimateToolDefsTokens computes an unwrapped token estimate for active tool definitions
+// (avoiding the ~2x over-count from duplicated top-level + function.parameters fields).
+func estimateToolDefsTokens(toolDefs []map[string]any, charsPerToken float64) int {
+	if len(toolDefs) == 0 {
+		return 0
+	}
+	if charsPerToken <= 0 {
+		charsPerToken = 4.0
+	}
+	type unwrappedTool struct {
+		Name        string         `json:"name"`
+		Description string         `json:"description,omitempty"`
+		Parameters  map[string]any `json:"parameters,omitempty"`
+	}
+	items := make([]unwrappedTool, 0, len(toolDefs))
+	for _, td := range toolDefs {
+		ut := unwrappedTool{
+			Name: toolDefName(td),
+		}
+		if d, ok := td["description"].(string); ok {
+			ut.Description = d
+		}
+		if fn, ok := td["function"].(map[string]any); ok {
+			if ut.Description == "" {
+				if d, ok := fn["description"].(string); ok {
+					ut.Description = d
+				}
+			}
+			if p, ok := fn["parameters"].(map[string]any); ok {
+				ut.Parameters = p
+			}
+		}
+		if ut.Parameters == nil {
+			if p, ok := td["parameters"].(map[string]any); ok {
+				ut.Parameters = p
+			}
+		}
+		items = append(items, ut)
+	}
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return 0
+	}
+	return int(float64(len(raw)) / charsPerToken)
+}
+
+// buildPromptCacheKey builds a deterministic <=64-char cache routing key per conversation.
+func buildPromptCacheKey(convID string) string {
+	clean := strings.TrimSpace(convID)
+	if clean == "" {
+		return ""
+	}
+	if len(clean) <= 56 {
+		return "unjess-" + clean
+	}
+	sum := sha256.Sum256([]byte(clean))
+	return "unjess-" + hex.EncodeToString(sum[:16])
+}
+
+func buildProtectedFilesReminder(protected []string) string {
+	if len(protected) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("### LOCKED / PROTECTED FILES (Task Specification Constraint):\nThe following files are strictly read-only and MUST NOT be edited, overwritten, or modified:\n")
+	for _, p := range protected {
+		b.WriteString(fmt.Sprintf("- `%s`\n", p))
+	}
+	b.WriteString("Any attempt to modify these files will be rejected with PermissionDenied.\n")
+	return b.String()
 }
 
 // shouldInjectSubagentModelCatalog returns true only when the task prompt mentions

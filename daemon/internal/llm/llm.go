@@ -24,17 +24,29 @@ type ImageAttachment struct {
 	Data     string `json:"data"` // raw base64
 }
 
+// VideoReference represents a video reference attached to a message (e.g. OpenAI Responses API input_video_reference).
+type VideoReference struct {
+	FileID   string `json:"file_id,omitempty"`
+	URL      string `json:"url,omitempty"`
+	MimeType string `json:"mime_type,omitempty"`
+	Detail   string `json:"detail,omitempty"`
+}
+
 // Message represents a single chat turn.
 type Message struct {
-	Role             string            `json:"role"`
-	Content          string            `json:"content"`
-	Thinking         string            `json:"thinking,omitempty"`
-	ThoughtSignature string            `json:"thought_signature,omitempty"`
-	RawParts         []map[string]any  `json:"raw_parts,omitempty"`
-	ToolCalls        []ToolCall        `json:"tool_calls,omitempty"`
-	ToolCallID       string            `json:"tool_call_id,omitempty"`
-	ToolName         string            `json:"tool_name,omitempty"`
-	Images           []ImageAttachment `json:"images,omitempty"`
+	Role               string            `json:"role"`
+	Content            string            `json:"content"`
+	Thinking           string            `json:"thinking,omitempty"`
+	ThoughtSignature   string            `json:"thought_signature,omitempty"`
+	EncryptedReasoning string            `json:"encrypted_reasoning,omitempty"`
+	ReasoningDetails   json.RawMessage   `json:"reasoning_details,omitempty"`
+	RawParts           []map[string]any  `json:"raw_parts,omitempty"`
+	ToolCalls          []ToolCall        `json:"tool_calls,omitempty"`
+	ToolCallID         string            `json:"tool_call_id,omitempty"`
+	ToolName           string            `json:"tool_name,omitempty"`
+	Images             []ImageAttachment `json:"images,omitempty"`
+	VideoRefs          []VideoReference  `json:"video_refs,omitempty"`
+	ResponseID         string            `json:"response_id,omitempty"`
 }
 
 // ChatOptions holds all parameters required to perform a chat completion.
@@ -44,32 +56,257 @@ type ChatOptions struct {
 	SystemPrompt          string            `json:"system_prompt"`
 	Messages              []Message         `json:"messages"`
 	Tools                 []map[string]any  `json:"tools,omitempty"`
+	ToolChoice            string            `json:"tool_choice,omitempty"` // "", "auto", "none", "required", or specific tool name
+	PromptCacheKey        string            `json:"prompt_cache_key,omitempty"`
+	CacheTTL              string            `json:"cache_ttl,omitempty"` // e.g. "5m", "30m", "1h", "12h"
 	TimeoutSec            float64           `json:"timeout_sec,omitempty"`
 	ContextWindowOverride int               `json:"context_window_override,omitempty"`
 	MaxTokens             int               `json:"max_tokens,omitempty"`
-	ReasoningEffort       string            `json:"reasoning_effort,omitempty"` // "auto", "low", "medium", "high", "max", "none"
+	ReasoningEffort       string            `json:"reasoning_effort,omitempty"` // "auto", "none", "minimal", "low", "medium", "high", "xhigh", "max"
 	OllamaBaseURL         string            `json:"ollama_base_url,omitempty"`
 	OllamaAPIBaseURL      string            `json:"ollama_api_base_url,omitempty"`
+	KeepAlive             string            `json:"keep_alive,omitempty"` // Ollama keep_alive (default "15m" for local)
+	PreviousResponseID    string            `json:"previous_response_id,omitempty"`
+	Store                 bool              `json:"store,omitempty"`
+	ServerCompaction      bool              `json:"server_compaction,omitempty"`
+	CompactThreshold      int               `json:"compact_threshold,omitempty"`
+	UseContextEditing     bool              `json:"use_context_editing,omitempty"`
+	UseInteractionsAPI    bool              `json:"use_interactions_api,omitempty"`
+	StrictTools           bool              `json:"strict_tools,omitempty"`
+	OpenAIReferer         string            `json:"openai_referer,omitempty"`
+	OpenAITitle           string            `json:"openai_title,omitempty"`
 	APIKeys               map[string]string `json:"api_keys,omitempty"`
 	BaseURLs              map[string]string `json:"base_urls,omitempty"`
 }
 
-// NormalizeEffort normalizes a user/API reasoning effort string into a canonical tier:
-// "auto", "low", "medium", "high", "max", or "none".
+// APIError is a structured HTTP error returned by LLM provider adapters.
+type APIError struct {
+	Provider   string
+	Model      string
+	StatusCode int
+	Body       string
+}
+
+func (e *APIError) Error() string {
+	return e.Provider + " API error (" + intToStr(e.StatusCode) + "): " + e.Body
+}
+
+func intToStr(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
+}
+
+// NormalizeEffort normalizes a user/API reasoning effort string into a canonical tier
+// without lossy folding: "auto", "none", "minimal", "low", "medium", "high", "xhigh", or "max".
 func NormalizeEffort(effort string) string {
 	switch strings.ToLower(strings.TrimSpace(effort)) {
-	case "low", "minimal", "min":
+	case "none", "off", "disabled", "false":
+		return "none"
+	case "minimal", "min":
+		return "minimal"
+	case "low":
 		return "low"
 	case "medium", "med", "balanced":
 		return "medium"
 	case "high":
 		return "high"
-	case "max", "xhigh", "extra_high", "maximum":
+	case "xhigh", "extra_high", "extra-high", "very_high":
+		return "xhigh"
+	case "max", "maximum":
 		return "max"
-	case "none", "off", "disabled", "false":
-		return "none"
 	default:
 		return "auto"
+	}
+}
+
+// ResolveProviderEffort maps a canonical effort tier onto the nearest tier supported
+// by the target provider and model without prematurely folding xhigh/max into high.
+func ResolveProviderEffort(effort, model, provider string) string {
+	norm := NormalizeEffort(effort)
+	if norm == "auto" {
+		return "auto"
+	}
+	low := strings.ToLower(strings.TrimSpace(model))
+	prov := strings.ToLower(strings.TrimSpace(provider))
+	if prov == "" {
+		prov = DetectProvider(model, "")
+	}
+
+	switch prov {
+	case "openai":
+		if strings.HasPrefix(low, "gpt-6") {
+			// GPT-6 family supports low/medium/high/xhigh/max in Responses API; none is rejected (HTTP 400).
+			switch norm {
+			case "none":
+				return "auto"
+			case "minimal":
+				return "low"
+			default:
+				return norm
+			}
+		}
+		if norm == "minimal" {
+			return "low"
+		}
+		return norm
+
+	case "xai":
+		// Grok 4.7 supports low/medium/high/xhigh.
+		switch norm {
+		case "minimal":
+			return "low"
+		case "max":
+			return "xhigh"
+		default:
+			return norm
+		}
+
+	case "anthropic":
+		// Adaptive models (4.6+/4.7+/4.8/5.x/fable) support low/medium/high/xhigh/max.
+		if norm == "minimal" {
+			return "low"
+		}
+		return norm
+
+	case "google":
+		// Gemini 3/4 support MINIMAL/LOW/MEDIUM/HIGH/XHIGH.
+		if norm == "max" {
+			if strings.Contains(low, "gemini-4") {
+				return "xhigh"
+			}
+			return "high"
+		}
+		return norm
+
+	case "qwen":
+		// Qwen4 supports low/high/xhigh.
+		if strings.Contains(low, "qwen4") {
+			switch norm {
+			case "minimal":
+				return "low"
+			case "medium":
+				return "high"
+			case "max":
+				return "xhigh"
+			default:
+				return norm
+			}
+		}
+		return norm
+
+	case "kimi":
+		// Kimi K3/K3.1 supports low/high/max.
+		switch norm {
+		case "minimal":
+			return "low"
+		case "medium", "xhigh":
+			return "high"
+		default:
+			return norm
+		}
+
+	case "zai":
+		// GLM-5.3 forces reasoning always-on and supports low/high/max.
+		switch norm {
+		case "none":
+			if strings.Contains(low, "glm-5.3") || strings.Contains(low, "glm-5.4") {
+				return "low"
+			}
+			return "none"
+		case "minimal":
+			return "low"
+		case "medium", "xhigh":
+			return "high"
+		default:
+			return norm
+		}
+
+	case "minimax":
+		// MiniMax M4/M3 supports low/medium/high/max.
+		switch norm {
+		case "minimal":
+			return "low"
+		case "xhigh":
+			return "max"
+		default:
+			return norm
+		}
+
+	case "mistral":
+		// Mistral supports low/medium/high.
+		switch norm {
+		case "minimal":
+			return "low"
+		case "xhigh", "max":
+			return "high"
+		default:
+			return norm
+		}
+
+	case "groq":
+		// Groq gpt-oss supports none/low/medium/high.
+		switch norm {
+		case "minimal":
+			return "low"
+		case "xhigh", "max":
+			return "high"
+		default:
+			return norm
+		}
+
+	case "cerebras":
+		// Cerebras supports low/medium/high/max.
+		switch norm {
+		case "minimal":
+			return "low"
+		case "xhigh":
+			return "max"
+		default:
+			return norm
+		}
+
+	case "openrouter":
+		// OpenRouter unified reasoning object supports none/minimal/low/medium/high/xhigh/max.
+		return norm
+
+	case "deepseek":
+		switch norm {
+		case "minimal":
+			return "low"
+		case "xhigh":
+			return "max"
+		default:
+			return norm
+		}
+
+	case "ollama", "ollama-api":
+		if norm == "minimal" {
+			return "low"
+		}
+		if norm == "xhigh" {
+			return "max"
+		}
+		return norm
+
+	default:
+		return norm
 	}
 }
 
@@ -84,21 +321,58 @@ func SupportsReasoningEffort(model string, provider string) bool {
 	case "anthropic":
 		return strings.Contains(low, "-5") || strings.Contains(low, "-4") || strings.Contains(low, "3-7") || strings.Contains(low, "fable")
 	case "google":
-		return strings.Contains(low, "gemini-4") || strings.Contains(low, "gemini-3") || strings.Contains(low, "gemini-2.5") || strings.Contains(low, "antigravity") || strings.Contains(low, "deep-research") || strings.Contains(low, "pro") || strings.Contains(low, "flash")
+		if strings.Contains(low, "gemini-2.0") || strings.Contains(low, "gemini-1.") {
+			return strings.Contains(low, "thinking")
+		}
+		return strings.Contains(low, "gemini-4") || strings.Contains(low, "gemini-3") || strings.Contains(low, "gemini-2.5") || strings.Contains(low, "antigravity") || strings.Contains(low, "deep-research") || strings.Contains(low, "thinking")
 	case "qwen":
-		return strings.Contains(low, "qwen3") || strings.Contains(low, "qwq") || strings.Contains(low, "qvq") || strings.Contains(low, "deepseek") || strings.Contains(low, "glm-5") || strings.Contains(low, "qwen-max") || strings.Contains(low, "qwen-plus")
+		return strings.Contains(low, "qwen4") || strings.Contains(low, "qwen3") || strings.Contains(low, "qwq") || strings.Contains(low, "qvq") || strings.Contains(low, "deepseek") || strings.Contains(low, "glm-5") || strings.Contains(low, "qwen-max") || strings.Contains(low, "qwen-plus")
+	case "deepseek":
+		return strings.Contains(low, "deepseek") || strings.Contains(low, "reasoner") || strings.Contains(low, "r1") || strings.Contains(low, "v4") || strings.Contains(low, "v3")
+	case "zai":
+		return strings.Contains(low, "glm-5") || strings.Contains(low, "glm-4.5") || strings.Contains(low, "glm-4.6") || strings.Contains(low, "glm-4.7") || strings.Contains(low, "glm-z1") || strings.Contains(low, "thinking") || strings.Contains(low, "reason")
+	case "minimax":
+		return strings.Contains(low, "minimax-m") || strings.Contains(low, "m4") || strings.Contains(low, "m3") || strings.Contains(low, "m2") || strings.Contains(low, "thinking") || strings.Contains(low, "reason")
 	case "kimi":
 		return strings.Contains(low, "kimi-k") || strings.Contains(low, "thinking")
 	case "openai":
 		return strings.HasPrefix(low, "gpt-5") || strings.HasPrefix(low, "gpt-6") || strings.HasPrefix(low, "o1") || strings.HasPrefix(low, "o3") || strings.HasPrefix(low, "o4")
 	case "xai":
 		return strings.Contains(low, "grok-3") || strings.Contains(low, "grok-4")
+	case "groq":
+		return strings.Contains(low, "gpt-oss") || strings.Contains(low, "qwen3") || strings.Contains(low, "qwen4") || strings.Contains(low, "deepseek") || strings.Contains(low, "qwq") || strings.Contains(low, "kimi") || strings.Contains(low, "thinking") || strings.Contains(low, "reason")
+	case "mistral":
+		return strings.Contains(low, "mistral-large-4") || strings.Contains(low, "mistral-large-latest") || strings.Contains(low, "mistral-small-4") || strings.Contains(low, "mistral-small-latest") || strings.Contains(low, "magistral") || strings.Contains(low, "thinking") || strings.Contains(low, "reason")
+	case "cerebras":
+		return strings.Contains(low, "gpt-oss") || strings.Contains(low, "qwen-3") || strings.Contains(low, "qwen3") || strings.Contains(low, "qwen4") || strings.Contains(low, "deepseek") || strings.Contains(low, "glm") || strings.Contains(low, "thinking") || strings.Contains(low, "reason")
+	case "openrouter":
+		inner := strings.TrimPrefix(low, "openrouter/")
+		if idx := strings.Index(inner, "/"); idx != -1 {
+			vendor := inner[:idx]
+			innerModel := inner[idx+1:]
+			if vendor == "z-ai" || vendor == "zhipu" {
+				vendor = "zai"
+			}
+			if knownProviders[vendor] {
+				if SupportsReasoningEffort(innerModel, vendor) {
+					return true
+				}
+			}
+		}
+		return strings.Contains(inner, "gpt-5") || strings.Contains(inner, "gpt-6") || strings.Contains(inner, "gpt-oss") ||
+			strings.Contains(inner, "o1") || strings.Contains(inner, "o3") || strings.Contains(inner, "o4") ||
+			strings.Contains(inner, "claude-5") || strings.Contains(inner, "claude-4") || strings.Contains(inner, "claude-opus-5") || strings.Contains(inner, "claude-sonnet-5") || strings.Contains(inner, "fable") ||
+			strings.Contains(inner, "gemini-4") || strings.Contains(inner, "gemini-3") || strings.Contains(inner, "gemini-2.5") ||
+			strings.Contains(inner, "deepseek") || strings.Contains(inner, "qwen4") || strings.Contains(inner, "qwen3") || strings.Contains(inner, "qwq") ||
+			strings.Contains(inner, "glm-5") || strings.Contains(inner, "kimi-k") || strings.Contains(inner, "grok-3") || strings.Contains(inner, "grok-4") ||
+			strings.Contains(inner, "minimax-m") || strings.Contains(inner, "mistral-large-4") || strings.Contains(inner, "magistral") ||
+			strings.Contains(inner, "reason") || strings.Contains(inner, "thinking")
 	case "ollama", "ollama-api":
-		return strings.Contains(low, "deepseek") || strings.Contains(low, "kimi") || strings.Contains(low, "glm") || strings.Contains(low, "qwen3") || strings.Contains(low, "qwq") || strings.Contains(low, "gemma-4") || strings.Contains(low, "gemma4") || strings.Contains(low, "cvetka") || strings.Contains(low, ":cloud")
+		return strings.Contains(low, "deepseek") || strings.Contains(low, "kimi") || strings.Contains(low, "glm") || strings.Contains(low, "qwen4") || strings.Contains(low, "qwen3") || strings.Contains(low, "qwq") || strings.Contains(low, "gemma-4") || strings.Contains(low, "gemma4") || strings.Contains(low, "cvetka") || strings.Contains(low, "nemotron") || strings.Contains(low, "gpt-oss") || strings.Contains(low, ":cloud") || strings.Contains(low, "thinking") || strings.Contains(low, "reason")
 	case "llamacpp", "lmstudio":
-		return strings.Contains(low, "gemma-4") || strings.Contains(low, "gemma4") || strings.Contains(low, "cvetka") || strings.Contains(low, "deepseek") || strings.Contains(low, "qwen3") || strings.Contains(low, "qwq") || strings.Contains(low, "glm") || strings.Contains(low, "kimi") || strings.Contains(low, "reason") || strings.Contains(low, "thinking")
+		return strings.Contains(low, "gemma-4") || strings.Contains(low, "gemma4") || strings.Contains(low, "cvetka") || strings.Contains(low, "deepseek") || strings.Contains(low, "qwen4") || strings.Contains(low, "qwen3") || strings.Contains(low, "qwq") || strings.Contains(low, "glm") || strings.Contains(low, "kimi") || strings.Contains(low, "nemotron") || strings.Contains(low, "gpt-oss") || strings.Contains(low, "reason") || strings.Contains(low, "thinking")
 	default:
-		return strings.Contains(low, "deepseek") || strings.Contains(low, "gemma-4") || strings.Contains(low, "gemma4") || strings.Contains(low, "cvetka") || strings.Contains(low, "reason") || strings.Contains(low, "thinking") || strings.Contains(low, "qwq")
+		return strings.Contains(low, "deepseek") || strings.Contains(low, "gemma-4") || strings.Contains(low, "gemma4") || strings.Contains(low, "cvetka") || strings.Contains(low, "qwen4") || strings.Contains(low, "qwen3") || strings.Contains(low, "glm-5") || strings.Contains(low, "minimax-m") || strings.Contains(low, "kimi-k") || strings.Contains(low, "gpt-oss") || strings.Contains(low, "reason") || strings.Contains(low, "thinking") || strings.Contains(low, "qwq")
 	}
 }
 
@@ -111,16 +385,27 @@ type StreamCallbacks struct {
 
 // ChatResult contains the accumulated response from the LLM.
 type ChatResult struct {
-	Content          string           `json:"content"`
-	Thinking         string           `json:"thinking"`
-	ThoughtSignature string           `json:"thought_signature,omitempty"`
-	RawParts         []map[string]any `json:"raw_parts,omitempty"`
-	ToolCalls        []ToolCall       `json:"tool_calls"`
-	StopReason       string           `json:"stop_reason,omitempty"`
-	InputTokens      int              `json:"input_tokens"`
-	OutputTokens     int              `json:"output_tokens"`
-	CacheReadTokens  int              `json:"cache_read_tokens,omitempty"`
-	CacheWriteTokens int              `json:"cache_write_tokens,omitempty"`
+	Content              string           `json:"content"`
+	Thinking             string           `json:"thinking"`
+	ThoughtSignature     string           `json:"thought_signature,omitempty"`
+	EncryptedReasoning   string           `json:"encrypted_reasoning,omitempty"`
+	ReasoningDetails     json.RawMessage  `json:"reasoning_details,omitempty"`
+	ResponseID           string           `json:"response_id,omitempty"`
+	RawParts             []map[string]any `json:"raw_parts,omitempty"`
+	ToolCalls            []ToolCall       `json:"tool_calls"`
+	StopReason           string           `json:"stop_reason,omitempty"`
+	IncompleteReason     string           `json:"incomplete_reason,omitempty"`
+	InputTokens          int              `json:"input_tokens"`
+	OutputTokens         int              `json:"output_tokens"`
+	ReasoningTokens      int              `json:"reasoning_tokens,omitempty"`
+	CacheReadTokens      int              `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens     int              `json:"cache_write_tokens,omitempty"`
+	CacheWrite5mTokens   int              `json:"cache_write_5m_tokens,omitempty"`
+	CacheWrite1hTokens   int              `json:"cache_write_1h_tokens,omitempty"`
+	CacheWrite30mTokens  int              `json:"cache_write_30m_tokens,omitempty"`
+	CacheWrite12hTokens  int              `json:"cache_write_12h_tokens,omitempty"`
+	PromptEvalDurationNs int64            `json:"prompt_eval_duration_ns,omitempty"`
+	EvalDurationNs       int64            `json:"eval_duration_ns,omitempty"`
 }
 
 var knownProviders = map[string]bool{
@@ -136,6 +421,9 @@ var knownProviders = map[string]bool{
 	"cerebras":   true,
 	"kimi":       true,
 	"qwen":       true,
+	"deepseek":   true,
+	"zai":        true,
+	"minimax":    true,
 	"lmstudio":   true,
 	"llamacpp":   true,
 }
@@ -184,11 +472,20 @@ func DetectProvider(model string, configuredProvider string) string {
 		normConfigured = "ollama"
 	case "ollama api", "ollama cloud":
 		normConfigured = "ollama-api"
+	case "zhipu", "z.ai", "glm", "z-ai":
+		normConfigured = "zai"
+	case "deep-seek":
+		normConfigured = "deepseek"
+	case "mini-max":
+		normConfigured = "minimax"
 	}
 
 	// 1. If model has explicit provider/model prefix (for known or custom providers), split and return provider.
 	if idx := strings.Index(lower, "/"); idx != -1 {
 		prefix := lower[:idx]
+		if prefix == "zhipu" || prefix == "z-ai" || prefix == "z.ai" {
+			return "zai"
+		}
 		if knownProviders[prefix] {
 			return prefix
 		}
@@ -207,7 +504,7 @@ func DetectProvider(model string, configuredProvider string) string {
 		}
 	}
 
-	// 2. Identify local file paths, GGUF files, or local llama.cpp models like Cvetka (e.g. E:\models\..., /home/..., model.gguf, cvetka-r1-27b)
+	// 2. Identify local file paths, GGUF files, or local llama.cpp models like Cvetka
 	isWindowsPath := len(m) >= 2 && ((m[0] >= 'a' && m[0] <= 'z') || (m[0] >= 'A' && m[0] <= 'Z')) && m[1] == ':'
 	hasPathSep := strings.Contains(m, "\\") || strings.HasPrefix(m, "/") || strings.HasPrefix(m, "./") || strings.HasPrefix(m, "../")
 	isGGUF := strings.HasSuffix(lower, ".gguf") || strings.Contains(lower, ".gguf") || strings.HasSuffix(lower, ".bin")
@@ -220,9 +517,7 @@ func DetectProvider(model string, configuredProvider string) string {
 		return "llamacpp"
 	}
 
-	// 3. If configuredProvider is explicitly a local server or Ollama Cloud API, retain it!
-	// Do not let model naming heuristics (e.g. ':cloud' forcing local 'ollama', or 'deepseek-v4'/'glm-5' hijacking to 'qwen')
-	// override an explicit provider selection.
+	// 3. Retain explicit local server or Ollama Cloud API provider selections.
 	if normConfigured == "llamacpp" || normConfigured == "lmstudio" || normConfigured == "ollama-api" {
 		return normConfigured
 	}
@@ -233,7 +528,6 @@ func DetectProvider(model string, configuredProvider string) string {
 	}
 
 	// 5. If model contains : (e.g. ornith-1.5:9b, qwen2.5-coder:7b), return "ollama".
-	// Must NOT match URLs or Windows drive letters!
 	if strings.Contains(lower, ":") && !strings.HasPrefix(lower, "http:") && !strings.HasPrefix(lower, "https:") && !isWindowsPath {
 		return "ollama"
 	}
@@ -261,7 +555,7 @@ func DetectProvider(model string, configuredProvider string) string {
 	}
 
 	// Mistral models (when not local Ollama tag with ':')
-	if strings.HasPrefix(lower, "codestral-") || strings.HasPrefix(lower, "pixtral-") || strings.HasPrefix(lower, "ministral-") || strings.HasPrefix(lower, "mistral-") {
+	if strings.HasPrefix(lower, "codestral-") || strings.HasPrefix(lower, "pixtral-") || strings.HasPrefix(lower, "ministral-") || strings.HasPrefix(lower, "mistral-") || strings.HasPrefix(lower, "magistral-") {
 		return "mistral"
 	}
 
@@ -270,20 +564,29 @@ func DetectProvider(model string, configuredProvider string) string {
 		return "kimi"
 	}
 
+	// First-class DeepSeek models (stop hijacking deepseek-v4* to qwen)
+	if strings.HasPrefix(lower, "deepseek-") {
+		return "deepseek"
+	}
+
+	// First-class Z.ai / Zhipu GLM models (stop hijacking glm-5* to qwen)
+	if strings.HasPrefix(lower, "glm-") {
+		return "zai"
+	}
+
+	// First-class MiniMax models
+	if strings.HasPrefix(lower, "minimax-") {
+		return "minimax"
+	}
+
 	// Alibaba QwenCloud / DashScope models (when not local Ollama tag with ':')
-	// Matches qwen3.8-max, qwen3-coder-plus, qwen3.7-plus, qwen2.5-max, qwen-max, qwq-plus, qvq-max, etc.
 	if strings.HasPrefix(lower, "qwen") || strings.HasPrefix(lower, "qwq") || strings.HasPrefix(lower, "qvq") {
 		return "qwen"
 	}
 
-	// QwenCloud also hosts non-colon deepseek-v4-* and glm-5.* models
-	if strings.HasPrefix(lower, "deepseek-v4") || strings.HasPrefix(lower, "glm-5") {
-		return "qwen"
-	}
-
 	// Otherwise return configuredProvider (default "ollama").
-	if configuredProvider != "" {
-		return configuredProvider
+	if normConfigured != "" {
+		return normConfigured
 	}
 	return "ollama"
 }
@@ -295,6 +598,9 @@ func cleanModel(model string, provider string) string {
 	lower := strings.ToLower(m)
 	if idx := strings.Index(lower, "/"); idx != -1 {
 		prefix := lower[:idx]
+		if prefix == "zhipu" || prefix == "z-ai" || prefix == "z.ai" {
+			return m[idx+1:]
+		}
 		if prefix == strings.ToLower(provider) || knownProviders[prefix] {
 			return m[idx+1:]
 		}
@@ -311,6 +617,14 @@ func cleanModel(model string, provider string) string {
 func ChatStream(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*ChatResult, error) {
 	if opts.Provider == "" {
 		opts.Provider = DetectProvider(opts.Model, "")
+	}
+	switch strings.ToLower(strings.TrimSpace(opts.Provider)) {
+	case "zhipu", "z.ai", "glm", "z-ai":
+		opts.Provider = "zai"
+	case "deep-seek":
+		opts.Provider = "deepseek"
+	case "mini-max":
+		opts.Provider = "minimax"
 	}
 	if opts.Provider == "kimi" {
 		if getAPIKey(opts, "kimi", "moonshot", "MOONSHOT_API_KEY", "KIMI_API_KEY") == "" &&
@@ -344,7 +658,7 @@ func ChatStream(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*Cha
 	if opts.TimeoutSec > 0 {
 		timeout = time.Duration(opts.TimeoutSec * float64(time.Second))
 		effort := NormalizeEffort(opts.ReasoningEffort)
-		if (effort == "high" || effort == "max") && timeout < 600*time.Second && SupportsReasoningEffort(opts.Model, opts.Provider) {
+		if (effort == "high" || effort == "xhigh" || effort == "max") && timeout < 600*time.Second && SupportsReasoningEffort(opts.Model, opts.Provider) {
 			timeout = 600 * time.Second
 		}
 	}
@@ -355,8 +669,16 @@ func ChatStream(ctx context.Context, opts ChatOptions, cb StreamCallbacks) (*Cha
 		case "anthropic":
 			return streamAnthropic(callCtx, opts, callCb)
 		case "google":
+			if opts.UseInteractionsAPI {
+				return CallGeminiInteraction(callCtx, opts)
+			}
 			return streamGemini(callCtx, opts, callCb)
-		case "openai", "groq", "openrouter", "mistral", "xai", "cerebras", "kimi", "qwen", "lmstudio", "llamacpp":
+		case "openai", "xai":
+			if shouldUseResponsesAPI(opts) {
+				return StreamOpenAIResponses(callCtx, opts, callCb)
+			}
+			return streamOpenAICompat(callCtx, opts, callCb)
+		case "groq", "openrouter", "mistral", "cerebras", "kimi", "qwen", "deepseek", "zai", "minimax", "lmstudio", "llamacpp":
 			return streamOpenAICompat(callCtx, opts, callCb)
 		default:
 			return streamOpenAICompat(callCtx, opts, callCb)
@@ -446,6 +768,7 @@ func nextPowerOf2(n int) int {
 }
 
 // estimateTokens estimates total token count from system prompt, messages, and tools.
+// Unwraps duplicated {"function": ...} tool envelopes so schemas are not double-counted.
 func estimateTokens(opts ChatOptions) int {
 	chars := len(opts.SystemPrompt)
 	for _, msg := range opts.Messages {
@@ -462,18 +785,30 @@ func estimateTokens(opts ChatOptions) int {
 			}
 		}
 	}
-	if len(opts.Tools) > 0 {
-		if b, err := json.Marshal(opts.Tools); err == nil {
+	for _, tool := range opts.Tools {
+		target := any(tool)
+		if fn, hasFn := tool["function"]; hasFn {
+			target = fn
+		}
+		if b, err := json.Marshal(target); err == nil {
 			chars += len(b)
 		}
 	}
 	return chars / 3
 }
 
-// computeOllamaNumCtx computes dynamic num_ctx: max(16384, nextPowerOf2(estimatedTokens + 4096)), capped at 65536.
+// computeOllamaNumCtx computes dynamic num_ctx with default cap 65536 when no model metadata is supplied.
 func computeOllamaNumCtx(opts ChatOptions) int {
+	return computeOllamaNumCtxWithCap(opts, 65536)
+}
+
+// computeOllamaNumCtxWithCap computes dynamic num_ctx capped at maxCtx (discovered from /api/show when available).
+func computeOllamaNumCtxWithCap(opts ChatOptions, maxCtx int) int {
 	if opts.ContextWindowOverride > 0 {
 		return opts.ContextWindowOverride
+	}
+	if maxCtx <= 0 {
+		maxCtx = 65536
 	}
 	estTokens := estimateTokens(opts)
 	target := estTokens + 4096
@@ -481,8 +816,8 @@ func computeOllamaNumCtx(opts ChatOptions) int {
 	if numCtx < 16384 {
 		numCtx = 16384
 	}
-	if numCtx > 65536 {
-		numCtx = 65536
+	if numCtx > maxCtx {
+		numCtx = maxCtx
 	}
 	return numCtx
 }
@@ -506,6 +841,12 @@ func getAPIKey(opts ChatOptions, provider string, envVars ...string) string {
 			}
 			if k, ok := opts.APIKeys["ollama"]; ok && strings.TrimSpace(k) != "" {
 				return strings.TrimSpace(k)
+			}
+		} else if provider == "zai" {
+			for _, alias := range []string{"zai", "zhipu", "z-ai", "bigmodel"} {
+				if k, ok := opts.APIKeys[alias]; ok && strings.TrimSpace(k) != "" {
+					return strings.TrimSpace(k)
+				}
 			}
 		}
 	}
@@ -610,7 +951,6 @@ func (p *ThinkStreamParser) FeedContent(text string) {
 				continue
 			}
 
-			// Check if buffer ends with a partial prefix of "<think>"
 			keep := 0
 			for i := 1; i < len(openThinkTag) && i <= len(p.buf); i++ {
 				suffix := p.buf[len(p.buf)-i:]
@@ -644,7 +984,6 @@ func (p *ThinkStreamParser) FeedContent(text string) {
 				continue
 			}
 
-			// Check if buffer ends with a partial prefix of "</think>"
 			keep := 0
 			for i := 1; i < len(closeThinkTag) && i <= len(p.buf); i++ {
 				suffix := p.buf[len(p.buf)-i:]

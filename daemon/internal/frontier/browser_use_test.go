@@ -225,3 +225,46 @@ func TestRFC6455_FrameEncodingAndDecoding(t *testing.T) {
 		t.Errorf("expected %d bytes, got %d", len(largePayload), len(msg))
 	}
 }
+
+func TestValidateBrowserTargetURL(t *testing.T) {
+	ctx := context.Background()
+	allowed := []string{
+		"http://localhost:3000",
+		"http://127.0.0.1:8080/preview",
+		"http://[::1]:5173/",
+		"file:///C:/workspace/index.html",
+		"about:blank",
+	}
+	for _, u := range allowed {
+		if err := validateBrowserTargetURL(ctx, u); err != nil {
+			t.Errorf("expected browser URL %q to be allowed, got error: %v", u, err)
+		}
+	}
+
+	blocked := []string{
+		"http://169.254.169.254/latest/meta-data/",
+		"http://169.254.170.2/v2/credentials",
+		"http://metadata.google.internal/computeMetadata/v1/",
+		"http://metadata.goog/",
+		"http://metadata.azure.internal/",
+		"http://[fe80::1]/",
+		"http://[::ffff:169.254.169.254]/",
+		"http://0.0.0.0:8000/",
+	}
+	for _, u := range blocked {
+		if err := validateBrowserTargetURL(ctx, u); err == nil {
+			t.Errorf("expected browser URL %q to be blocked, got nil", u)
+		}
+	}
+}
+
+func TestTruncateStr_RuneSafe(t *testing.T) {
+	in := "čšžčšžčšžčšž"
+	got := truncateStr(in, 8)
+	if !strings.HasSuffix(got, "...") {
+		t.Errorf("expected ellipsis in %q", got)
+	}
+	if len([]rune(got)) != 8 {
+		t.Errorf("expected 8 runes, got %d (%q)", len([]rune(got)), got)
+	}
+}

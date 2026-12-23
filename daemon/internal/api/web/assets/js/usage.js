@@ -36,8 +36,37 @@ function formatNumber(num) {
   return num.toLocaleString();
 }
 
+function calcFallbackModelPricing(modelId, inputTokens, outputTokens) {
+  const meta = (typeof getModelMeta === 'function') ? getModelMeta(modelId) : null;
+  if (meta && meta.pricing) {
+    if (meta.pricing.is_free_local) return 0;
+    const inRate = Number(meta.pricing.input_per_1m || 0) / 1000000;
+    const outRate = Number(meta.pricing.output_per_1m || 0) / 1000000;
+    return (inputTokens * inRate) + (outputTokens * outRate);
+  }
+  return 0;
+}
+
+function getFallbackProviderLabel(modelId) {
+  const meta = (typeof getModelMeta === 'function') ? getModelMeta(modelId) : null;
+  if (meta && meta.provider) return meta.provider;
+  const low = String(modelId || '').toLowerCase();
+  if (low.includes('claude')) return 'Anthropic';
+  if (low.includes('gpt') || low.startsWith('o1') || low.startsWith('o3') || low.startsWith('o4')) return 'OpenAI';
+  if (low.includes('gemini')) return 'Google';
+  if (low.includes('deepseek')) return 'DeepSeek';
+  if (low.includes('qwen')) return 'Qwen';
+  if (low.includes('kimi') || low.includes('moonshot')) return 'Kimi';
+  if (low.includes('glm')) return 'Z.ai';
+  if (low.includes('minimax')) return 'MiniMax';
+  if (low.includes('grok')) return 'xAI';
+  if (low.includes('mistral') || low.includes('codestral')) return 'Mistral';
+  return 'Local / Unknown';
+}
+
 function generateFallbackUsageData(conv) {
   const convs = Array.isArray(state.conversations) ? state.conversations : [];
+  const charsPerTok = Number(state.modelDefaults?.chars_per_token || 4.0);
   const now = Date.now();
   const ONE_DAY = 24 * 3600 * 1000;
   const ONE_WEEK = 7 * ONE_DAY;
@@ -47,28 +76,32 @@ function generateFallbackUsageData(conv) {
   function calcBucket(list) {
     let inputTokens = 0;
     let outputTokens = 0;
+    let costUsd = 0;
     let turnsCount = 0;
     list.forEach(c => {
+      const convModel = c.model || state.selectedModel || '';
       (c.turns || []).forEach(t => {
         turnsCount++;
+        const turnModel = t.model || convModel;
         const textLen = (t.text || '').length;
-        const estTok = Math.max(1, Math.round(textLen / 3.8));
+        const estTok = Math.max(1, Math.round(textLen / charsPerTok));
         if (t.role === 'user') {
-          inputTokens += estTok + 250;
+          inputTokens += estTok;
+          costUsd += calcFallbackModelPricing(turnModel, estTok, 0);
         } else {
-          outputTokens += estTok;
+          let outTok = estTok;
           if (Array.isArray(t.toolCalls)) {
             t.toolCalls.forEach(tc => {
-              outputTokens += Math.round(JSON.stringify(tc).length / 3.8);
+              outTok += Math.round(JSON.stringify(tc).length / charsPerTok);
             });
           }
+          outputTokens += outTok;
+          costUsd += calcFallbackModelPricing(turnModel, 0, outTok);
         }
       });
     });
-    const totalTokens = inputTokens + outputTokens;
-    const costUsd = (inputTokens * 0.0000002) + (outputTokens * 0.0000008);
     return {
-      total_tokens: totalTokens,
+      total_tokens: inputTokens + outputTokens,
       input_tokens: inputTokens,
       output_tokens: outputTokens,
       cost_usd: costUsd,
@@ -85,39 +118,38 @@ function generateFallbackUsageData(conv) {
   const modelMap = {};
   convs.forEach(c => {
     (c.turns || []).forEach(t => {
-      const m = t.model || state.selectedModel || 'gemini-2.5-flash';
+      const m = t.model || c.model || state.selectedModel || 'unknown';
       if (!modelMap[m]) {
-        let provider = 'Google DeepMind';
-        if (m.includes('claude')) provider = 'Anthropic';
-        else if (m.includes('gpt') || m.includes('o1') || m.includes('o3') || m.includes('o4')) provider = 'OpenAI';
-        else if (m.includes('ollama') || m.includes('deepseek') || m.includes('llama') || m.includes('qwen')) provider = 'Ollama (Local)';
-        modelMap[m] = { model: m, provider: provider, input_tokens: 0, output_tokens: 0, total_tokens: 0, cost_usd: 0 };
+        modelMap[m] = { model: m, provider: getFallbackProviderLabel(m), input_tokens: 0, output_tokens: 0, total_tokens: 0, cost_usd: 0, turns_count: 0 };
       }
+      modelMap[m].turns_count++;
       const textLen = (t.text || '').length;
-      const estTok = Math.max(1, Math.round(textLen / 3.8));
+      const estTok = Math.max(1, Math.round(textLen / charsPerTok));
       if (t.role === 'user') {
-        modelMap[m].input_tokens += estTok + 250;
+        modelMap[m].input_tokens += estTok;
       } else {
         modelMap[m].output_tokens += estTok;
       }
       modelMap[m].total_tokens = modelMap[m].input_tokens + modelMap[m].output_tokens;
-      modelMap[m].cost_usd = (modelMap[m].input_tokens * 0.0000002) + (modelMap[m].output_tokens * 0.0000008);
+      modelMap[m].cost_usd = calcFallbackModelPricing(m, modelMap[m].input_tokens, modelMap[m].output_tokens);
     });
   });
 
   if (Object.keys(modelMap).length === 0) {
-    const defaultM = state.selectedModel || 'gemini-2.5-flash';
+    const defaultM = state.selectedModel || 'unknown';
     modelMap[defaultM] = {
       model: defaultM,
-      provider: 'Google DeepMind',
+      provider: getFallbackProviderLabel(defaultM),
       input_tokens: sessionBucket.input_tokens,
       output_tokens: sessionBucket.output_tokens,
       total_tokens: sessionBucket.total_tokens,
-      cost_usd: sessionBucket.cost_usd
+      cost_usd: sessionBucket.cost_usd,
+      turns_count: 0
     };
   }
 
   return {
+    is_offline_fallback: true,
     periods: {
       session: sessionBucket,
       today: calcBucket(todayConvs.length ? todayConvs : convs),
@@ -131,87 +163,99 @@ function generateFallbackUsageData(conv) {
 
 function generateFallbackContextData(conv) {
   const convs = Array.isArray(state.conversations) ? state.conversations : [];
+  const charsPerTok = Number(state.modelDefaults?.chars_per_token || 4.0);
+  const baseOverhead = Number(state.modelDefaults?.base_overhead_tokens || 0);
   let userTokens = 0;
   let agentTokens = 0;
   let toolTokens = 0;
+  let attachmentTokens = 0;
 
   if (conv && Array.isArray(conv.turns)) {
-    conv.turns.forEach(t => {
-      const tok = Math.max(1, Math.round((t.text || '').length / 3.8));
+    const startIdx = Math.max(0, Number(conv.compacted_up_to || 0));
+    if (conv.compacted_summary) {
+      agentTokens += Math.max(1, Math.round(String(conv.compacted_summary).length / charsPerTok));
+    }
+    for (let i = startIdx; i < conv.turns.length; i++) {
+      const t = conv.turns[i];
+      if (!t) continue;
+      const tok = Math.max(1, Math.round((t.text || '').length / charsPerTok));
       if (t.role === 'user') userTokens += tok;
       else agentTokens += tok;
+      if (Array.isArray(t.images) && t.images.length) attachmentTokens += t.images.length * 1024;
       if (Array.isArray(t.toolCalls)) {
         t.toolCalls.forEach(tc => {
-          toolTokens += Math.max(1, Math.round(JSON.stringify(tc).length / 3.8));
+          toolTokens += Math.max(1, Math.round(JSON.stringify(tc).length / charsPerTok));
         });
       }
-    });
+    }
   }
 
-  const sysPromptTokens = 2450;
-  const toolSchemasTokens = 1850;
-  const memoryTokens = 480;
-  const totalContextTokens = sysPromptTokens + toolSchemasTokens + memoryTokens + userTokens + agentTokens + toolTokens;
-  const activeModLower = (state.selectedModel || '').toLowerCase();
-  let contextLimit = 200000;
-  if (
-    activeModLower.includes('gemini') ||
-    activeModLower.includes('claude-opus-5-5') || activeModLower.includes('claude-opus-5.5') ||
-    activeModLower.includes('claude-sonnet-5-5') || activeModLower.includes('claude-sonnet-5.5') ||
-    activeModLower.includes('claude-haiku-5-5') || activeModLower.includes('claude-haiku-5.5') ||
-    activeModLower.includes('gpt-6') || activeModLower.includes('astra') ||
-    activeModLower.includes('qwen4') || activeModLower.includes('qwen3.8-flash') ||
-    activeModLower.includes('deepseek-v4') || activeModLower.includes('deepseek-flash') || activeModLower.includes('dsflash') ||
-    activeModLower.includes('glm-5.3') || activeModLower.includes('kimi-k3') ||
-    activeModLower.includes('mistral-large-4') || activeModLower.includes('minimax-m2.7') ||
-    activeModLower.includes('grok-4.3') || activeModLower.includes('grok-4.20')
-  ) {
-    contextLimit = 1000000;
-  } else if (activeModLower.includes('grok-4.7') || activeModLower.includes('grok-4.5')) {
-    contextLimit = 500000;
-  } else if (activeModLower.includes('deepseek-r1') || activeModLower.includes('qwen3') || activeModLower.includes('kimi') || activeModLower.includes('glm-5') || activeModLower.includes('grok-4') || activeModLower.endsWith(':cloud')) {
-    contextLimit = 262144;
-  } else if (activeModLower.includes('claude') || activeModLower.includes('gpt-5') || activeModLower.includes('o3') || activeModLower.includes('o4')) {
-    contextLimit = 200000;
-  } else if (activeModLower.includes('qwen')) {
-    contextLimit = 131072;
-  }
-  const pct = (totalContextTokens / contextLimit) * 100;
+  const activeModel = state.selectedModel || conv?.model || '';
+  const modelMeta = (typeof getModelMeta === 'function') ? getModelMeta(activeModel) : null;
+  const contextLimit = (typeof getEffectiveContextWindow === 'function')
+    ? getEffectiveContextWindow(activeModel)
+    : Number(state.modelDefaults?.context_limit || 32768);
+  const autoCompactBudget = (typeof getEffectiveAutoCompactBudget === 'function')
+    ? getEffectiveAutoCompactBudget(activeModel)
+    : Math.max(16000, Math.round(contextLimit * 0.65));
+  const cliffTokens = Number(modelMeta?.pricing?.long_context_threshold || 0);
+
+  const totalContextTokens = baseOverhead + userTokens + agentTokens + toolTokens + attachmentTokens;
+  const pct = contextLimit > 0 ? (totalContextTokens / contextLimit) * 100 : 0;
 
   const sessions = convs.map(c => {
-    let tok = 2450 + 1850 + 480;
-    (c.turns || []).forEach(t => {
-      tok += Math.max(1, Math.round((t.text || '').length / 3.8));
+    let tok = baseOverhead;
+    const startIdx = Math.max(0, Number(c.compacted_up_to || 0));
+    if (c.compacted_summary) {
+      tok += Math.max(1, Math.round(String(c.compacted_summary).length / charsPerTok));
+    }
+    const turns = Array.isArray(c.turns) ? c.turns : [];
+    for (let i = startIdx; i < turns.length; i++) {
+      const t = turns[i];
+      if (!t) continue;
+      tok += Math.max(1, Math.round((t.text || '').length / charsPerTok));
+      if (Array.isArray(t.images) && t.images.length) tok += t.images.length * 1024;
       if (Array.isArray(t.toolCalls)) {
         t.toolCalls.forEach(tc => {
-          tok += Math.max(1, Math.round(JSON.stringify(tc).length / 3.8));
+          tok += Math.max(1, Math.round(JSON.stringify(tc).length / charsPerTok));
         });
       }
-    });
+    }
     const wsName = c.workspace ? (c.workspace.split(/[/\\]/).filter(Boolean).pop() || c.workspace) : 'quick';
-    const limit = 200000;
+    const sessModel = (turns.length && turns[turns.length - 1].model) || c.model || activeModel || 'unknown';
+    const limit = (typeof getEffectiveContextWindow === 'function')
+      ? getEffectiveContextWindow(sessModel)
+      : contextLimit;
     return {
       id: c.id,
       title: c.title || 'Untitled Session',
       workspace: wsName,
-      model: (c.turns && c.turns.length && c.turns[c.turns.length - 1].model) || state.selectedModel || 'gemini-2.5-flash',
-      turns_count: (c.turns || []).length,
+      model: sessModel,
+      turns_count: turns.length,
       context_tokens: tok,
-      pct: (tok / limit) * 100
+      context_limit: limit,
+      pct: limit > 0 ? (tok / limit) * 100 : 0
     };
   });
 
   return {
+    is_offline_fallback: true,
+    model: activeModel,
+    context_tokens: totalContextTokens,
     total_context_tokens: totalContextTokens,
     context_limit: contextLimit,
+    auto_compact_budget: autoCompactBudget,
+    cliff_tokens: cliffTokens,
+    percent: pct,
     percentage: pct,
     components: {
-      system_prompt: sysPromptTokens,
-      tool_schemas: toolSchemasTokens,
-      memory: memoryTokens,
+      system_prompt: 0,
+      tool_schemas: 0,
+      memory: 0,
       user_prompts: userTokens,
       agent_responses: agentTokens,
-      tool_outputs: toolTokens
+      tool_outputs: toolTokens,
+      attachments: attachmentTokens
     },
     sessions: sessions
   };
@@ -327,6 +371,39 @@ function renderBudgetView(usageData) {
   }
 }
 
+function formatCompactTokLabel(n) {
+  const num = Number(n || 0);
+  if (num >= 1000000) return `${(num / 1000000).toFixed(num % 1000000 === 0 ? 0 : 1)}M`;
+  if (num >= 1000) return `${Math.round(num / 1000)}K`;
+  return formatNumber(num);
+}
+
+function resolveCompactionStatusBadge(ctxData, conv) {
+  const rawMode = String(
+    ctxData?.compaction_mode ||
+    ctxData?.last_compaction_mode ||
+    ctxData?.compaction_status ||
+    (state.lastCompactInfo && (!conv || state.lastCompactInfo.conv_id === conv.id) ? state.lastCompactInfo.mode : '') ||
+    conv?.last_compaction_mode ||
+    ''
+  ).toLowerCase().trim();
+  const isFallback = Boolean(
+    ctxData?.compaction_fallback ||
+    (state.lastCompactInfo && (!conv || state.lastCompactInfo.conv_id === conv.id) ? state.lastCompactInfo.fallback : false)
+  );
+  if (!rawMode && !isFallback) return null;
+  if (isFallback || rawMode.includes('deterministic') || rawMode.includes('fallback')) {
+    return { label: 'Deterministic fallback', cls: 'ctx-badge-warn', tip: 'Compaction fell back to deterministic extraction without LLM summarization' };
+  }
+  if (rawMode.includes('responses') || rawMode.includes('/compact')) {
+    return { label: 'Responses /compact', cls: 'ctx-badge-info', tip: 'Native Responses API server-side compaction' };
+  }
+  if (rawMode.includes('llm') || rawMode.includes('summary')) {
+    return { label: 'LLM summary', cls: 'ctx-badge-ok', tip: 'Structured LLM handoff summary compaction' };
+  }
+  return { label: rawMode, cls: 'ctx-badge-info', tip: 'Last compaction method' };
+}
+
 function renderContextView(ctxData) {
   const tokensEl = document.getElementById('context-meter-tokens');
   const pctEl = document.getElementById('context-meter-pct');
@@ -336,40 +413,185 @@ function renderContextView(ctxData) {
   const tbody = document.getElementById('context-sessions-tbody');
 
   const conv = getActiveConversation();
-  if (titleEl) titleEl.textContent = conv ? (conv.title || 'Current Session') : 'Current Session';
+  const activeModel = (ctxData && ctxData.model) || state.selectedModel || conv?.model || '';
+  if (titleEl) {
+    const baseTitle = conv ? (conv.title || 'Current Session') : 'Current Session';
+    titleEl.textContent = activeModel ? `${baseTitle} · ${activeModel}` : baseTitle;
+  }
 
-  const total = ctxData ? (ctxData.total_context_tokens || 0) : 0;
-  const limit = ctxData ? (ctxData.context_limit || 200000) : 200000;
-  const pct = limit > 0 ? (total / limit) * 100 : 0;
+  const comps = (ctxData && ctxData.components) || {};
+  const total = Number(ctxData ? (ctxData.context_tokens ?? ctxData.total_context_tokens ?? 0) : 0);
+  const limit = Number(ctxData ? (ctxData.context_limit || 0) : 0) ||
+    ((typeof getEffectiveContextWindow === 'function') ? getEffectiveContextWindow(activeModel) : 32768);
+  const autoBudget = Number(ctxData?.auto_compact_budget || 0) ||
+    ((typeof getEffectiveAutoCompactBudget === 'function') ? getEffectiveAutoCompactBudget(activeModel) : 0);
+  const pct = (ctxData && typeof ctxData.percent === 'number')
+    ? ctxData.percent
+    : ((ctxData && typeof ctxData.percentage === 'number')
+      ? ctxData.percentage
+      : (limit > 0 ? (total / limit) * 100 : 0));
+  const autoPct = autoBudget > 0 ? Math.min(999, (total / autoBudget) * 100) : 0;
+  const activeModelMeta = (typeof getModelMeta === 'function') ? getModelMeta(activeModel) : null;
+  const cliffTokens = (ctxData && typeof ctxData.cliff_tokens === 'number')
+    ? ctxData.cliff_tokens
+    : Number(activeModelMeta?.pricing?.long_context_threshold || 0);
+  const cacheReadTokens = Number(ctxData?.cache_read_tokens ?? 0);
+  const cacheInputDenom = Number(ctxData?.prompt_tokens ?? ctxData?.input_tokens ?? total);
+  const cacheHitPct = (ctxData && typeof ctxData.cache_hit_pct === 'number')
+    ? ctxData.cache_hit_pct
+    : ((cacheReadTokens > 0 && cacheInputDenom > 0) ? Math.min(100, (cacheReadTokens / Math.max(cacheInputDenom, cacheReadTokens)) * 100) : 0);
 
-  if (tokensEl) tokensEl.textContent = `${formatNumber(total)} / ${formatNumber(limit)} tokens`;
+  const mcpLazyCount = Number(ctxData?.mcp_lazy_count ?? 0);
+  const mcpEagerCount = Number(ctxData?.mcp_eager_count ?? 0);
+  const mcpToolCount = Number(ctxData?.mcp_tool_count ?? (mcpLazyCount + mcpEagerCount));
+  const isLive = Boolean(ctxData?.is_live || ctxData?.live);
+  const isOffline = Boolean(ctxData?.is_offline_fallback);
+
+  // Unified meter: always show true model-window % alongside auto-compact budget %
+  if (tokensEl) {
+    const budgetPart = autoBudget > 0 ? `  •  Auto-compact @ ${formatNumber(autoBudget)} (${Math.min(100, Math.round(autoPct))}%)` : '';
+    tokensEl.textContent = `${formatNumber(total)} / ${formatNumber(limit)} tokens${budgetPart}`;
+  }
   if (pctEl) {
-    pctEl.textContent = `${pct.toFixed(1)}%`;
-    pctEl.className = pct > 80 ? 'text-red-400 font-semibold' : (pct > 60 ? 'text-amber-400 font-semibold' : 'text-emerald-400 font-semibold');
+    pctEl.textContent = `${pct.toFixed(1)}% of window`;
+    pctEl.className = 'font-semibold font-mono ' + (
+      pct > 80 ? 'ctx-text-danger' : (pct > 60 || autoPct >= 95 ? 'ctx-text-warn' : 'ctx-text-ok')
+    );
   }
   if (barEl) {
-    barEl.style.width = `${Math.min(100, Math.max(1, pct))}%`;
-    barEl.className = `h-full transition-all duration-300 ${pct > 80 ? 'bg-red-500' : (pct > 60 ? 'bg-amber-500' : 'bg-emerald-500')}`;
+    const clampedWidth = total > 0 ? Math.min(100, Math.max(1, pct)) : 0;
+    barEl.style.width = `${clampedWidth}%`;
+    barEl.className = `h-full transition-all duration-300 ${pct > 80 ? 'ctx-bar-danger' : (autoPct >= 95 || pct > 60 ? 'ctx-bar-warn' : 'ctx-bar-ok')}`;
+    const barTrack = barEl.parentElement;
+    if (barTrack) {
+      barTrack.classList.add('relative');
+      let autoMarker = barTrack.querySelector('.ctx-auto-marker');
+      if (autoBudget > 0 && limit > 0 && autoBudget < limit) {
+        if (!autoMarker) {
+          autoMarker = document.createElement('div');
+          autoMarker.className = 'ctx-auto-marker';
+          barTrack.appendChild(autoMarker);
+        }
+        autoMarker.style.left = `${Math.min(99, Math.max(1, (autoBudget / limit) * 100)).toFixed(1)}%`;
+        autoMarker.title = `Auto-compact budget: ${formatNumber(autoBudget)} tokens`;
+      } else if (autoMarker) {
+        autoMarker.remove();
+      }
+      let cliffMarker = barTrack.querySelector('.ctx-cliff-marker');
+      if (cliffTokens > 0 && limit > 0 && cliffTokens < limit) {
+        if (!cliffMarker) {
+          cliffMarker = document.createElement('div');
+          cliffMarker.className = 'ctx-cliff-marker';
+          barTrack.appendChild(cliffMarker);
+        }
+        cliffMarker.style.left = `${Math.min(99, Math.max(1, (cliffTokens / limit) * 100)).toFixed(1)}%`;
+        cliffMarker.title = `Pricing cliff: ${formatNumber(cliffTokens)} input tokens`;
+      } else if (cliffMarker) {
+        cliffMarker.remove();
+      }
+    }
+  }
+
+  // Dynamic telemetry badges + pricing cliff warning inside the meter card
+  const meterCard = barEl?.closest('.rounded-xl') || document.getElementById('usage-view-context');
+  if (meterCard) {
+    let metaRow = document.getElementById('context-telemetry-meta');
+    if (!metaRow) {
+      metaRow = document.createElement('div');
+      metaRow.id = 'context-telemetry-meta';
+      metaRow.className = 'flex flex-wrap items-center gap-1.5 pt-1 text-[10.5px] font-mono';
+      meterCard.appendChild(metaRow);
+    }
+
+    const pills = [];
+    if (isLive) {
+      pills.push(`<span class="ctx-pill ctx-badge-info" title="Computed directly from the active running turn">● Live turn</span>`);
+    } else if (isOffline) {
+      pills.push(`<span class="ctx-pill ctx-badge-warn" title="Server telemetry unavailable; showing local estimate">Offline estimate</span>`);
+    } else {
+      pills.push(`<span class="ctx-pill ctx-badge-neutral" title="Computed server-side from /api/harness/context">Server telemetry</span>`);
+    }
+
+    if (autoBudget > 0) {
+      const autoCls = autoPct >= 100 ? 'ctx-badge-warn' : 'ctx-badge-neutral';
+      pills.push(`<span class="ctx-pill ${autoCls}" title="Target threshold before auto-compaction fires">Auto budget: ${formatCompactTokLabel(autoBudget)} (${Math.round(autoPct)}%)</span>`);
+    }
+
+    if (cacheReadTokens > 0 || (ctxData && typeof ctxData.cache_hit_pct === 'number')) {
+      pills.push(`<span class="ctx-pill ctx-badge-ok" title="${formatNumber(cacheReadTokens)} cached prompt tokens read">Cache hit: ${cacheHitPct.toFixed(1)}%${cacheReadTokens > 0 ? ` (${formatCompactTokLabel(cacheReadTokens)})` : ''}</span>`);
+    }
+
+    if (mcpLazyCount > 0 || mcpEagerCount > 0) {
+      if (mcpEagerCount > 25) {
+        pills.push(`<span class="ctx-pill ctx-badge-warn" title="Large number of eager MCP tool schemas injected into every turn. Toggle servers to Lazy in Settings > MCP to save context.">⚠ ${formatNumber(mcpEagerCount)} eager MCP tools (${formatNumber(mcpLazyCount)} lazy)</span>`);
+      } else if (mcpEagerCount > 0) {
+        pills.push(`<span class="ctx-pill ctx-badge-neutral" title="Lazy tools are discovered on demand via mcp_search; eager tools are always in prompt">${formatNumber(mcpLazyCount)} MCP tools lazy (via mcp_search) · ${formatNumber(mcpEagerCount)} eager</span>`);
+      } else {
+        pills.push(`<span class="ctx-pill ctx-badge-ok" title="MCP tool schemas stay out of prompt context until discovered with mcp_search">${formatNumber(mcpLazyCount)} MCP tools lazy (via mcp_search)</span>`);
+      }
+    } else if (mcpToolCount > 0) {
+      pills.push(`<span class="ctx-pill ctx-badge-neutral">${formatNumber(mcpToolCount)} MCP tools</span>`);
+    }
+
+    const compactBadge = resolveCompactionStatusBadge(ctxData, conv);
+    if (compactBadge) {
+      pills.push(`<span class="ctx-pill ${compactBadge.cls}" title="${escapeHtml(compactBadge.tip)}">Compaction: ${escapeHtml(compactBadge.label)}</span>`);
+    }
+
+    metaRow.innerHTML = pills.join('');
+
+    let cliffBanner = document.getElementById('context-cliff-warning');
+    if (cliffTokens > 0) {
+      if (!cliffBanner) {
+        cliffBanner = document.createElement('div');
+        cliffBanner.id = 'context-cliff-warning';
+        meterCard.appendChild(cliffBanner);
+      }
+      const atCliff = total >= cliffTokens;
+      const nearCliff = total >= cliffTokens * 0.75;
+      cliffBanner.className = `ctx-cliff-banner ${atCliff ? 'is-danger' : (nearCliff ? 'is-warn' : 'is-info')}`;
+      cliffBanner.innerHTML = atCliff
+        ? `<i data-lucide="alert-triangle" class="w-3.5 h-3.5 flex-shrink-0"></i><span><strong>Pricing cliff exceeded (${escapeHtml(formatCompactTokLabel(cliffTokens))}):</strong> ${escapeHtml(activeModel || 'This model')} is at ${formatNumber(total)} input tokens — higher long-context rates now apply. Compact context or start a new chat to drop back under ${escapeHtml(formatCompactTokLabel(cliffTokens))}.</span>`
+        : nearCliff
+          ? `<i data-lucide="alert-triangle" class="w-3.5 h-3.5 flex-shrink-0"></i><span><strong>Approaching pricing cliff (${escapeHtml(formatCompactTokLabel(cliffTokens))}):</strong> ${formatNumber(total)} / ${formatNumber(cliffTokens)} tokens (${Math.round((total / cliffTokens) * 100)}%). Long-context pricing increases past ${escapeHtml(formatCompactTokLabel(cliffTokens))}.</span>`
+          : `<i data-lucide="info" class="w-3.5 h-3.5 flex-shrink-0"></i><span>Long-context pricing cliff for <strong>${escapeHtml(activeModel || 'active model')}</strong> starts at ${escapeHtml(formatCompactTokLabel(cliffTokens))} input tokens (${Math.round((total / cliffTokens) * 100)}% used).</span>`;
+    } else if (cliffBanner) {
+      cliffBanner.remove();
+    }
   }
 
   if (compContainer) {
-    const comps = (ctxData && ctxData.components) || {};
+    const toolSchemasTok = Number(comps.tool_schemas ?? (ctxData && ctxData.tools_tokens) ?? 0);
     const compList = [
-      { name: 'System Prompt & Repo Map', tokens: comps.system_prompt ?? (ctxData && ctxData.system_prompt_tokens) ?? 1650, icon: 'file-code' },
-      { name: 'Tool Schemas', tokens: comps.tool_schemas ?? (ctxData && ctxData.tools_tokens) ?? 1850, icon: 'wrench' },
-      { name: 'Cross-Session Memory', tokens: comps.memory ?? (ctxData && ctxData.memory_tokens) ?? 320, icon: 'brain' },
-      { name: 'User Prompts', tokens: comps.user_prompts ?? (ctxData && ctxData.history_user_tokens) ?? 0, icon: 'user' },
-      { name: 'Agent Responses & Reasoning', tokens: comps.agent_responses ?? (ctxData && ctxData.history_agent_tokens) ?? 0, icon: 'bot' },
-      { name: 'Tool Call Outputs', tokens: comps.tool_outputs ?? (ctxData && ctxData.history_tools_tokens) ?? 0, icon: 'terminal' }
+      { name: 'System Prompt & Repo Map', tokens: Number(comps.system_prompt ?? (ctxData && ctxData.system_prompt_tokens) ?? 0), icon: 'file-code', note: '' },
+      {
+        name: 'Tool Schemas',
+        tokens: toolSchemasTok,
+        icon: 'wrench',
+        note: (mcpLazyCount > 0 || mcpEagerCount > 0)
+          ? (mcpEagerCount > 25 ? `${mcpEagerCount} eager (high)` : `${mcpLazyCount} lazy`)
+          : ''
+      },
+      { name: 'Cross-Session Memory', tokens: Number(comps.memory ?? (ctxData && ctxData.memory_tokens) ?? 0), icon: 'brain', note: '' },
+      { name: 'User Prompts', tokens: Number(comps.user_prompts ?? (ctxData && ctxData.history_user_tokens) ?? 0), icon: 'user', note: '' },
+      { name: 'Agent Responses & Reasoning', tokens: Number(comps.agent_responses ?? (ctxData && ctxData.history_agent_tokens) ?? 0), icon: 'bot', note: '' },
+      { name: 'Tool Call Outputs', tokens: Number(comps.tool_outputs ?? (ctxData && ctxData.history_tools_tokens) ?? 0), icon: 'terminal', note: '' }
     ];
+    const attachmentsTok = Number(comps.attachments ?? (ctxData && ctxData.attachments_tokens) ?? 0);
+    if (attachmentsTok > 0 || Object.prototype.hasOwnProperty.call(comps, 'attachments')) {
+      compList.push({ name: 'Attachments & Images', tokens: attachmentsTok, icon: 'paperclip', note: '' });
+    }
 
     compContainer.innerHTML = compList.map(c => {
       const cPct = total > 0 ? ((c.tokens / total) * 100).toFixed(1) : '0.0';
       return `
         <div class="p-2.5 rounded-xl bg-zinc-900/90 border border-unjessBorder space-y-1">
-          <div class="flex items-center space-x-1.5 text-[10px] text-zinc-400">
-            <i data-lucide="${c.icon}" class="w-3 h-3 text-sky-400 flex-shrink-0"></i>
-            <span class="truncate font-medium">${c.name}</span>
+          <div class="flex items-center justify-between gap-1 text-[10px] text-zinc-400">
+            <div class="flex items-center space-x-1.5 min-w-0">
+              <i data-lucide="${c.icon}" class="w-3 h-3 text-sky-400 flex-shrink-0"></i>
+              <span class="truncate font-medium">${escapeHtml(c.name)}</span>
+            </div>
+            ${c.note ? `<span class="ctx-tile-tag flex-shrink-0">${escapeHtml(c.note)}</span>` : ''}
           </div>
           <div class="flex items-baseline justify-between font-mono">
             <span class="text-xs font-bold text-white">${formatNumber(c.tokens)}</span>
@@ -406,9 +628,9 @@ function renderContextView(ctxData) {
           const getVal = (item) => {
             if (key === 'context_tokens') return Number(item.context_tokens ?? item.total_context_tokens ?? 0);
             if (key === 'pct') {
-              const sTok = item.context_tokens ?? item.total_context_tokens ?? 0;
-              const sLim = item.context_limit || limit || 262144;
-              return typeof item.pct === 'number' ? item.pct : (typeof item.usage_percent === 'number' ? item.usage_percent : (sTok ? (sTok / sLim) * 100 : 0));
+              const sTok = Number(item.context_tokens ?? item.total_context_tokens ?? 0);
+              const sLim = Number(item.context_limit || 0) || limit;
+              return typeof item.pct === 'number' ? item.pct : (typeof item.usage_percent === 'number' ? item.usage_percent : (sLim > 0 ? (sTok / sLim) * 100 : 0));
             }
             return Number(item[key] || 0);
           };
@@ -419,9 +641,9 @@ function renderContextView(ctxData) {
       tbody.innerHTML = rawSessions.map(s => {
         const sid = s.id || s.conv_id || '';
         const isCur = sid === (conv ? conv.id : state.activeConvId);
-        const sTok = s.context_tokens ?? s.total_context_tokens ?? 0;
-        const sLim = s.context_limit || limit || 262144;
-        const sPct = typeof s.pct === 'number' ? s.pct : (typeof s.usage_percent === 'number' ? s.usage_percent : (sTok ? (sTok / sLim) * 100 : 0));
+        const sTok = Number(s.context_tokens ?? s.total_context_tokens ?? 0);
+        const sLim = Number(s.context_limit || 0) || limit;
+        const sPct = typeof s.pct === 'number' ? s.pct : (typeof s.usage_percent === 'number' ? s.usage_percent : (sLim > 0 ? (sTok / sLim) * 100 : 0));
         return `
           <tr onclick="selectConversation('${escapeHtml(sid)}'); closeUsageContextModal();" class="hover:bg-zinc-800/60 cursor-pointer transition ${isCur ? 'bg-zinc-800/40 border-l-2 border-l-emerald-400' : ''}">
             <td class="py-2.5 px-3 font-semibold text-white flex items-center space-x-1.5">
@@ -432,7 +654,7 @@ function renderContextView(ctxData) {
             <td class="py-2.5 px-3 text-zinc-400 text-[11px]">${escapeHtml(s.model || 'model')}</td>
             <td class="py-2.5 px-3 text-right text-zinc-300">${formatNumber(s.turns_count || 0)}</td>
             <td class="py-2.5 px-3 text-right font-medium text-white">${formatNumber(sTok)}</td>
-            <td class="py-2.5 px-3 text-right font-mono ${sPct > 80 ? 'text-red-400' : (sPct > 60 ? 'text-amber-400' : 'text-emerald-400')}">${sPct.toFixed(1)}%</td>
+            <td class="py-2.5 px-3 text-right font-mono ${sPct > 80 ? 'ctx-text-danger' : (sPct > 60 ? 'ctx-text-warn' : 'ctx-text-ok')}">${sPct.toFixed(1)}%</td>
           </tr>
         `;
       }).join('');
@@ -462,25 +684,33 @@ function buildFallbackBudgetMarkdown(data) {
 }
 
 function buildFallbackContextMarkdown(data) {
-  const total = data ? data.total_context_tokens || 0 : 0;
-  const limit = data ? data.context_limit || 200000 : 200000;
+  const total = Number(data ? (data.context_tokens ?? data.total_context_tokens ?? 0) : 0);
+  const limit = Number(data ? (data.context_limit || 0) : 0) ||
+    ((typeof getEffectiveContextWindow === 'function') ? getEffectiveContextWindow(state.selectedModel) : 32768);
+  const autoBudget = Number(data?.auto_compact_budget || 0);
   const pct = limit > 0 ? (total / limit) * 100 : 0;
   const comps = (data && data.components) || {};
+  const sysTok = Number(comps.system_prompt ?? data?.system_prompt_tokens ?? 0);
+  const toolTok = Number(comps.tool_schemas ?? data?.tools_tokens ?? 0);
+  const memTok = Number(comps.memory ?? data?.memory_tokens ?? 0);
+  const usrTok = Number(comps.user_prompts ?? data?.history_user_tokens ?? 0);
+  const agTok = Number(comps.agent_responses ?? data?.history_agent_tokens ?? 0);
+  const outTok = Number(comps.tool_outputs ?? data?.history_tools_tokens ?? 0);
+  const attTok = Number(comps.attachments ?? data?.attachments_tokens ?? 0);
 
   return `### Context Window Usage (/context)
 
 - **Total Active Context**: ${formatNumber(total)} / ${formatNumber(limit)} tokens (${pct.toFixed(1)}%)
-- **Model Limit**: ${formatNumber(limit)} tokens
-- **Compaction State**: Auto-compaction active
+- **Model Limit**: ${formatNumber(limit)} tokens${autoBudget > 0 ? `\n- **Auto-Compact Budget**: ${formatNumber(autoBudget)} tokens` : ''}
 
-| Component | Est. Tokens | % of Context |
+| Component | Tokens | % of Context |
 |---|---|---|
-| System Prompt & Repo Map | ${formatNumber(comps.system_prompt || 2450)} | ${total ? ((comps.system_prompt || 2450) / total * 100).toFixed(1) : '0.0'}% |
-| Tool Schemas | ${formatNumber(comps.tool_schemas || 1850)} | ${total ? ((comps.tool_schemas || 1850) / total * 100).toFixed(1) : '0.0'}% |
-| Cross-Session Memory | ${formatNumber(comps.memory || 480)} | ${total ? ((comps.memory || 480) / total * 100).toFixed(1) : '0.0'}% |
-| User Prompts | ${formatNumber(comps.user_prompts || 0)} | ${total ? ((comps.user_prompts || 0) / total * 100).toFixed(1) : '0.0'}% |
-| Agent Responses & Reasoning | ${formatNumber(comps.agent_responses || 0)} | ${total ? ((comps.agent_responses || 0) / total * 100).toFixed(1) : '0.0'}% |
-| Tool Call Outputs | ${formatNumber(comps.tool_outputs || 0)} | ${total ? ((comps.tool_outputs || 0) / total * 100).toFixed(1) : '0.0'}% |
+| System Prompt & Repo Map | ${formatNumber(sysTok)} | ${total ? (sysTok / total * 100).toFixed(1) : '0.0'}% |
+| Tool Schemas | ${formatNumber(toolTok)} | ${total ? (toolTok / total * 100).toFixed(1) : '0.0'}% |
+| Cross-Session Memory | ${formatNumber(memTok)} | ${total ? (memTok / total * 100).toFixed(1) : '0.0'}% |
+| User Prompts | ${formatNumber(usrTok)} | ${total ? (usrTok / total * 100).toFixed(1) : '0.0'}% |
+| Agent Responses & Reasoning | ${formatNumber(agTok)} | ${total ? (agTok / total * 100).toFixed(1) : '0.0'}% |
+| Tool Call Outputs | ${formatNumber(outTok)} | ${total ? (outTok / total * 100).toFixed(1) : '0.0'}% |${attTok > 0 ? `\n| Attachments & Images | ${formatNumber(attTok)} | ${total ? (attTok / total * 100).toFixed(1) : '0.0'}% |` : ''}
 
 *Type \`/compact\` to summarize and free context window space, or click Inspect /context in Inspector.*`;
 }

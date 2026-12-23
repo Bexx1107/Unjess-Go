@@ -1,9 +1,152 @@
 // -------------------------------------------------------------------------
-// 2. OLLAMA & MODEL DISCOVERY (Backend + Direct Ollama Fallback)
+// 2. OLLAMA & MODEL DISCOVERY (Backend modelreg + Direct Ollama Fallback)
 // -------------------------------------------------------------------------
+const FALLBACK_EFFORT_TIERS = [
+  { id: 'auto', label: 'Auto', tip: 'Provider adaptive reasoning depth' },
+  { id: 'low', label: 'Low', tip: 'Fastest reasoning effort' },
+  { id: 'medium', label: 'Med', tip: 'Balanced reasoning depth & speed' },
+  { id: 'high', label: 'High', tip: 'Deep reasoning effort' },
+  { id: 'xhigh', label: 'XHigh', tip: 'Extended high reasoning effort' },
+  { id: 'max', label: 'Max', tip: 'Maximum frontier thinking depth' },
+  { id: 'none', label: 'Off', tip: 'Disable extended thinking when supported' },
+];
+
+function isSecretPlaceholderValue(val) {
+  const t = String(val || '').trim();
+  if (!t) return false;
+  return t === '***REDACTED***' || t === 'REDACTED' || t === '[REDACTED]' || t.startsWith('***') || t.startsWith('•••');
+}
+
+function normalizeEffortTier(raw) {
+  const clean = String(raw || '').toLowerCase().trim();
+  const aliasMap = {
+    med: 'medium',
+    min: 'low',
+    minimal: 'low',
+    balanced: 'medium',
+    off: 'none',
+    disabled: 'none',
+    x_high: 'xhigh',
+    'x-high': 'xhigh',
+    extra_high: 'xhigh',
+  };
+  const mapped = aliasMap[clean] || clean;
+  const valid = ['auto', 'low', 'medium', 'high', 'xhigh', 'max', 'none'];
+  return valid.includes(mapped) ? mapped : '';
+}
+
+function indexModelMeta(modelsList) {
+  const byKey = {};
+  (Array.isArray(modelsList) ? modelsList : []).forEach(m => {
+    if (!m || !m.id) return;
+    const provId = normalizeProviderId(m.provider, m.provider_id);
+    if (provId) {
+      byKey[`${provId}::${m.id}`] = m;
+    }
+    if (!byKey[m.id]) {
+      byKey[m.id] = m;
+    }
+  });
+  state.modelMetaByKey = byKey;
+}
+
+function getModelMeta(modelId, providerId = '') {
+  if (!modelId) return null;
+  const byKey = state.modelMetaByKey || {};
+  const normProv = normalizeProviderId('', providerId || state.selectedProvider || '');
+  if (normProv && byKey[`${normProv}::${modelId}`]) {
+    return byKey[`${normProv}::${modelId}`];
+  }
+  const exactMatch = (state.models || []).find(m => m.id === modelId && (!normProv || normalizeProviderId(m.provider, m.provider_id) === normProv));
+  if (exactMatch) return exactMatch;
+  if (byKey[modelId]) return byKey[modelId];
+  return (state.models || []).find(m => m.id === modelId) || null;
+}
+window.getModelMeta = getModelMeta;
+
+function getEffectiveContextWindow(modelId, providerId = '') {
+  const override = Number(state.settings?.context_window_override || 0);
+  if (override > 0) return override;
+  const meta = getModelMeta(modelId, providerId);
+  const win = Number(meta?.context_window || meta?.context_limit || 0);
+  if (win > 0) return win;
+  const defLimit = Number(state.modelDefaults?.context_limit || 0);
+  if (defLimit > 0) return defLimit;
+  return 32768;
+}
+window.getEffectiveContextWindow = getEffectiveContextWindow;
+
+function getEffectiveAutoCompactBudget(modelId, providerId = '') {
+  const override = Number(state.settings?.context_window_override || 0);
+  const meta = getModelMeta(modelId, providerId);
+  const budget = Number(meta?.auto_compact_budget || meta?.auto_compact_tokens || 0);
+  if (override <= 0 && budget > 0) return budget;
+  const limit = getEffectiveContextWindow(modelId, providerId);
+  if (budget > 0 && override > 0) {
+    return Math.min(budget, Math.max(16000, Math.round(limit * 0.65)));
+  }
+  return Math.max(16000, Math.round(limit * 0.65));
+}
+window.getEffectiveAutoCompactBudget = getEffectiveAutoCompactBudget;
+
+function formatTokShort(n) {
+  const num = Number(n || 0);
+  if (!num || num <= 0) return '';
+  if (num >= 1000000) return `${(num / 1000000).toFixed(num % 1000000 === 0 ? 0 : 1)}M`;
+  if (num >= 1000) return `${Math.round(num / 1000)}k`;
+  return String(num);
+}
+
+function getEffortTierDefinitions(modelId = '', providerId = '') {
+  const meta = getModelMeta(modelId, providerId);
+  const budgets = (meta && meta.effort && meta.effort.budgets && typeof meta.effort.budgets === 'object')
+    ? meta.effort.budgets
+    : {};
+  const labelByTier = {
+    auto: 'Auto',
+    low: 'Low',
+    medium: 'Med',
+    high: 'High',
+    xhigh: 'XHigh',
+    max: 'Max',
+    none: 'Off',
+  };
+  const defaultTipByTier = Object.fromEntries(FALLBACK_EFFORT_TIERS.map(t => [t.id, t.tip]));
+
+  let sourceList = [];
+  if (meta && meta.effort && Array.isArray(meta.effort.supported) && meta.effort.supported.length > 0) {
+    sourceList = meta.effort.supported;
+  } else if (Array.isArray(state.effortTiers) && state.effortTiers.length > 0) {
+    sourceList = state.effortTiers;
+  } else {
+    sourceList = FALLBACK_EFFORT_TIERS.map(t => t.id);
+  }
+
+  const seen = new Set();
+  const defs = [];
+  sourceList.forEach(entry => {
+    const rawId = typeof entry === 'string' ? entry : (entry?.id || entry?.value || '');
+    const id = normalizeEffortTier(rawId);
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    const budget = Number(budgets[id] || 0);
+    const baseTip = (typeof entry === 'object' && entry?.tip) ? entry.tip : (defaultTipByTier[id] || `${id} reasoning effort`);
+    const tip = budget > 0 ? `${baseTip} (${formatTokShort(budget)} budget)` : baseTip;
+    defs.push({
+      id,
+      label: (typeof entry === 'object' && entry?.label) ? entry.label : (labelByTier[id] || id),
+      tip,
+      budget,
+    });
+  });
+
+  return defs.length > 0 ? defs : FALLBACK_EFFORT_TIERS;
+}
+
 async function fetchAndSyncModels(customOllamaUrl = '', customOllamaKey = '', customLlamaCppUrl = '', customLMStudioUrl = '', customOllamaApiUrl = '') {
   const endpoint = (customOllamaUrl || state.ollamaUrl || 'http://localhost:11434').trim();
-  const apiKey = (customOllamaKey !== undefined ? customOllamaKey : state.ollamaApiKey).trim();
+  const rawApiKey = (customOllamaKey !== undefined ? customOllamaKey : state.ollamaApiKey).trim();
+  const apiKey = isSecretPlaceholderValue(rawApiKey) || rawApiKey === '__CLEAR__' ? '' : rawApiKey;
   const ollamaApiUrl = (customOllamaApiUrl || document.getElementById('settings-ollama-api-url')?.value || state.settings?.ollama_api_base_url || 'https://ollama.com').trim();
   const llamaUrl = (customLlamaCppUrl || document.getElementById('settings-llamacpp-url')?.value || state.settings?.llamacpp_base_url || 'http://localhost:8080').trim();
   const lmStudioUrl = (customLMStudioUrl || document.getElementById('settings-lmstudio-url')?.value || state.settings?.lmstudio_base_url || 'http://localhost:1234').trim();
@@ -22,38 +165,71 @@ async function fetchAndSyncModels(customOllamaUrl = '', customOllamaKey = '', cu
 
   // 1. Try via Unjess backend /api/studio/models
   try {
-    const qs = new URLSearchParams({
+    const qsObj = {
       endpoint,
-      key: apiKey,
       ollama_url: endpoint,
       ollama_api_url: ollamaApiUrl,
-      ollama_key: apiKey,
       llamacpp_url: llamaUrl,
       lmstudio_url: lmStudioUrl
-    });
+    };
+    if (apiKey) {
+      qsObj.key = apiKey;
+      qsObj.ollama_key = apiKey;
+    }
+    const qs = new URLSearchParams(qsObj);
     const resp = await fetch(`${API_BASE}/api/studio/models?${qs.toString()}`);
     if (resp.ok) {
       const data = await resp.json();
       ollamaOnline = !!data.ollama_online;
       ollamaApiOnline = !!data.ollama_api_online;
+      if (data.defaults && typeof data.defaults === 'object') {
+        state.modelDefaults = data.defaults;
+      }
+      if (Array.isArray(data.effort_tiers)) {
+        state.effortTiers = data.effort_tiers;
+      }
+      if (Array.isArray(data.providers)) {
+        state.modelProviders = data.providers;
+      }
       if (data.status === 'online') {
         isOnline = true;
       } else if (data.error) {
         errMsg = data.error;
       }
       if (Array.isArray(data.models) && data.models.length > 0) {
-        discovered = data.models.map(m => ({
-          id: m.id,
-          name: m.name || m.id,
-          provider: m.provider || 'Ollama',
-          provider_id: m.provider_id || '',
-          desc: m.desc || `${m.provider || 'Ollama Server'} (${m.id})`,
-          is_cloud: !!m.is_cloud,
-          has_tools: m.has_tools !== false,
-          has_thinking: !!m.has_thinking,
-          supports_effort: !!(m.supports_effort || m.has_thinking)
-        }));
-        defaultModel = data.default_model || discovered[0].id;
+        discovered = data.models.map(m => {
+          const effortObj = (m.effort && typeof m.effort === 'object') ? m.effort : null;
+          const pricingObj = (m.pricing && typeof m.pricing === 'object') ? m.pricing : null;
+          const ctxWindow = Number(m.context_window || m.context_limit || 0);
+          const autoCompact = Number(m.auto_compact_budget || m.auto_compact_tokens || 0);
+          const hasEffortField = typeof m.supports_effort === 'boolean';
+          return {
+            id: m.id,
+            name: m.name || m.id,
+            provider: m.provider || 'Ollama',
+            provider_id: m.provider_id || '',
+            desc: m.desc || `${m.provider || 'Ollama Server'} (${m.id})`,
+            is_cloud: !!m.is_cloud,
+            has_tools: m.has_tools !== false,
+            has_thinking: !!m.has_thinking,
+            supports_effort: hasEffortField ? m.supports_effort : !!(m.has_thinking || (effortObj && Array.isArray(effortObj.supported) && effortObj.supported.length > 0)),
+            context_window: ctxWindow > 0 ? ctxWindow : undefined,
+            max_input_tokens: Number(m.max_input_tokens || 0) || undefined,
+            max_output_tokens: Number(m.max_output_tokens || 0) || undefined,
+            auto_compact_budget: autoCompact > 0 ? autoCompact : undefined,
+            auto_compact_tokens: autoCompact > 0 ? autoCompact : undefined,
+            stage1_prune_chars: Number(m.stage1_prune_chars || 0) || undefined,
+            stage2_prune_chars: Number(m.stage2_prune_chars || 0) || undefined,
+            base_overhead_tokens: Number(m.base_overhead_tokens || 0) || undefined,
+            chars_per_token: Number(m.chars_per_token || 0) || undefined,
+            wire_mode: m.wire_mode || '',
+            effort: effortObj,
+            pricing: pricingObj,
+            priority: Number(m.priority || 0),
+            source: m.source || '',
+          };
+        });
+        defaultModel = data.default_model || data.defaults?.model || discovered[0].id;
       }
     }
   } catch (e) {
@@ -80,7 +256,9 @@ async function fetchAndSyncModels(customOllamaUrl = '', customOllamaKey = '', cu
             id,
             name: id,
             provider: 'Ollama',
-            desc: `Ollama Server (${clean})`
+            provider_id: 'ollama',
+            desc: `Ollama Server (${clean})`,
+            is_cloud: id.toLowerCase().endsWith(':cloud'),
           };
         });
         if (discovered.length > 0) defaultModel = discovered[0].id;
@@ -92,6 +270,7 @@ async function fetchAndSyncModels(customOllamaUrl = '', customOllamaKey = '', cu
 
   // Set discovered models directly from backend / Ollama (NO HARDCODED FALLBACKS)
   state.models = discovered;
+  indexModelMeta(discovered);
 
   if (badge) {
     if (isOnline && discovered.length > 0) {
@@ -130,7 +309,12 @@ async function fetchAndSyncModels(customOllamaUrl = '', customOllamaKey = '', cu
     setModel(state.models[0].id, false, state.models[0].provider_id || '');
   }
 
-  const hasOllamaKey = Boolean((document.getElementById('settings-ollama-key')?.value || state.ollamaApiKey || state.settings?.ollama_api_key || '').trim());
+  const typedOllamaKey = (document.getElementById('settings-ollama-key')?.value || '').trim();
+  const hasOllamaKey = Boolean(
+    state.settings?.has_ollama_key ||
+    (typedOllamaKey && !isSecretPlaceholderValue(typedOllamaKey) && typedOllamaKey !== '__CLEAR__') ||
+    (apiKey && !isSecretPlaceholderValue(apiKey))
+  );
   if (hasOllamaKey && !ollamaOnline && ollamaApiOnline && (!state.selectedProvider || state.selectedProvider === 'ollama')) {
     state.selectedProvider = 'ollama-api';
     if (state.settings) state.settings.provider = 'ollama-api';
@@ -143,8 +327,12 @@ async function fetchAndSyncModels(customOllamaUrl = '', customOllamaKey = '', cu
 
 function modelSupportsEffort(modelId, provider = '') {
   if (!modelId) return false;
-  const mObj = (state.models || []).find(m => m.id === modelId);
-  if (mObj && (mObj.supports_effort || mObj.has_thinking)) return true;
+  const mObj = getModelMeta(modelId, provider);
+  if (mObj) {
+    if (typeof mObj.supports_effort === 'boolean') return mObj.supports_effort;
+    if (mObj.has_thinking) return true;
+    if (mObj.effort && Array.isArray(mObj.effort.supported) && mObj.effort.supported.length > 0) return true;
+  }
   const m = String(modelId).toLowerCase();
   const p = String(provider || mObj?.provider || '').toLowerCase();
   if (
@@ -152,28 +340,29 @@ function modelSupportsEffort(modelId, provider = '') {
     m.includes('claude-haiku-5-5') || m.includes('claude-opus-4') || m.includes('claude-sonnet-4') ||
     m.includes('claude-3-7') || m.includes('gemini-4') || m.includes('gemini-3') ||
     m.includes('gemini-2.5') || m.includes('antigravity') || m.includes('deep-research') ||
-    m.includes('qwen3') || m.includes('qwq') || m.includes('deepseek') ||
-    m.includes('glm-5') || m.includes('glm-4') || m.includes('kimi-k3') ||
-    m.includes('kimi-k2') || m.includes('gpt-5') || m.startsWith('o1') ||
-    m.startsWith('o3') || m.startsWith('o4') || m.includes('grok-3') ||
-    m.includes('grok-4') || m.includes('gemma-4') || m.includes('gemma4') ||
-    m.includes('cvetka') || m.endsWith(':cloud')
+    m.includes('qwen4') || m.includes('qwen3') || m.includes('qwq') || m.includes('deepseek') ||
+    m.includes('glm-5') || m.includes('glm-4') || m.includes('kimi-k3') || m.includes('kimi-k2') ||
+    m.includes('gpt-6') || m.includes('astra') || m.includes('gpt-5') ||
+    m.startsWith('o1') || m.startsWith('o3') || m.startsWith('o4') ||
+    m.includes('grok-3') || m.includes('grok-4') || m.includes('mistral-large-4') ||
+    m.includes('gemma-4') || m.includes('gemma4') || m.includes('nemotron') ||
+    m.includes('ornith') || m.includes('lfm3') || m.includes('cvetka') || m.endsWith(':cloud')
   ) {
     return true;
   }
-  if (p.includes('anthropic') || p.includes('google') || p.includes('qwen') || p.includes('moonshot') || p.includes('kimi')) {
+  if (p.includes('anthropic') || p.includes('google') || p.includes('qwen') || p.includes('moonshot') || p.includes('kimi') || p.includes('deepseek') || p.includes('zai')) {
     return true;
   }
   return false;
 }
 
 function updateEffortBadgesUI() {
-  const effort = (state.reasoningEffort || 'high').toLowerCase();
-  const supported = modelSupportsEffort(state.selectedModel);
+  const effort = normalizeEffortTier(state.reasoningEffort) || 'high';
+  const supported = modelSupportsEffort(state.selectedModel, state.selectedProvider);
   const pillBadge = document.getElementById('active-effort-badge');
   const inspBadge = document.getElementById('inspector-effort-badge');
 
-  const labelMap = { auto: 'auto', low: 'low', medium: 'med', high: 'high', max: 'max', none: 'off' };
+  const labelMap = { auto: 'auto', low: 'low', medium: 'med', high: 'high', xhigh: 'xhigh', max: 'max', none: 'off' };
   const label = labelMap[effort] || effort;
 
   [pillBadge, inspBadge].forEach(el => {
@@ -186,7 +375,7 @@ function updateEffortBadgesUI() {
     if (effort === 'none') {
       el.className = 'px-1.5 py-0.2 rounded bg-zinc-900 text-zinc-500 border border-zinc-700/60 text-[9px] font-mono uppercase flex-shrink-0';
       el.title = `Reasoning Effort: Off (Disabled)`;
-    } else if (effort === 'max' || effort === 'high') {
+    } else if (effort === 'max' || effort === 'xhigh' || effort === 'high') {
       el.className = 'px-1.5 py-0.2 rounded bg-sky-950/80 text-sky-300 border border-sky-500/40 text-[9px] font-mono uppercase flex-shrink-0';
       el.title = `Reasoning Effort: ${effort.toUpperCase()} (Click model pill to change)`;
     } else {
@@ -197,8 +386,7 @@ function updateEffortBadgesUI() {
 }
 
 function setReasoningEffort(effort, persist = true) {
-  const clean = String(effort || 'high').toLowerCase().trim();
-  const valid = ['auto', 'low', 'medium', 'high', 'max', 'none'].includes(clean) ? clean : 'high';
+  const valid = normalizeEffortTier(effort) || state.modelDefaults?.effort || 'high';
   state.reasoningEffort = valid;
   try {
     localStorage.setItem('unjess_reasoning_effort', valid);
@@ -218,9 +406,9 @@ function setReasoningEffort(effort, persist = true) {
   document.querySelectorAll('.effort-level-pill-btn').forEach(btn => {
     const lvl = btn.getAttribute('data-effort-level');
     if (lvl === valid) {
-      btn.className = 'effort-level-pill-btn py-1 px-1.5 rounded-md text-[10px] font-mono font-semibold bg-sky-500/20 text-sky-200 border border-sky-400/60 shadow-sm transition';
+      btn.className = 'effort-level-pill-btn py-1 px-1 rounded-md text-[10px] font-mono font-semibold bg-sky-500/20 text-sky-200 border border-sky-400/60 shadow-sm transition';
     } else {
-      btn.className = 'effort-level-pill-btn py-1 px-1.5 rounded-md text-[10px] font-mono text-zinc-400 hover:text-white bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 transition';
+      btn.className = 'effort-level-pill-btn py-1 px-1 rounded-md text-[10px] font-mono text-zinc-400 hover:text-white bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 transition';
     }
   });
 }
@@ -235,16 +423,19 @@ function normalizeProviderId(providerLabel, explicitProviderId = '') {
   if (low.includes('lm studio') || low === 'lmstudio') return 'lmstudio';
   if (low === 'ollama cloud (local)' || low === 'ollama (local)' || low === 'ollama local' || low === 'ollama') return 'ollama';
   if (low === 'ollama api' || low === 'ollama-api') return 'ollama-api';
-  if (low === 'google') return 'google';
+  if (low === 'google' || low.includes('gemini')) return 'google';
   if (low === 'openai') return 'openai';
   if (low === 'anthropic') return 'anthropic';
   if (low === 'groq') return 'groq';
   if (low === 'mistral') return 'mistral';
-  if (low === 'xai') return 'xai';
+  if (low === 'xai' || low.includes('grok')) return 'xai';
   if (low === 'cerebras') return 'cerebras';
   if (low === 'openrouter') return 'openrouter';
-  if (low.includes('kimi')) return 'kimi';
-  if (low.includes('qwen')) return 'qwen';
+  if (low.includes('kimi') || low.includes('moonshot')) return 'kimi';
+  if (low.includes('qwen') || low.includes('dashscope')) return 'qwen';
+  if (low.includes('deepseek')) return 'deepseek';
+  if (low === 'zai' || low.includes('z.ai') || low.includes('zhipu')) return 'zai';
+  if (low.includes('minimax')) return 'minimax';
   return low;
 }
 
@@ -395,6 +586,29 @@ function createModelOptionRowEl(m, kbHighlight = false) {
     ? `<svg class="w-3.5 h-3.5 text-zinc-100 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
     : '';
 
+  const ctxBadge = m.context_window ? formatTokShort(m.context_window) : '';
+  const cliffTok = Number(m.pricing?.long_context_threshold || 0);
+  const autoBudget = Number(m.auto_compact_budget || m.auto_compact_tokens || 0);
+  const tipParts = [];
+  if (m.context_window) tipParts.push(`Window: ${Number(m.context_window).toLocaleString()} tokens`);
+  if (autoBudget > 0) tipParts.push(`Auto-compact: ${autoBudget.toLocaleString()}`);
+  if (m.wire_mode) tipParts.push(`Wire: ${m.wire_mode}`);
+  if (m.pricing) {
+    if (m.pricing.is_free_local) {
+      tipParts.push('Cost: Free (local)');
+    } else if (typeof m.pricing.input_per_1m === 'number') {
+      tipParts.push(`$${m.pricing.input_per_1m}/$${m.pricing.output_per_1m || 0} per 1M`);
+    }
+    if (cliffTok > 0) tipParts.push(`Pricing cliff: ${formatTokShort(cliffTok)}`);
+    if (m.pricing.pricing_note) tipParts.push(m.pricing.pricing_note);
+  }
+  if (tipParts.length > 0) row.title = tipParts.join(' • ');
+
+  const metaSub = [];
+  if (m.desc || m.name || m.provider) metaSub.push(m.desc || m.name || m.provider);
+  if (cliffTok > 0) metaSub.push(`cliff @ ${formatTokShort(cliffTok)}`);
+  if (m.wire_mode) metaSub.push(m.wire_mode.replace(/_/g, ' '));
+
   row.innerHTML = `
     <div class="flex items-start space-x-2 min-w-0 flex-1 pr-2">
       <button type="button" class="model-star-btn mt-0.5 p-0.5 rounded hover:bg-zinc-700/60 flex-shrink-0 focus:outline-none" title="${starred ? 'Unstar model' : 'Star model (pin to top)'}">
@@ -404,9 +618,11 @@ function createModelOptionRowEl(m, kbHighlight = false) {
         <div class="truncate flex items-center space-x-1.5">
           <span class="truncate">${escapeHtml(m.id)}</span>
           <span class="text-[9px] px-1 py-0.2 rounded bg-zinc-900 text-zinc-400 border border-zinc-700/70 flex-shrink-0">${escapeHtml(m.provider || (m.is_cloud ? 'Cloud' : 'Local'))}</span>
-          ${hasEffort ? `<span class="text-[9px] px-1 py-0.2 rounded bg-sky-950/60 text-sky-300 border border-sky-500/30 flex-shrink-0" title="Supports Reasoning Effort Levels (Auto/Low/Med/High/Max)">Effort</span>` : ''}
+          ${ctxBadge ? `<span class="text-[9px] px-1 py-0.2 rounded bg-zinc-900 text-zinc-300 border border-zinc-700/60 flex-shrink-0">${escapeHtml(ctxBadge)}</span>` : ''}
+          ${hasEffort ? `<span class="text-[9px] px-1 py-0.2 rounded bg-sky-950/60 text-sky-300 border border-sky-500/30 flex-shrink-0" title="Supports Reasoning Effort Levels">Effort</span>` : ''}
+          ${cliffTok > 0 ? `<span class="text-[9px] px-1 py-0.2 rounded bg-amber-950/60 text-amber-300 border border-amber-500/30 flex-shrink-0" title="Long-context pricing increases above ${escapeHtml(formatTokShort(cliffTok))} input tokens">${escapeHtml(formatTokShort(cliffTok))} cliff</span>` : ''}
         </div>
-        <div class="text-[10px] text-zinc-500 font-sans truncate">${escapeHtml(m.desc || m.name || m.provider || '')}</div>
+        <div class="text-[10px] text-zinc-500 font-sans truncate">${escapeHtml(metaSub.join(' · '))}</div>
       </div>
     </div>
     ${checkSvg}
@@ -698,16 +914,10 @@ function populateAllModelSelectors() {
   const bottomMenu = document.getElementById('model-menu');
   const rightMenu = document.getElementById('inspector-model-menu');
 
-  const activeEffort = (state.reasoningEffort || 'high').toLowerCase();
-  const activeSupportsEffort = modelSupportsEffort(state.selectedModel);
-  const effortLevels = [
-    { id: 'auto', label: 'Auto', tip: 'Provider adaptive reasoning depth' },
-    { id: 'low', label: 'Low', tip: 'Fastest thinking budget (~2K tokens)' },
-    { id: 'medium', label: 'Med', tip: 'Balanced thinking & speed (~8K tokens)' },
-    { id: 'high', label: 'High', tip: 'Deep reasoning effort (~16K tokens)' },
-    { id: 'max', label: 'Max', tip: 'Maximum frontier thinking depth (~32K tokens)' },
-    { id: 'none', label: 'Off', tip: 'Disable extended thinking when supported' },
-  ];
+  const activeEffort = normalizeEffortTier(state.reasoningEffort) || 'high';
+  const activeSupportsEffort = modelSupportsEffort(state.selectedModel, state.selectedProvider);
+  const effortLevels = getEffortTierDefinitions(state.selectedModel, state.selectedProvider);
+  const effortCols = Math.max(2, Math.min(7, effortLevels.length));
 
   [bottomMenu, rightMenu].forEach(menu => {
     if (!menu) return;
@@ -746,19 +956,19 @@ function populateAllModelSelectors() {
               : 'bg-zinc-900 text-zinc-500 border border-zinc-800'
           }">${activeSupportsEffort ? 'Supported' : 'Model Default'}</span>
         </div>
-        <div class="grid grid-cols-6 gap-1">
+        <div class="grid gap-1" style="grid-template-columns: repeat(${effortCols}, minmax(0, 1fr));">
           ${effortLevels.map(lvl => {
             const isSelected = lvl.id === activeEffort;
             return `
               <button type="button"
-                data-effort-level="${lvl.id}"
+                data-effort-level="${escapeHtml(lvl.id)}"
                 title="${escapeHtml(lvl.tip)}"
-                class="effort-level-pill-btn py-1 px-1.5 rounded-md text-[10px] font-mono transition ${
+                class="effort-level-pill-btn py-1 px-1 rounded-md text-[10px] font-mono transition ${
                   isSelected
                     ? 'font-semibold bg-sky-500/20 text-sky-200 border border-sky-400/60 shadow-sm'
                     : 'text-zinc-400 hover:text-white bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800'
                 }">
-                ${lvl.label}
+                ${escapeHtml(lvl.label)}
               </button>
             `;
           }).join('')}
