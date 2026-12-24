@@ -3,8 +3,8 @@ $ErrorActionPreference = 'Stop'
 
 $repo = "Bexx1107/Unjess-Go"
 $assetName = "unjess-cli.exe"
-$fallbackVersion = "3.4.1"
-$fallbackHash = "81a501d09475e7f63da706061f48240c625fa2cf289d0a0ce3d1a589c9a65b73"
+$fallbackVersion = "3.4.2"
+$fallbackHash = "d33a1513bd4fcd78e6d1ee81f9d02e9d46c3d58bfc8ca0ef2ad703e5636932c6"
 $fallbackUrl = "https://github.com/$repo/releases/download/v$fallbackVersion/$assetName"
 $targetDir = Join-Path $env:USERPROFILE ".unjess\bin"
 
