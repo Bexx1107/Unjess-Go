@@ -12,60 +12,297 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
+const (
+	defaultBrowserIdleTimeout = 3 * time.Minute
+	minBrowserReaperInterval  = 25 * time.Millisecond
+	maxBrowserReaperInterval  = 15 * time.Second
+)
+
 // BrowserUseSession holds an active browser process and CDP WebSocket connection.
 type BrowserUseSession struct {
 	cmd        *exec.Cmd
+	waitDone   chan error
 	port       int
 	profileDir string
 	wsURL      string
 	conn       *cdpConn
 	headless   bool
 	closed     bool
-	mu         sync.Mutex
+	lastUsed   time.Time
+	mu         sync.Mutex // operation lock held by multi-step callers (browser_use, visual_qa, Close)
+	stateMu    sync.Mutex // leaf lock protecting closed, lastUsed, conn, cmd, port (strict order: browserMu -> mu -> stateMu)
 }
 
 var (
 	activeBrowserSession *BrowserUseSession
 	browserMu            sync.Mutex
+
+	browserIdleTimeout = defaultBrowserIdleTimeout
+	browserIdleMu      sync.RWMutex
+
+	browserReaperRunning bool
+	browserReaperStop    chan struct{}
+	browserReaperReset   = make(chan struct{}, 1)
 )
 
-// Close terminates the CDP connection, kills the browser process, and cleans up temp files.
+// SetBrowserIdleTimeout configures how long an idle browser session stays alive before being reaped.
+// Non-positive values reset the timeout to the default (3 minutes).
+func SetBrowserIdleTimeout(d time.Duration) {
+	if d <= 0 {
+		d = defaultBrowserIdleTimeout
+	}
+	browserIdleMu.Lock()
+	browserIdleTimeout = d
+	browserIdleMu.Unlock()
+	select {
+	case browserReaperReset <- struct{}{}:
+	default:
+	}
+}
+
+// GetBrowserIdleTimeout returns the configured idle timeout for the singleton browser session.
+func GetBrowserIdleTimeout() time.Duration {
+	browserIdleMu.RLock()
+	d := browserIdleTimeout
+	browserIdleMu.RUnlock()
+	if d <= 0 {
+		return defaultBrowserIdleTimeout
+	}
+	return d
+}
+
+func browserReaperInterval(timeout time.Duration) time.Duration {
+	interval := timeout / 4
+	if interval < minBrowserReaperInterval {
+		return minBrowserReaperInterval
+	}
+	if interval > maxBrowserReaperInterval {
+		return maxBrowserReaperInterval
+	}
+	return interval
+}
+
+func browserSessionIsActive() bool {
+	browserMu.Lock()
+	defer browserMu.Unlock()
+	return activeBrowserSession != nil && !activeBrowserSession.isClosed()
+}
+
+func stopBrowserReaperLocked() {
+	if browserReaperStop != nil {
+		close(browserReaperStop)
+		browserReaperStop = nil
+	}
+	browserReaperRunning = false
+}
+
+func startBrowserReaperLocked() {
+	if browserReaperRunning {
+		return
+	}
+	// Drain any stale timeout-reset notification from before this reaper started.
+	select {
+	case <-browserReaperReset:
+	default:
+	}
+	stopCh := make(chan struct{})
+	browserReaperStop = stopCh
+	browserReaperRunning = true
+
+	go func(stop <-chan struct{}) {
+		for {
+			interval := browserReaperInterval(GetBrowserIdleTimeout())
+			timer := time.NewTimer(interval)
+			select {
+			case <-stop:
+				timer.Stop()
+				return
+			case <-browserReaperReset:
+				timer.Stop()
+				continue
+			case <-timer.C:
+			}
+
+			browserMu.Lock()
+			select {
+			case <-stop:
+				browserMu.Unlock()
+				return
+			default:
+			}
+			if activeBrowserSession == nil || activeBrowserSession.isClosed() {
+				activeBrowserSession = nil
+				browserReaperRunning = false
+				browserReaperStop = nil
+				browserMu.Unlock()
+				return
+			}
+			idleTimeout := GetBrowserIdleTimeout()
+			if idleTimeout > 0 && time.Since(activeBrowserSession.lastUsedTime()) >= idleTimeout {
+				session := activeBrowserSession
+				activeBrowserSession = nil
+				browserReaperRunning = false
+				browserReaperStop = nil
+				_ = session.Close()
+				browserMu.Unlock()
+				return
+			}
+			browserMu.Unlock()
+		}
+	}(stopCh)
+}
+
+func shouldDisableHeadlessGPU() bool {
+	return shouldDisableHeadlessGPUFor(runtime.GOOS, os.Getenv("UNJESS_HEADLESS_DISABLE_GPU"))
+}
+
+func shouldDisableHeadlessGPUFor(goos, envVal string) bool {
+	switch strings.ToLower(strings.TrimSpace(envVal)) {
+	case "1", "true", "yes":
+		return true
+	}
+	return goos == "linux"
+}
+
+func buildBrowserArgs(port int, profileDir string, headless bool, disableGPU bool) []string {
+	args := []string{
+		fmt.Sprintf("--remote-debugging-port=%d", port),
+		fmt.Sprintf("--user-data-dir=%s", profileDir),
+		"--window-size=1280,850",
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--disable-blink-features=AutomationControlled",
+		"--hide-scrollbars",
+	}
+	if headless {
+		if disableGPU {
+			args = append(args, "--disable-gpu")
+		}
+		args = append(args,
+			"--headless=new",
+			"--disable-extensions",
+			"--disable-background-networking",
+			"--disable-default-apps",
+			"--disable-sync",
+		)
+		if runtime.GOOS == "linux" {
+			// Ubuntu 24.04+ AppArmor restricts unprivileged user namespaces, causing
+			// headless Chrome to fail launching without --no-sandbox on Linux CI.
+			args = append(args, "--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage")
+		}
+	}
+	return args
+}
+
+func removeProfileDirWithRetry(profileDir string) {
+	if profileDir == "" {
+		return
+	}
+	const maxAttempts = 5
+	for i := 0; i < maxAttempts; i++ {
+		err := os.RemoveAll(profileDir)
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		time.Sleep(time.Duration(i+1) * 80 * time.Millisecond)
+	}
+}
+
+func cleanupBrowserProcess(cmd *exec.Cmd, waitDone <-chan error, waited bool, profileDir string) {
+	if !waited && waitDone != nil {
+		select {
+		case <-waitDone:
+			waited = true
+		default:
+		}
+	}
+	if !waited && cmd != nil && cmd.Process != nil {
+		_ = killProcessTree(cmd)
+		if waitDone != nil {
+			select {
+			case <-waitDone:
+			case <-time.After(processTreeKillTimeout):
+			}
+		} else {
+			_ = cmd.Wait()
+		}
+	}
+	removeProfileDirWithRetry(profileDir)
+}
+
+// Touch updates the session's last-used timestamp to defer idle reaping.
+func (s *BrowserUseSession) Touch() {
+	if s == nil {
+		return
+	}
+	s.stateMu.Lock()
+	s.lastUsed = time.Now()
+	s.stateMu.Unlock()
+}
+
+func (s *BrowserUseSession) lastUsedTime() time.Time {
+	if s == nil {
+		return time.Time{}
+	}
+	s.stateMu.Lock()
+	t := s.lastUsed
+	s.stateMu.Unlock()
+	return t
+}
+
+func (s *BrowserUseSession) isClosed() bool {
+	if s == nil {
+		return true
+	}
+	s.stateMu.Lock()
+	c := s.closed
+	s.stateMu.Unlock()
+	return c
+}
+
+// Close terminates the CDP connection, kills the browser process tree, and cleans up temp files.
 func (s *BrowserUseSession) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stateMu.Lock()
 	if s.closed {
+		s.stateMu.Unlock()
 		return nil
 	}
 	s.closed = true
-	if s.conn != nil && s.conn.conn != nil {
-		_ = s.conn.conn.Close()
+	conn := s.conn
+	cmd := s.cmd
+	waitDone := s.waitDone
+	profileDir := s.profileDir
+	s.stateMu.Unlock()
+
+	if conn != nil && conn.conn != nil {
+		_ = conn.conn.Close()
 	}
-	if s.cmd != nil && s.cmd.Process != nil {
-		if runtime.GOOS == "windows" {
-			_ = exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(s.cmd.Process.Pid)).Run()
-		}
-		_ = s.cmd.Process.Kill()
-		_ = s.cmd.Wait()
-	}
-	if s.profileDir != "" {
-		_ = os.RemoveAll(s.profileDir)
-	}
+	cleanupBrowserProcess(cmd, waitDone, false, profileDir)
 	return nil
 }
 
 // isAlive performs a quick HTTP healthcheck on the CDP version endpoint.
 func (s *BrowserUseSession) isAlive() bool {
-	if s == nil || s.closed || s.cmd == nil || s.cmd.Process == nil {
+	if s == nil {
+		return false
+	}
+	s.stateMu.Lock()
+	closed := s.closed
+	hasProc := s.cmd != nil && s.cmd.Process != nil
+	port := s.port
+	s.stateMu.Unlock()
+	if closed || !hasProc {
 		return false
 	}
 	client := http.Client{Timeout: 600 * time.Millisecond}
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/json/version", s.port))
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/json/version", port))
 	if err != nil {
 		return false
 	}
@@ -74,11 +311,20 @@ func (s *BrowserUseSession) isAlive() bool {
 }
 
 // call forwards a CDP command through the session's active connection.
+// Uses leaf lock stateMu so callers already holding s.mu never deadlock.
 func (s *BrowserUseSession) call(method string, params map[string]any, timeout time.Duration) (map[string]any, error) {
-	if s.conn == nil {
+	if s == nil {
 		return nil, errors.New("cdp connection is closed")
 	}
-	return s.conn.call(method, params, timeout)
+	s.stateMu.Lock()
+	if s.closed || s.conn == nil {
+		s.stateMu.Unlock()
+		return nil, errors.New("cdp connection is closed")
+	}
+	s.lastUsed = time.Now()
+	conn := s.conn
+	s.stateMu.Unlock()
+	return conn.call(method, params, timeout)
 }
 
 // evaluate runs a JavaScript expression via Runtime.evaluate and returns the resulting value.
@@ -104,6 +350,7 @@ func (s *BrowserUseSession) evaluate(expression string) (any, error) {
 func CloseBrowserSession() error {
 	browserMu.Lock()
 	defer browserMu.Unlock()
+	stopBrowserReaperLocked()
 	if activeBrowserSession != nil {
 		err := activeBrowserSession.Close()
 		activeBrowserSession = nil
@@ -117,11 +364,17 @@ func getOrCreateBrowserSession(headless bool) (*BrowserUseSession, error) {
 	browserMu.Lock()
 	defer browserMu.Unlock()
 
-	if activeBrowserSession != nil && !activeBrowserSession.closed {
+	if activeBrowserSession != nil && !activeBrowserSession.isClosed() {
 		if activeBrowserSession.headless == headless && activeBrowserSession.isAlive() {
+			activeBrowserSession.Touch()
+			startBrowserReaperLocked()
 			return activeBrowserSession, nil
 		}
+		stopBrowserReaperLocked()
 		_ = activeBrowserSession.Close()
+		activeBrowserSession = nil
+	} else if activeBrowserSession != nil {
+		stopBrowserReaperLocked()
 		activeBrowserSession = nil
 	}
 
@@ -129,7 +382,9 @@ func getOrCreateBrowserSession(headless bool) (*BrowserUseSession, error) {
 	if err != nil {
 		return nil, err
 	}
+	session.Touch()
 	activeBrowserSession = session
+	startBrowserReaperLocked()
 	return session, nil
 }
 
@@ -140,50 +395,43 @@ func startBrowserSession(headless bool) (*BrowserUseSession, error) {
 		return nil, errors.New("headless browser (chrome or msedge) not found on system; please install Google Chrome or Microsoft Edge")
 	}
 
+	disableGPU := shouldDisableHeadlessGPU()
+	session, retryable, err := startBrowserSessionAttempt(exePath, headless, disableGPU)
+	if err != nil && headless && !disableGPU && retryable {
+		session, _, err = startBrowserSessionAttempt(exePath, headless, true)
+	}
+	return session, err
+}
+
+func startBrowserSessionAttempt(exePath string, headless bool, disableGPU bool) (*BrowserUseSession, bool, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, fmt.Errorf("failed to allocate free port: %w", err)
+		return nil, false, fmt.Errorf("failed to allocate free port: %w", err)
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	_ = ln.Close()
 
 	profileDir := filepath.Join(os.TempDir(), fmt.Sprintf("unjess_browser_use_%d", port))
-	_ = os.RemoveAll(profileDir)
+	removeProfileDirWithRetry(profileDir)
 	if err := os.MkdirAll(profileDir, 0755); err != nil {
-		return nil, fmt.Errorf("failed to create temp profile dir: %w", err)
+		return nil, false, fmt.Errorf("failed to create temp profile dir: %w", err)
 	}
 
-	args := []string{
-		fmt.Sprintf("--remote-debugging-port=%d", port),
-		"--remote-allow-origins=*",
-		fmt.Sprintf("--user-data-dir=%s", profileDir),
-		"--window-size=1280,850",
-		"--no-first-run",
-		"--no-default-browser-check",
-		"--disable-blink-features=AutomationControlled",
-		"--hide-scrollbars",
-	}
-	if headless {
-		args = append(args,
-			"--disable-gpu",
-			"--headless=new",
-			"--disable-extensions",
-			"--disable-background-networking",
-			"--disable-default-apps",
-			"--disable-sync",
-		)
-		if runtime.GOOS == "linux" {
-			// Ubuntu 24.04+ AppArmor restricts unprivileged user namespaces, causing
-			// headless Chrome to fail launching without --no-sandbox on Linux CI.
-			args = append(args, "--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage")
-		}
-	}
+	args := buildBrowserArgs(port, profileDir, headless, disableGPU)
 
 	cmd := exec.Command(exePath, args...)
+	prepareProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
-		_ = os.RemoveAll(profileDir)
-		return nil, fmt.Errorf("failed to start browser process: %w", err)
+		removeProfileDirWithRetry(profileDir)
+		return nil, false, fmt.Errorf("failed to start browser process: %w", err)
 	}
+
+	waitDone := make(chan error, 1)
+	go func() {
+		waitDone <- cmd.Wait()
+	}()
+	waited := false
+	exitedEarly := false
 
 	const cdpStartupTimeout = 25 * time.Second
 	deadline := time.Now().Add(cdpStartupTimeout)
@@ -191,7 +439,18 @@ func startBrowserSession(headless bool) (*BrowserUseSession, error) {
 	httpClient := http.Client{Timeout: 600 * time.Millisecond}
 
 	for time.Now().Before(deadline) {
-		time.Sleep(150 * time.Millisecond)
+		timer := time.NewTimer(150 * time.Millisecond)
+		select {
+		case <-waitDone:
+			timer.Stop()
+			waited = true
+			exitedEarly = true
+		case <-timer.C:
+		}
+		if exitedEarly {
+			break
+		}
+
 		resp, err := httpClient.Get(fmt.Sprintf("http://127.0.0.1:%d/json/list", port))
 		if err != nil {
 			continue
@@ -234,37 +493,34 @@ func startBrowserSession(headless bool) (*BrowserUseSession, error) {
 	}
 
 	if wsURL == "" {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
+		cleanupBrowserProcess(cmd, waitDone, waited, profileDir)
+		if exitedEarly {
+			return nil, true, fmt.Errorf("browser launched on port %d but exited before returning webSocketDebuggerUrl", port)
 		}
-		_ = os.RemoveAll(profileDir)
-		return nil, fmt.Errorf("browser launched on port %d but failed to return webSocketDebuggerUrl within %s", port, cdpStartupTimeout)
+		return nil, true, fmt.Errorf("browser launched on port %d but failed to return webSocketDebuggerUrl within %s", port, cdpStartupTimeout)
 	}
 
 	conn, err := dialCDP(wsURL, 5*time.Second)
 	if err != nil {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-		}
-		_ = os.RemoveAll(profileDir)
-		return nil, fmt.Errorf("failed to connect to cdp websocket (%s): %w", wsURL, err)
+		cleanupBrowserProcess(cmd, waitDone, waited, profileDir)
+		return nil, false, fmt.Errorf("failed to connect to cdp websocket (%s): %w", wsURL, err)
 	}
 
 	session := &BrowserUseSession{
 		cmd:        cmd,
+		waitDone:   waitDone,
 		port:       port,
 		profileDir: profileDir,
 		wsURL:      wsURL,
 		conn:       conn,
 		headless:   headless,
+		lastUsed:   time.Now(),
 	}
 
 	_, _ = session.call("Page.enable", nil, 5*time.Second)
 	_, _ = session.call("Runtime.enable", nil, 5*time.Second)
 
-	return session, nil
+	return session, false, nil
 }
 
 const somIndexerScript = `(() => {

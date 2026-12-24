@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unjess-daemon/internal/frontier"
 	"unjess-daemon/internal/llm"
 	"unjess-daemon/internal/mcp"
 	"unjess-daemon/internal/memory"
@@ -571,6 +572,10 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		}
 
 		hm.executeTurnToolBatch(turnCtx, s, iter, res)
+	}
+
+	if turnCtx.Err() != nil || hm.isLiveTurnAborted(s.live) {
+		_ = frontier.CloseBrowserSession()
 	}
 
 	return hm.finalizeAgentTurn(turnFinalizeParams{

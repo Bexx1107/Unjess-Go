@@ -158,10 +158,23 @@ func (m VersionManifest) assetURLAndDigest(assetName string) (string, string) {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.4.3",
+			Date:    "2026-12-24",
+			Title:   "Unjess v3.4.3 - Headless Chrome Lifecycle, GPU & Concurrency Hardening",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Added a 3-minute idle reaper, daemon shutdown cleanup, and turn-abort cleanup for standalone CDP Chrome sessions so browser trees are never left orphaned (multi-turn flows stay warm)",
+				"Stopped unconditionally forcing --disable-gpu on Windows/macOS (kept on Linux or UNJESS_HEADLESS_DISABLE_GPU=1) with automatic one-shot --disable-gpu retry only on crash or empty capture",
+				"Serialized Visual QA captures (max 1 concurrent) and reused the singleton CDP session via isolated temp tabs without blind timeout retry loops",
+				"Raised native sidebar browser bridge staleness tolerance from 20s to 60s, stopped wiping lastSeen on slow-page timeouts, and added an explicit fallback notice when standalone Chrome is used",
+				"Replaced bare Process.Kill on CDP startup failures with bounded 5s process-tree termination (Windows CREATE_NEW_PROCESS_GROUP + hidden taskkill /F /T, Unix process group SIGTERM/SIGKILL) and removed --remote-allow-origins=*",
+			},
+		},
+		{
 			Version: "3.4.2",
 			Date:    "2026-12-24",
 			Title:   "Unjess v3.4.2 - Accurate Update vs. Revert Labels & Pin Auto-Clear",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Added semver comparison in the Version History & Rollback panel so releases newer than the running build show a Newer badge, Update to vX.Y.Z button, Update & Restart dialog, and default Pin to unchecked",
 				"Kept Revert to vX.Y.Z / Revert & Restart with Pin checked by default for older releases, and Active (disabled) for the current version",

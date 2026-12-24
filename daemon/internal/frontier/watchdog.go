@@ -9,24 +9,20 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
+
+const processTreeKillTimeout = 5 * time.Second
 
 func setupProcessTreeKill(cmd *exec.Cmd) {
 	if cmd == nil {
 		return
 	}
+	prepareProcessGroup(cmd)
 	cmd.WaitDelay = 1500 * time.Millisecond
 	cmd.Cancel = func() error {
-		if cmd.Process == nil {
-			return nil
-		}
-		if runtime.GOOS == "windows" {
-			_ = exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(cmd.Process.Pid)).Run()
-		}
-		return cmd.Process.Kill()
+		return killProcessTree(cmd)
 	}
 }
 

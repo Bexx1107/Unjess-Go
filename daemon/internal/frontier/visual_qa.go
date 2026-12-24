@@ -4,19 +4,374 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	_ "image/gif"
 	"image/jpeg"
 	"image/png"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
+
+// visualQASem serializes headless screenshot captures so parallel visual_qa/view_image
+// tool calls never spawn multiple high-CPU Chrome process trees simultaneously.
+var visualQASem = make(chan struct{}, 1)
+
+func acquireVisualQASlot(ctx context.Context) (func(), error) {
+	select {
+	case visualQASem <- struct{}{}:
+		var once sync.Once
+		return func() {
+			once.Do(func() {
+				<-visualQASem
+			})
+		}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func isVisualQATimeoutOrCancel(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return true
+	}
+	return false
+}
+
+func visualQAShouldDisableGPU(goos, disableGPUEnv string, forceFallback bool) bool {
+	if forceFallback {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(disableGPUEnv)) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	}
+	return goos == "linux"
+}
+
+func buildVisualQACLIArgs(headlessFlag, profileDir string, width, height int, outPNG, targetURL string, forceDisableGPU bool) []string {
+	args := []string{
+		headlessFlag,
+		"--user-data-dir=" + profileDir,
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--allow-file-access-from-files",
+	}
+	if visualQAShouldDisableGPU(runtime.GOOS, os.Getenv("UNJESS_HEADLESS_DISABLE_GPU"), forceDisableGPU) {
+		args = append(args, "--disable-gpu")
+	}
+	args = append(args,
+		"--no-sandbox",
+		"--disable-background-networking",
+		"--disable-extensions",
+		"--mute-audio",
+		"--hide-scrollbars",
+		fmt.Sprintf("--window-size=%d,%d", width, height),
+		fmt.Sprintf("--screenshot=%s", outPNG),
+		targetURL,
+	)
+	return args
+}
+
+type visualQACLIAttempt struct {
+	browserPath     string
+	headlessFlag    string
+	forceDisableGPU bool
+}
+
+func buildVisualQACLIAttempts(browsers []string, defaultDisableGPU bool) []visualQACLIAttempt {
+	if len(browsers) == 0 {
+		return nil
+	}
+	primary := browsers[0]
+	attempts := []visualQACLIAttempt{
+		{browserPath: primary, headlessFlag: "--headless=new", forceDisableGPU: false},
+	}
+	if !defaultDisableGPU {
+		// Retry primary once with --disable-gpu only on non-timeout crash or empty screenshot.
+		attempts = append(attempts, visualQACLIAttempt{
+			browserPath: primary, headlessFlag: "--headless=new", forceDisableGPU: true,
+		})
+	}
+	// Genuine launch/crash fallback to legacy --headless on the primary browser.
+	attempts = append(attempts, visualQACLIAttempt{
+		browserPath: primary, headlessFlag: "--headless", forceDisableGPU: true,
+	})
+	// Try at most one alternate browser (e.g. Edge after Chrome) on genuine launch/crash failure.
+	if len(browsers) > 1 {
+		attempts = append(attempts, visualQACLIAttempt{
+			browserPath: browsers[1], headlessFlag: "--headless=new", forceDisableGPU: false,
+		})
+	}
+	return attempts
+}
+
+type visualQACLIRunner func(ctx context.Context, attempt visualQACLIAttempt) (out string, err error, hasOutput bool)
+
+func runVisualQACLIAttempts(ctx context.Context, attempts []visualQACLIAttempt, runAttempt visualQACLIRunner) (usedBrowser string, lastOut string, lastErr error) {
+	for _, attempt := range attempts {
+		if ctx.Err() != nil {
+			if lastErr == nil {
+				lastErr = ctx.Err()
+			}
+			break
+		}
+		out, runErr, hasOutput := runAttempt(ctx, attempt)
+		lastOut = out
+		lastErr = runErr
+		if hasOutput {
+			return attempt.browserPath, lastOut, lastErr
+		}
+		// Never retry after a timeout or context cancellation — retrying doubles CPU burn on a hung page.
+		if isVisualQATimeoutOrCancel(runErr) || ctx.Err() != nil {
+			break
+		}
+	}
+	return "", lastOut, lastErr
+}
+
+func removeTempDirWithRetry(dir string) {
+	if dir == "" {
+		return
+	}
+	for i := 0; i < 6; i++ {
+		if err := os.RemoveAll(dir); err == nil {
+			return
+		}
+		time.Sleep(time.Duration(i+1) * 50 * time.Millisecond)
+	}
+	_ = os.RemoveAll(dir)
+}
+
+func boundedDuration(ctx context.Context, maxDur time.Duration) (time.Duration, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			return 0, context.DeadlineExceeded
+		}
+		if rem < maxDur {
+			return rem, nil
+		}
+	}
+	return maxDur, nil
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func lookupTargetWSURL(ctx context.Context, port int, targetID string) (string, error) {
+	client := http.Client{Timeout: 600 * time.Millisecond}
+	endpoint := fmt.Sprintf("http://127.0.0.1:%d/json/list", port)
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	if ctxDL, ok := ctx.Deadline(); ok && ctxDL.Before(deadline) {
+		deadline = ctxDL
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if reqErr == nil {
+			if resp, err := client.Do(req); err == nil {
+				body, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+				_ = resp.Body.Close()
+				var targets []struct {
+					ID                   string `json:"id"`
+					WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
+				}
+				if json.Unmarshal(body, &targets) == nil {
+					for _, t := range targets {
+						if t.ID == targetID && t.WebSocketDebuggerURL != "" {
+							return t.WebSocketDebuggerURL, nil
+						}
+					}
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			return "", fmt.Errorf("cdp target %s websocket URL not found on port %d", targetID, port)
+		}
+		if err := sleepWithContext(ctx, 50*time.Millisecond); err != nil {
+			return "", err
+		}
+	}
+}
+
+// captureVisualQAViaCDP reuses the singleton headless CDP browser session with a dedicated temporary
+// target/tab so screenshots avoid cold-starting Chrome and never hijack the user's active tab.
+func captureVisualQAViaCDP(ctx context.Context, targetURL string, width, height int) ([]byte, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	session, err := getOrCreateBrowserSession(true)
+	if err != nil {
+		return nil, "", err
+	}
+
+	session.mu.Lock()
+	defer session.mu.Unlock()
+
+	if session.closed || session.conn == nil || session.port <= 0 {
+		return nil, "", errors.New("cdp browser session is unavailable")
+	}
+
+	createTimeout, err := boundedDuration(ctx, 5*time.Second)
+	if err != nil {
+		return nil, "", err
+	}
+	createRes, err := session.call("Target.createTarget", map[string]any{"url": "about:blank"}, createTimeout)
+	if err != nil {
+		return nil, "", fmt.Errorf("Target.createTarget failed: %w", err)
+	}
+	targetID, _ := createRes["targetId"].(string)
+	if targetID == "" {
+		return nil, "", errors.New("Target.createTarget returned empty targetId")
+	}
+	defer func() {
+		_, _ = session.call("Target.closeTarget", map[string]any{"targetId": targetID}, 3*time.Second)
+	}()
+
+	tabWSURL, err := lookupTargetWSURL(ctx, session.port, targetID)
+	if err != nil {
+		return nil, "", err
+	}
+
+	dialTimeout, err := boundedDuration(ctx, 5*time.Second)
+	if err != nil {
+		return nil, "", err
+	}
+	tabConn, err := dialCDP(tabWSURL, dialTimeout)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to dial temp tab websocket: %w", err)
+	}
+	defer func() {
+		if tabConn.conn != nil {
+			_ = tabConn.conn.Close()
+		}
+	}()
+
+	if t, err := boundedDuration(ctx, 3*time.Second); err == nil {
+		_, _ = tabConn.call("Page.enable", nil, t)
+	} else {
+		return nil, "", err
+	}
+	if t, err := boundedDuration(ctx, 3*time.Second); err == nil {
+		_, _ = tabConn.call("Runtime.enable", nil, t)
+	} else {
+		return nil, "", err
+	}
+
+	metricsTimeout, err := boundedDuration(ctx, 3*time.Second)
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err := tabConn.call("Emulation.setDeviceMetricsOverride", map[string]any{
+		"width":             width,
+		"height":            height,
+		"deviceScaleFactor": 1,
+		"mobile":            false,
+		"screenWidth":       width,
+		"screenHeight":      height,
+	}, metricsTimeout); err != nil {
+		return nil, "", fmt.Errorf("Emulation.setDeviceMetricsOverride failed: %w", err)
+	}
+
+	navTimeout, err := boundedDuration(ctx, 10*time.Second)
+	if err != nil {
+		return nil, "", err
+	}
+	navRes, err := tabConn.call("Page.navigate", map[string]any{"url": targetURL}, navTimeout)
+	if err != nil {
+		return nil, "", fmt.Errorf("Page.navigate failed: %w", err)
+	}
+	if errText, ok := navRes["errorText"].(string); ok && strings.TrimSpace(errText) != "" {
+		return nil, "", fmt.Errorf("Page.navigate error: %s", errText)
+	}
+
+	if err := sleepWithContext(ctx, 200*time.Millisecond); err != nil {
+		return nil, "", err
+	}
+
+	loadDeadline := time.Now().Add(8 * time.Second)
+	if ctxDL, ok := ctx.Deadline(); ok && ctxDL.Before(loadDeadline) {
+		loadDeadline = ctxDL
+	}
+	for time.Now().Before(loadDeadline) {
+		evalTimeout, bErr := boundedDuration(ctx, 2*time.Second)
+		if bErr != nil {
+			return nil, "", bErr
+		}
+		res, evalErr := tabConn.call("Runtime.evaluate", map[string]any{
+			"expression":    "document.readyState",
+			"returnByValue": true,
+		}, evalTimeout)
+		if evalErr == nil {
+			if rObj, ok := res["result"].(map[string]any); ok {
+				if state, ok := rObj["value"].(string); ok && state == "complete" {
+					break
+				}
+			}
+		} else if isVisualQATimeoutOrCancel(evalErr) {
+			return nil, "", evalErr
+		}
+		if err := sleepWithContext(ctx, 150*time.Millisecond); err != nil {
+			return nil, "", err
+		}
+	}
+
+	if err := sleepWithContext(ctx, 200*time.Millisecond); err != nil {
+		return nil, "", err
+	}
+
+	shotTimeout, err := boundedDuration(ctx, 10*time.Second)
+	if err != nil {
+		return nil, "", err
+	}
+	ssRes, err := tabConn.call("Page.captureScreenshot", map[string]any{"format": "png"}, shotTimeout)
+	if err != nil {
+		return nil, "", fmt.Errorf("Page.captureScreenshot failed: %w", err)
+	}
+	b64Str, _ := ssRes["data"].(string)
+	if b64Str == "" {
+		return nil, "", errors.New("Page.captureScreenshot returned empty data")
+	}
+	pngBytes, err := base64.StdEncoding.DecodeString(b64Str)
+	if err != nil || len(pngBytes) == 0 {
+		return nil, "", fmt.Errorf("invalid screenshot payload from CDP: %w", err)
+	}
+	return pngBytes, "cdp-tab", nil
+}
 
 // IsSupportedImageExtension returns true if the file extension is an image format supported for Vision inspection.
 func IsSupportedImageExtension(filePath string) bool {
@@ -335,11 +690,6 @@ func CaptureVisualQA(ctx context.Context, wsPath, targetURLOrFile string, width,
 		}
 	}
 
-	browsers := findAllHeadlessBrowsers()
-	if len(browsers) == 0 {
-		return "", "", fmt.Errorf("headless browser (chrome/msedge) not found on system")
-	}
-
 	targetURL := trimmedTarget
 	if !isHTTP && !strings.HasPrefix(targetURL, "file://") {
 		if _, statErr := os.Stat(localFullPath); statErr != nil {
@@ -352,6 +702,19 @@ func CaptureVisualQA(ctx context.Context, wsPath, targetURLOrFile string, width,
 		targetURL = "file://" + cleanPath
 	}
 
+	if isHTTP {
+		if err := validateBrowserTargetURL(ctx, targetURL); err != nil {
+			return "", "", err
+		}
+	}
+
+	// Serialize headless screenshots (max 1 concurrent capture) respecting ctx cancellation.
+	releaseSlot, err := acquireVisualQASlot(ctx)
+	if err != nil {
+		return "", "", fmt.Errorf("visual QA cancelled while waiting for browser slot: %w", err)
+	}
+	defer releaseSlot()
+
 	tmpFile, err := os.CreateTemp("", "unjess_vqa_*.png")
 	if err != nil {
 		return "", "", fmt.Errorf("failed to create temp file for screenshot: %w", err)
@@ -362,62 +725,76 @@ func CaptureVisualQA(ctx context.Context, wsPath, targetURLOrFile string, width,
 	_ = os.Remove(tmpPNG)
 	defer os.Remove(tmpPNG)
 
-	var lastOut string
-	var lastErr error
 	var usedBrowser string
+	var cdpErr error
 
-	for _, browserPath := range browsers {
-		for _, headlessFlag := range []string{"--headless=new", "--headless"} {
+	// Primary path: reuse the singleton CDP browser session via a dedicated temporary target/tab.
+	if pngBytes, viaLabel, err := captureVisualQAViaCDP(ctx, targetURL, width, height); err == nil && len(pngBytes) > 0 {
+		if writeErr := os.WriteFile(tmpPNG, pngBytes, 0600); writeErr == nil {
+			usedBrowser = viaLabel
+		} else {
+			cdpErr = fmt.Errorf("failed writing CDP screenshot to temp file: %w", writeErr)
+		}
+	} else {
+		cdpErr = err
+	}
+
+	// Do not fall back to spawning a standalone CLI browser if the caller cancelled or the page timed out.
+	if usedBrowser == "" && (ctx.Err() != nil || isVisualQATimeoutOrCancel(cdpErr)) {
+		return "", "", fmt.Errorf("headless browser screenshot timed out or cancelled: %w", cdpErr)
+	}
+
+	// Fallback path: single-browser smart CLI --screenshot= (no blind browsers x flags loop).
+	if usedBrowser == "" {
+		browsers := findAllHeadlessBrowsers()
+		if len(browsers) == 0 {
+			if cdpErr != nil {
+				return "", "", fmt.Errorf("headless browser (chrome/msedge) not found on system (CDP error: %v)", cdpErr)
+			}
+			return "", "", fmt.Errorf("headless browser (chrome/msedge) not found on system")
+		}
+
+		defaultDisableGPU := visualQAShouldDisableGPU(runtime.GOOS, os.Getenv("UNJESS_HEADLESS_DISABLE_GPU"), false)
+		attempts := buildVisualQACLIAttempts(browsers, defaultDisableGPU)
+		var lastOut string
+		var lastErr error
+
+		usedBrowser, lastOut, lastErr = runVisualQACLIAttempts(ctx, attempts, func(runCtx context.Context, attempt visualQACLIAttempt) (string, error, bool) {
 			_ = os.Remove(tmpPNG)
 			tmpProfileDir, pErr := os.MkdirTemp("", "unjess_vqa_profile_*")
 			if pErr != nil {
-				continue
+				return "", pErr, false
 			}
+			defer removeTempDirWithRetry(tmpProfileDir)
 
-			captureCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			args := []string{
-				headlessFlag,
-				"--user-data-dir=" + tmpProfileDir,
-				"--no-first-run",
-				"--no-default-browser-check",
-				"--allow-file-access-from-files",
-				"--disable-gpu",
-				"--no-sandbox",
-				"--disable-background-networking",
-				"--disable-extensions",
-				"--mute-audio",
-				"--hide-scrollbars",
-				fmt.Sprintf("--window-size=%d,%d", width, height),
-				fmt.Sprintf("--screenshot=%s", tmpPNG),
-				targetURL,
-			}
-			cmd := exec.CommandContext(captureCtx, browserPath, args...)
+			captureCtx, cancel := context.WithTimeout(runCtx, 15*time.Second)
+			defer cancel()
+
+			args := buildVisualQACLIArgs(attempt.headlessFlag, tmpProfileDir, width, height, tmpPNG, targetURL, attempt.forceDisableGPU)
+			cmd := exec.CommandContext(captureCtx, attempt.browserPath, args...)
 			setupProcessTreeKill(cmd)
 			var outBuf bytes.Buffer
 			cmd.Stdout = &outBuf
 			cmd.Stderr = &outBuf
 			runErr := cmd.Run()
-			cancel()
-			_ = os.RemoveAll(tmpProfileDir)
-
-			lastOut = outBuf.String()
-			lastErr = runErr
-
-			if fi, statErr := os.Stat(tmpPNG); statErr == nil && fi.Size() > 0 {
-				usedBrowser = browserPath
-				break
+			if errors.Is(captureCtx.Err(), context.DeadlineExceeded) {
+				runErr = context.DeadlineExceeded
+			} else if errors.Is(captureCtx.Err(), context.Canceled) {
+				runErr = context.Canceled
 			}
-		}
-		if usedBrowser != "" {
-			break
-		}
-	}
 
-	if usedBrowser == "" {
-		if lastErr != nil {
-			return "", "", fmt.Errorf("headless browser screenshot failed (%v): %s", lastErr, lastOut)
+			fi, statErr := os.Stat(tmpPNG)
+			hasOutput := statErr == nil && fi.Size() > 0
+			return outBuf.String(), runErr, hasOutput
+		})
+
+		if usedBrowser == "" {
+			if lastErr != nil {
+				return "", "", fmt.Errorf("headless browser screenshot failed (%v): %s", lastErr, lastOut)
+			}
+			return "", "", fmt.Errorf("screenshot file is empty or unreadable (output: %s)", lastOut)
 		}
-		return "", "", fmt.Errorf("screenshot file is empty or unreadable (output: %s)", lastOut)
+		usedBrowser = filepath.Base(usedBrowser)
 	}
 
 	// Optimize captured screenshot PNG via LoadAndOptimizeImageForVision so large viewports (e.g. 1400x2400)
@@ -431,12 +808,12 @@ func CaptureVisualQA(ctx context.Context, wsPath, targetURLOrFile string, width,
 		b64 := base64.StdEncoding.EncodeToString(data)
 		dataURI = "data:image/png;base64," + b64
 		metaReport = fmt.Sprintf("Visual QA Screenshot captured: %dx%d (%d KB) via %s for %s — attached to your Vision input for visual inspection.",
-			width, height, len(data)/1024, filepath.Base(usedBrowser), targetURL)
+			width, height, len(data)/1024, usedBrowser, targetURL)
 		return dataURI, metaReport, nil
 	}
 
 	metaReport = fmt.Sprintf("Visual QA Screenshot captured and optimized (%s, %dx%d px, %d KB -> %d KB) via %s for %s — attached to your Vision input for visual inspection.",
-		mimeType, imgW, imgH, origSz/1024, optSz/1024, filepath.Base(usedBrowser), targetURL)
+		mimeType, imgW, imgH, origSz/1024, optSz/1024, usedBrowser, targetURL)
 
 	return dataURI, metaReport, nil
 }

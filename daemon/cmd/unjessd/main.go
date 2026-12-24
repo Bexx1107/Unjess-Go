@@ -15,6 +15,7 @@ import (
 	"unjess-daemon/internal/agent"
 	"unjess-daemon/internal/api"
 	"unjess-daemon/internal/config"
+	"unjess-daemon/internal/frontier"
 	"unjess-daemon/internal/updater"
 )
 
@@ -77,5 +78,6 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		log.Printf("Error during server shutdown: %v", err)
 	}
+	_ = frontier.CloseBrowserSession()
 	fmt.Println("Unjess Go Daemon stopped.")
 }

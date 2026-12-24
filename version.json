@@ -1,5 +1,5 @@
 {
-    "version": "3.4.2",
+    "version": "3.4.3",
     "published_at": "2026-12-24",
     "channel": "stable",
     "download_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.2/Unjess.exe",
@@ -25,13 +25,26 @@
     "cli_sha256": "d33a1513bd4fcd78e6d1ee81f9d02e9d46c3d58bfc8ca0ef2ad703e5636932c6",
     "desktop_sha256": "5cc58d13bb639fccc0bccea01efc70b6e697bc69c01098a3a888cbfca5e5bd60",
     "webview2_loader_sha256": "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5",
-    "notes": "Unjess v3.4.2 - Accurate Update vs. Revert Labels & Pin Auto-Clear.",
+    "notes": "Unjess v3.4.3 - Headless Chrome Lifecycle, GPU & Concurrency Hardening.",
     "changelog": [
+        {
+            "version": "3.4.3",
+            "date": "2026-12-24",
+            "title": "Unjess v3.4.3 - Headless Chrome Lifecycle, GPU & Concurrency Hardening",
+            "tag": "LATEST",
+            "changes": [
+                "Added a 3-minute idle reaper, daemon shutdown cleanup, and turn-abort cleanup for standalone CDP Chrome sessions so browser trees are never left orphaned (multi-turn flows stay warm)",
+                "Stopped unconditionally forcing --disable-gpu on Windows/macOS (kept on Linux or UNJESS_HEADLESS_DISABLE_GPU=1) with automatic one-shot --disable-gpu retry only on crash or empty capture",
+                "Serialized Visual QA captures (max 1 concurrent) and reused the singleton CDP session via isolated temp tabs without blind timeout retry loops",
+                "Raised native sidebar browser bridge staleness tolerance from 20s to 60s, stopped wiping lastSeen on slow-page timeouts, and added an explicit fallback notice when standalone Chrome is used",
+                "Replaced bare Process.Kill on CDP startup failures with bounded 5s process-tree termination (Windows CREATE_NEW_PROCESS_GROUP + hidden taskkill /F /T, Unix process group SIGTERM/SIGKILL) and removed --remote-allow-origins=*"
+            ]
+        },
         {
             "version": "3.4.2",
             "date": "2026-12-24",
             "title": "Unjess v3.4.2 - Accurate Update vs. Revert Labels & Pin Auto-Clear",
-            "tag": "LATEST",
+            "tag": "UPDATE",
             "changes": [
                 "Added semver comparison in the Version History & Rollback panel so releases newer than the running build show a Newer badge, Update to vX.Y.Z button, Update & Restart dialog, and default Pin to unchecked",
                 "Kept Revert to vX.Y.Z / Revert & Restart with Pin checked by default for older releases, and Active (disabled) for the current version",

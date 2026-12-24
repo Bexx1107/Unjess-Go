@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,6 +17,8 @@ import (
 	"sync"
 	"time"
 )
+
+const nativeBridgeStaleThreshold = 60 * time.Second
 
 // nativeBrowserBridgeState tracks the active Rust Desktop child WebView2 sidebar browser bridge.
 type nativeBrowserBridgeState struct {
@@ -75,7 +78,7 @@ func GetNativeBrowserBridgeStatus() map[string]any {
 	lastSeen := nativeBridge.lastSeen
 	nativeBridge.mu.RUnlock()
 
-	connected := bURL != "" && time.Since(lastSeen) < 15*time.Second
+	connected := bURL != "" && !lastSeen.IsZero() && time.Since(lastSeen) <= nativeBridgeStaleThreshold
 	if connected {
 		req, err := http.NewRequest(http.MethodGet, bURL+"/health", nil)
 		if err == nil {
@@ -111,27 +114,44 @@ func GetNativeBrowserBridgeStatus() map[string]any {
 	}
 }
 
-func getActiveNativeBridge() (string, string, bool) {
+func isBridgeTimeoutOrCancel(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return true
+	}
+	return false
+}
+
+func getActiveNativeBridge() (string, string, bool, string) {
 	nativeBridge.mu.RLock()
 	bURL := nativeBridge.bridgeURL
 	tok := nativeBridge.token
 	lastSeen := nativeBridge.lastSeen
 	nativeBridge.mu.RUnlock()
-	if bURL == "" || time.Since(lastSeen) > 20*time.Second {
-		return "", "", false
+	if bURL == "" || lastSeen.IsZero() {
+		return "", "", false, "desktop bridge not connected"
 	}
-	return bURL, tok, true
+	if time.Since(lastSeen) > nativeBridgeStaleThreshold {
+		return "", "", false, fmt.Sprintf("heartbeat stale (>%ds)", int(nativeBridgeStaleThreshold/time.Second))
+	}
+	return bURL, tok, true, ""
 }
 
-func executeViaNativeBridge(ctx context.Context, wsPath string, opts BrowserUseOptions) (*BrowserUseResult, bool, error) {
-	bURL, tok, ok := getActiveNativeBridge()
+func executeViaNativeBridge(ctx context.Context, wsPath string, opts BrowserUseOptions) (*BrowserUseResult, bool, string, error) {
+	bURL, tok, ok, reason := getActiveNativeBridge()
 	if !ok {
-		return nil, false, nil
+		return nil, false, reason, nil
 	}
 
 	payload, err := json.Marshal(opts)
 	if err != nil {
-		return nil, true, err
+		return nil, true, "", err
 	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, 28*time.Second)
@@ -139,7 +159,7 @@ func executeViaNativeBridge(ctx context.Context, wsPath string, opts BrowserUseO
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, bURL+"/action", bytes.NewReader(payload))
 	if err != nil {
-		return nil, false, nil
+		return nil, false, fmt.Sprintf("invalid bridge request: %v", err), nil
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if tok != "" {
@@ -148,19 +168,23 @@ func executeViaNativeBridge(ctx context.Context, wsPath string, opts BrowserUseO
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		// Desktop window may have closed; mark bridge offline so caller can fall back to standalone CDP.
+		// Never invalidate a live Desktop bridge on slow-page timeouts or caller cancellation.
+		if isBridgeTimeoutOrCancel(err) || reqCtx.Err() != nil {
+			return nil, true, "", fmt.Errorf("native sidebar browser request timed out: %w", err)
+		}
+		// Genuine transport failure (e.g., connection refused / EOF); Desktop window likely closed.
 		nativeBridge.mu.Lock()
 		if nativeBridge.bridgeURL == bURL {
 			nativeBridge.lastSeen = time.Time{}
 		}
 		nativeBridge.mu.Unlock()
-		return nil, false, nil
+		return nil, false, "bridge unreachable", nil
 	}
 	defer resp.Body.Close()
 
 	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 25*1024*1024))
 	if err != nil {
-		return nil, true, fmt.Errorf("failed reading native browser bridge response: %w", err)
+		return nil, true, "", fmt.Errorf("failed reading native browser bridge response: %w", err)
 	}
 
 	var bridgeResp struct {
@@ -175,10 +199,10 @@ func executeViaNativeBridge(ctx context.Context, wsPath string, opts BrowserUseO
 		Error               string               `json:"error"`
 	}
 	if err := json.Unmarshal(bodyBytes, &bridgeResp); err != nil {
-		return nil, true, fmt.Errorf("invalid JSON from native browser bridge: %w", err)
+		return nil, true, "", fmt.Errorf("invalid JSON from native browser bridge: %w", err)
 	}
 	if !bridgeResp.OK && bridgeResp.Error != "" {
-		return nil, true, errors.New(bridgeResp.Error)
+		return nil, true, "", errors.New(bridgeResp.Error)
 	}
 
 	nativeBridge.mu.Lock()
@@ -220,5 +244,5 @@ func executeViaNativeBridge(ctx context.Context, wsPath string, opts BrowserUseO
 	}
 
 	buildFormattedState(res)
-	return res, true, nil
+	return res, true, "", nil
 }

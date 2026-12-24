@@ -182,6 +182,30 @@ func buildFormattedState(res *BrowserUseResult) {
 	res.FormattedState = sb.String()
 }
 
+func formatBridgeFallbackNotice(reason string, headless bool) string {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "desktop bridge not connected"
+	}
+	mode := "standalone headless Chrome"
+	if !headless {
+		mode = "standalone Chrome"
+	}
+	return fmt.Sprintf("[Fallback: Native Sidebar Browser unavailable (%s); using %s — auto-closes when idle or on action=\"close\"]", reason, mode)
+}
+
+func applyFallbackNotice(res *BrowserUseResult, notice string) {
+	if res == nil || notice == "" {
+		return
+	}
+	if !strings.HasPrefix(res.ActionSummary, notice) {
+		res.ActionSummary = notice + " " + res.ActionSummary
+	}
+	if !strings.HasPrefix(res.FormattedState, notice) {
+		res.FormattedState = notice + "\n\n" + res.FormattedState
+	}
+}
+
 // ExecuteBrowserUse executes an interactive browser-use command against a headless or visible Chrome/Edge browser.
 func ExecuteBrowserUse(ctx context.Context, wsPath string, opts BrowserUseOptions) (*BrowserUseResult, error) {
 	action := strings.ToLower(strings.TrimSpace(opts.Action))
@@ -258,17 +282,29 @@ func ExecuteBrowserUse(ctx context.Context, wsPath string, opts BrowserUseOption
 	// Ignore opts.Headless when the native sidebar browser is connected so LLM calls passing headless:true/false
 	// don't accidentally spawn separate standalone Chrome processes eating CPU in Task Manager.
 	enginePref := strings.ToLower(strings.TrimSpace(opts.Engine))
+	var fallbackReason string
 	if enginePref != "cdp" {
-		if nativeRes, handled, nativeErr := executeViaNativeBridge(ctx, wsPath, opts); handled {
+		nativeRes, handled, reason, nativeErr := executeViaNativeBridge(ctx, wsPath, opts)
+		if handled {
 			return nativeRes, nativeErr
-		} else if enginePref == "native" {
-			return nil, errors.New("Desktop Native Sidebar Browser is not connected; launch Unjess Desktop or switch engine to Web Proxy / CDP")
 		}
+		if reason == "" {
+			reason = "desktop bridge not connected"
+		}
+		if enginePref == "native" {
+			return nil, fmt.Errorf("Desktop Native Sidebar Browser is not connected (%s); launch Unjess Desktop or switch engine to Web Proxy / CDP", reason)
+		}
+		fallbackReason = reason
 	}
 
 	headless := true
 	if opts.Headless != nil {
 		headless = *opts.Headless
+	}
+
+	var fallbackNotice string
+	if fallbackReason != "" {
+		fallbackNotice = formatBridgeFallbackNotice(fallbackReason, headless)
 	}
 
 	session, err := getOrCreateBrowserSession(headless)
@@ -381,6 +417,7 @@ func ExecuteBrowserUse(ctx context.Context, wsPath string, opts BrowserUseOption
 		}
 		_ = session.captureAndAnnotate(wsPath, result)
 		buildFormattedState(result)
+		applyFallbackNotice(result, fallbackNotice)
 		return result, nil
 
 	case "extract", "screenshot", "state":
@@ -399,5 +436,6 @@ func ExecuteBrowserUse(ctx context.Context, wsPath string, opts BrowserUseOption
 	}
 
 	buildFormattedState(result)
+	applyFallbackNotice(result, fallbackNotice)
 	return result, nil
 }
