@@ -1,6 +1,6 @@
 {
-    "version": "3.4.0",
-    "published_at": "2026-12-23",
+    "version": "3.4.1",
+    "published_at": "2026-12-24",
     "channel": "stable",
     "download_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/Unjess.exe",
     "installer_url": "https://github.com/Bexx1107/Unjess-Go/releases/download/v3.4.0/Unjess-Setup.exe",
@@ -25,13 +25,24 @@
     "cli_sha256": "53d46073e33a03cbfb528e4745591489c77f1e756249fbf60538e926e13a934a",
     "desktop_sha256": "5efd5a18189802acd891a4c122454bb7833608148d14069454bae54efdb103f3",
     "webview2_loader_sha256": "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5",
-    "notes": "Unjess v3.4.0 - Lazy MCP, Dec 2026 APIs, Unified Context, Files Tab, Skill Updates, Rollback & Hardening.",
+    "notes": "Unjess v3.4.1 - Direct Local File Link Hrefs & Right-Click Context Menu.",
     "changelog": [
+        {
+            "version": "3.4.1",
+            "date": "2026-12-24",
+            "title": "Unjess v3.4.1 - Direct Local File Link Hrefs & Right-Click Context Menu",
+            "tag": "LATEST",
+            "changes": [
+                "Replaced href=\"#\" on rendered local file chips with real percent-encoded file:/// URLs (including #L line anchors and workspace-relative resolution) so right-click Copy link never resolves to http://127.0.0.1:9757/desktop",
+                "Added middle-click opening in the Files inspector and a direct right-click context menu on file chips (Open in Files inspector, Copy Path, Copy file:// Link, Reveal in Explorer, Open Externally; Shift+right-click preserves native menu)",
+                "Omitted href on UNC and unresolved relative file chips so they never fall back to the app root URL"
+            ]
+        },
         {
             "version": "3.4.0",
             "date": "2026-12-23",
             "title": "Unjess v3.4.0 - Lazy MCP, Dec 2026 APIs, Unified Context, Files Tab, Skill Updates, Rollback & Hardening",
-            "tag": "LATEST",
+            "tag": "UPDATE",
             "changes": [
                 "Switched MCP tool loading to Lazy mode (mcp_search + mcp_call + compact server summaries + deterministic ordering + per-server Lazy/Eager toggle), eliminating ~300k eager schema bloat and per-turn cache busts",
                 "Added canonical modelreg catalog and Dec 2026 provider APIs: OpenAI POST /v1/responses + /compact + prompt_cache_options + encrypted_content (gpt-6.3-astra 220k auto-compact under 272K cliff), Anthropic 2026-10-21 adaptive thinking + StopReason + ttl:1h, Gemini x-goog-api-key + finishReason + Interactions API, Ollama think + prompt_eval_cached_count + /api/show + keep_alive, first-class DeepSeek/Z.ai/MiniMax, and no silent tool/effort stripping",

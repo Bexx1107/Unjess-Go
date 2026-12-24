@@ -159,4 +159,48 @@ a.unjess-file-chip .unjess-file-chip-line {
   opacity: 0.72;
   flex-shrink: 0;
 }
+.unjess-file-context-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 196px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--pad);
+  color: var(--fg);
+  box-shadow: var(--raise-lg), 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12px;
+}
+html.light .unjess-file-context-menu {
+  box-shadow: var(--raise-lg), 0 10px 26px rgba(0, 0, 0, 0.14), inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+.unjess-file-context-item {
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+.unjess-file-context-item:hover:not(:disabled) {
+  background: var(--pad-hover);
+}
+.unjess-file-context-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.unjess-file-context-sep {
+  height: 1px;
+  margin: 3px 6px;
+  background: rgba(255, 255, 255, 0.08);
+}
+html.light .unjess-file-context-sep {
+  background: rgba(0, 0, 0, 0.08);
+}
 

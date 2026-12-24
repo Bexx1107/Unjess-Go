@@ -495,6 +495,48 @@ function _cleanChipLabelText(rawLabel, fallbackPath) {
   return lbl;
 }
 
+function buildLocalFileHref(filePath, line = 0, lineEnd = 0, isUnc = false) {
+  if (isUnc) return '';
+  let raw = String(filePath || '').trim();
+  if (!raw) return '';
+
+  // Resolve workspace-relative paths against activeWorkspace so href never falls back to /desktop
+  const isWinAbs = /^[a-zA-Z]:[\\/]/.test(raw);
+  const isPosixAbs = raw.startsWith('/') && !raw.startsWith('//');
+  if (!isWinAbs && !isPosixAbs) {
+    const ws = (typeof state !== 'undefined' && state && state.activeWorkspace)
+      ? String(state.activeWorkspace).trim()
+      : '';
+    if (!ws) return '';
+    const wsNorm = ws.replace(/\\/g, '/').replace(/\/+$/, '');
+    const relNorm = raw.replace(/\\/g, '/').replace(/^(\.\/)+/, '').replace(/^\/+/, '');
+    if (!relNorm) return '';
+    raw = `${wsNorm}/${relNorm}`;
+  }
+
+  const norm = raw.replace(/\\/g, '/');
+  let href = '';
+  const winMatch = norm.match(/^([a-zA-Z]:)(\/.*)?$/);
+  if (winMatch) {
+    const drive = winMatch[1];
+    const rest = (winMatch[2] || '').split('/').map(seg => encodeURIComponent(seg)).join('/');
+    href = `file:///${drive}${rest || '/'}`;
+  } else if (norm.startsWith('/') && !norm.startsWith('//')) {
+    const rest = norm.split('/').map(seg => encodeURIComponent(seg)).join('/');
+    href = `file://${rest}`;
+  } else {
+    return '';
+  }
+
+  const ln = Number(line) || 0;
+  const lnEnd = Number(lineEnd) || 0;
+  if (ln > 0) {
+    href += lnEnd > ln ? `#L${ln}-L${lnEnd}` : `#L${ln}`;
+  }
+  return href;
+}
+window.buildLocalFileHref = buildLocalFileHref;
+
 function buildLocalFileChipHtml(info, rawLabel, isImageSyntax = false) {
   const pathVal = info.path || '';
   const kind = info.kind || _getLocalFileKind(pathVal);
@@ -509,8 +551,10 @@ function buildLocalFileChipHtml(info, rawLabel, isImageSyntax = false) {
   const uncAttr = info.isUnc ? ' data-unjess-unc="1"' : '';
   const titlePrefix = info.isUnc ? 'UNC path (blocked): ' : (isImageSyntax ? 'Open image in Files inspector: ' : 'Open in Files inspector: ');
   const title = `${titlePrefix}${pathVal}${lineText}`;
+  const fileHref = buildLocalFileHref(pathVal, info.line, info.lineEnd, info.isUnc);
+  const hrefAttr = fileHref ? ` href="${_escapeAttr(fileHref)}"` : '';
 
-  return `<a href="#" data-unjess-file="${_escapeAttr(pathVal)}"${lineAttrs}${uncAttr} data-file-kind="${_escapeAttr(kind)}" class="unjess-file-chip" title="${_escapeAttr(title)}"><span class="unjess-file-chip-glyph" aria-hidden="true">${glyph}</span><span class="unjess-file-chip-label">${_escapeAttr(labelText)}</span>${lineText ? `<span class="unjess-file-chip-line">${_escapeAttr(lineText)}</span>` : ''}</a>`;
+  return `<a${hrefAttr} data-unjess-file="${_escapeAttr(pathVal)}"${lineAttrs}${uncAttr} data-file-kind="${_escapeAttr(kind)}" class="unjess-file-chip" title="${_escapeAttr(title)}"><span class="unjess-file-chip-glyph" aria-hidden="true">${glyph}</span><span class="unjess-file-chip-label">${_escapeAttr(labelText)}</span>${lineText ? `<span class="unjess-file-chip-line">${_escapeAttr(lineText)}</span>` : ''}</a>`;
 }
 
 function rewriteLocalFileLinksPrePurify(mdSegment) {
@@ -937,10 +981,20 @@ function enhanceMarkdownHtml(rawHtml) {
   container.querySelectorAll('a').forEach((a) => {
     a.removeAttribute('onclick');
     if (a.hasAttribute('data-unjess-file')) {
-      a.setAttribute('href', '#');
+      const filePath = a.getAttribute('data-unjess-file') || '';
+      const ln = parseInt(a.getAttribute('data-unjess-line') || '0', 10) || 0;
+      const lnEnd = parseInt(a.getAttribute('data-unjess-line-end') || '0', 10) || ln;
+      const isUnc = a.getAttribute('data-unjess-unc') === '1';
+      // Set real file:/// href AFTER DOMPurify so right-click Copy Link never yields http://127.0.0.1:9757/desktop
+      const fileHref = buildLocalFileHref(filePath, ln, lnEnd, isUnc);
+      if (fileHref) {
+        a.setAttribute('href', fileHref);
+      } else {
+        a.removeAttribute('href');
+      }
       a.classList.add('unjess-file-chip');
       if (!a.getAttribute('data-file-kind')) {
-        a.setAttribute('data-file-kind', _getLocalFileKind(a.getAttribute('data-unjess-file') || ''));
+        a.setAttribute('data-file-kind', _getLocalFileKind(filePath));
       }
       a.removeAttribute('target');
       a.removeAttribute('rel');
@@ -949,7 +1003,12 @@ function enhanceMarkdownHtml(rawHtml) {
     const href = (a.getAttribute('href') || '').trim();
     const info = classifyLocalFileReference(href, { allowRelative: true });
     if (info && info.isLocal) {
-      a.setAttribute('href', '#');
+      const fileHref = buildLocalFileHref(info.path, info.line, info.lineEnd, info.isUnc);
+      if (fileHref) {
+        a.setAttribute('href', fileHref);
+      } else {
+        a.removeAttribute('href');
+      }
       a.setAttribute('data-unjess-file', info.path);
       if (info.line > 0) a.setAttribute('data-unjess-line', String(info.line));
       if (info.lineEnd > info.line) a.setAttribute('data-unjess-line-end', String(info.lineEnd));

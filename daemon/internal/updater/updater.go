@@ -158,10 +158,21 @@ func (m VersionManifest) assetURLAndDigest(assetName string) (string, string) {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.4.1",
+			Date:    "2026-12-24",
+			Title:   "Unjess v3.4.1 - Direct Local File Link Hrefs & Right-Click Context Menu",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Replaced href=\"#\" on rendered local file chips with real percent-encoded file:/// URLs (including #L line anchors and workspace-relative resolution) so right-click Copy link never resolves to http://127.0.0.1:9757/desktop",
+				"Added middle-click opening in the Files inspector and a direct right-click context menu on file chips (Open in Files inspector, Copy Path, Copy file:// Link, Reveal in Explorer, Open Externally; Shift+right-click preserves native menu)",
+				"Omitted href on UNC and unresolved relative file chips so they never fall back to the app root URL",
+			},
+		},
+		{
 			Version: "3.4.0",
 			Date:    "2026-12-23",
 			Title:   "Unjess v3.4.0 - Lazy MCP, Dec 2026 APIs, Unified Context, Files Tab, Skill Updates, Rollback & Hardening",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Switched MCP tool loading to Lazy mode (mcp_search + mcp_call + compact server summaries + deterministic ordering + per-server Lazy/Eager toggle), eliminating ~300k eager schema bloat and per-turn cache busts",
 				"Added canonical modelreg catalog and Dec 2026 provider APIs: OpenAI POST /v1/responses + /compact + prompt_cache_options + encrypted_content (gpt-6.3-astra 220k auto-compact under 272K cliff), Anthropic 2026-10-21 adaptive thinking + StopReason + ttl:1h, Gemini x-goog-api-key + finishReason + Interactions API, Ollama \"think\" + prompt_eval_cached_count + /api/show + keep_alive, first-class DeepSeek/Z.ai/MiniMax, and no silent tool/effort stripping",

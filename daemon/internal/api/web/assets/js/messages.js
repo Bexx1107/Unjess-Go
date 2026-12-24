@@ -1884,6 +1884,140 @@ document.addEventListener('click', (e) => {
   }
 });
 
+// Middle-click on local file chips opens them in the Files inspector instead of an empty file:// tab
+document.addEventListener('auxclick', (e) => {
+  if (e.button !== 1) return;
+  const anchor = e.target && e.target.closest
+    ? e.target.closest('#messages-container a[data-unjess-file], #subagent-transcript-feed a[data-unjess-file]')
+    : null;
+  if (!anchor) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (anchor.getAttribute('data-unjess-unc') === '1') {
+    if (typeof showToast === 'function') showToast('UNC network paths cannot be opened from Unjess.', 'error');
+    return;
+  }
+  const filePath = (anchor.getAttribute('data-unjess-file') || '').trim();
+  if (!filePath) return;
+  const line = parseInt(anchor.getAttribute('data-unjess-line') || '0', 10) || 0;
+  const lineEnd = parseInt(anchor.getAttribute('data-unjess-line-end') || '0', 10) || line;
+  if (typeof openFileInSidebar === 'function') openFileInSidebar(filePath, { line, lineEnd });
+});
+
+// Direct right-click context menu for local file chips (Shift+right-click preserves native menu)
+let _activeFileChipMenu = null;
+function closeFileChipContextMenu() {
+  if (_activeFileChipMenu && _activeFileChipMenu.parentNode) {
+    _activeFileChipMenu.parentNode.removeChild(_activeFileChipMenu);
+  }
+  _activeFileChipMenu = null;
+}
+function _formatOsCopyPath(rawPath) {
+  let p = String(rawPath || '').trim();
+  if (/^[a-zA-Z]:[\\/]/.test(p)) {
+    return p.replace(/\//g, '\\');
+  }
+  return p;
+}
+function _copyTextSafe(text, toastMsg) {
+  if (!text) return;
+  if (typeof copyTextToClipboard === 'function') {
+    copyTextToClipboard(text);
+  } else if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).catch(() => {});
+  }
+  if (typeof showToast === 'function' && toastMsg) showToast(toastMsg, 'success');
+}
+
+document.addEventListener('contextmenu', (e) => {
+  if (e.shiftKey) return;
+  const anchor = e.target && e.target.closest
+    ? e.target.closest('#messages-container a.unjess-file-chip, #subagent-transcript-feed a.unjess-file-chip')
+    : null;
+  if (!anchor) {
+    closeFileChipContextMenu();
+    return;
+  }
+  e.preventDefault();
+  e.stopPropagation();
+  closeFileChipContextMenu();
+
+  const filePath = (anchor.getAttribute('data-unjess-file') || '').trim();
+  if (!filePath) return;
+  const isUnc = anchor.getAttribute('data-unjess-unc') === '1';
+  const line = parseInt(anchor.getAttribute('data-unjess-line') || '0', 10) || 0;
+  const lineEnd = parseInt(anchor.getAttribute('data-unjess-line-end') || '0', 10) || line;
+  const fileHref = (anchor.getAttribute('href') || '').trim() ||
+    ((typeof buildLocalFileHref === 'function') ? buildLocalFileHref(filePath, line, lineEnd, isUnc) : '');
+  const osPath = _formatOsCopyPath(filePath);
+  const absTarget = (/^[a-zA-Z]:[\\/]/.test(filePath) || filePath.startsWith('/'))
+    ? osPath
+    : (state.activeWorkspace ? _formatOsCopyPath(`${state.activeWorkspace.replace(/[\\/]+$/, '')}/${filePath.replace(/^[\\/]+/, '')}`) : osPath);
+  const hasDesktopIpc = Boolean(window.ipc && typeof window.ipc.postMessage === 'function');
+
+  const menu = document.createElement('div');
+  menu.className = 'unjess-file-context-menu';
+  menu.setAttribute('role', 'menu');
+
+  const addItem = (label, onClick, disabled = false) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'unjess-file-context-item';
+    btn.textContent = label;
+    btn.disabled = disabled;
+    btn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeFileChipContextMenu();
+      onClick();
+    });
+    menu.appendChild(btn);
+  };
+  const addSep = () => {
+    const sep = document.createElement('div');
+    sep.className = 'unjess-file-context-sep';
+    menu.appendChild(sep);
+  };
+
+  if (!isUnc) {
+    addItem('Open in Files inspector', () => {
+      if (typeof openFileInSidebar === 'function') openFileInSidebar(filePath, { line, lineEnd });
+    });
+    addSep();
+  }
+  addItem('Copy Path', () => _copyTextSafe(absTarget, 'Copied file path'));
+  if (fileHref && /^file:\/\//i.test(fileHref)) {
+    addItem('Copy file:// Link', () => _copyTextSafe(fileHref, 'Copied file:// link'));
+  }
+  if (!isUnc && hasDesktopIpc && (/^[a-zA-Z]:[\\/]/.test(absTarget) || absTarget.startsWith('/'))) {
+    addSep();
+    addItem('Reveal in Explorer', () => {
+      if (typeof revealFileInExplorer === 'function') revealFileInExplorer(absTarget);
+    });
+    addItem('Open Externally', () => {
+      if (typeof openFileExternally === 'function') openFileExternally(absTarget);
+    });
+  }
+
+  document.body.appendChild(menu);
+  _activeFileChipMenu = menu;
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  const rect = menu.getBoundingClientRect();
+  const left = Math.max(8, Math.min(e.clientX, vw - rect.width - 8));
+  const top = Math.max(8, Math.min(e.clientY, vh - rect.height - 8));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+});
+document.addEventListener('pointerdown', (e) => {
+  if (_activeFileChipMenu && !_activeFileChipMenu.contains(e.target)) closeFileChipContextMenu();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeFileChipContextMenu();
+});
+window.addEventListener('blur', closeFileChipContextMenu);
+window.addEventListener('scroll', closeFileChipContextMenu, true);
+
 function syncExecPolicyUI(isReview) {
   const review = Boolean(isReview);
   const btn = document.getElementById('btn-exec-policy');
