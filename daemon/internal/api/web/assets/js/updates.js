@@ -1032,6 +1032,23 @@ async function loadReleasesHistory(forceRefresh = false) {
 }
 window.loadReleasesHistory = loadReleasesHistory;
 
+function _compareSemver(a, b) {
+  const parse = (v) => {
+    const clean = String(v || '').trim().replace(/^v/i, '').split('-')[0].split('+')[0];
+    if (!clean) return [];
+    return clean.split('.').map(n => parseInt(n, 10) || 0);
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  const maxLen = Math.max(pa.length, pb.length);
+  for (let i = 0; i < maxLen; i++) {
+    const na = pa[i] || 0;
+    const nb = pb[i] || 0;
+    if (na !== nb) return na > nb ? 1 : -1;
+  }
+  return 0;
+}
+
 function renderRollbackPanel() {
   const panel = ensureRollbackPanel();
   if (!panel) return;
@@ -1060,6 +1077,14 @@ function renderRollbackPanel() {
   }
 
   const releases = Array.isArray(state.availableReleases) ? state.availableReleases : [];
+  const currentRel = releases.find(r => r && r.is_current);
+  const currentVer = String(
+    (currentRel && (currentRel.version || currentRel.tag)) ||
+    state.updates?.current_version ||
+    state.settings?.current_version ||
+    window.UNJESS_VERSION ||
+    ''
+  ).replace(/^v/i, '');
   if (countBadge) {
     countBadge.textContent = `${releases.length} ${releases.length === 1 ? 'Release' : 'Releases'}`;
   }
@@ -1076,12 +1101,16 @@ function renderRollbackPanel() {
     if (!rel) return;
     const ver = String(rel.version || rel.tag || '').replace(/^v/i, '');
     const isCurrent = Boolean(rel.is_current);
+    const cmp = (!isCurrent && currentVer && ver) ? _compareSemver(ver, currentVer) : 0;
+    const isNewer = cmp > 0;
+    const actionLabel = isNewer ? `Update to v${ver}` : `Revert to v${ver}`;
     const hasBackup = Boolean(rel.has_local_backup);
     const compatible = rel.compatible !== false;
     const hasVerifiedSha = Boolean(rel.verified || (Array.isArray(rel.assets) && rel.assets.some(a => Boolean(a && a.sha256))));
     const pubDate = rel.published_at ? String(rel.published_at).slice(0, 10) : '';
     const badges = [];
     if (isCurrent) badges.push('<span class="skill-status-pill is-ok">Current</span>');
+    if (isNewer) badges.push('<span class="skill-status-pill is-update">Newer</span>');
     if (hasBackup) badges.push('<span class="skill-status-pill is-update">Backup on disk</span>');
     if (hasVerifiedSha) badges.push('<span class="skill-meta-pill">GitHub verified</span>');
     if (!compatible) badges.push(`<span class="skill-status-pill is-danger" title="${escapeHtml(rel.incompatible_reason || 'Missing binaries for this platform')}">Incompatible</span>`);
@@ -1100,14 +1129,14 @@ function renderRollbackPanel() {
         </div>
         <div class="text-[11px] truncate" style="color:var(--fg-secondary);">${escapeHtml(rel.name || rel.tag || '')}${(!compatible && rel.incompatible_reason) ? ` — ${escapeHtml(rel.incompatible_reason)}` : ''}</div>
       </div>
-      <button type="button" class="rollback-release-btn flex-shrink-0" ${isCurrent || !compatible ? 'disabled' : ''} title="${isCurrent ? 'Currently running version' : (!compatible ? escapeHtml(rel.incompatible_reason || 'Incompatible with this platform') : `Revert to v${escapeHtml(ver)}`)}">
-        ${isCurrent ? 'Active' : `Revert to v${escapeHtml(ver)}`}
+      <button type="button" class="rollback-release-btn flex-shrink-0" ${isCurrent || !compatible ? 'disabled' : ''} title="${isCurrent ? 'Currently running version' : (!compatible ? escapeHtml(rel.incompatible_reason || 'Incompatible with this platform') : escapeHtml(actionLabel))}">
+        ${isCurrent ? 'Active' : escapeHtml(actionLabel)}
       </button>
     `;
 
     if (!isCurrent && compatible) {
       row.querySelector('.rollback-release-btn')?.addEventListener('click', () => {
-        confirmRollbackToVersion(ver, hasBackup, hasVerifiedSha);
+        confirmRollbackToVersion(ver, hasBackup, hasVerifiedSha, isNewer);
       });
     }
     frag.appendChild(row);
@@ -1140,8 +1169,10 @@ async function unpinVersion() {
 }
 window.unpinVersion = unpinVersion;
 
-function confirmRollbackToVersion(version, hasBackup, hasVerifiedSha) {
+function confirmRollbackToVersion(version, hasBackup, hasVerifiedSha, isNewer = false) {
   document.getElementById('rollback-confirm-modal')?.remove();
+  const verb = isNewer ? 'Update' : 'Revert';
+  const icon = isNewer ? 'arrow-up-circle' : 'rotate-ccw';
   const backdrop = document.createElement('div');
   backdrop.id = 'rollback-confirm-modal';
   backdrop.className = 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75';
@@ -1149,26 +1180,26 @@ function confirmRollbackToVersion(version, hasBackup, hasVerifiedSha) {
     <div class="skill-dialog-sheet w-full max-w-md overflow-hidden flex flex-col">
       <div class="h-12 px-5 flex items-center justify-between border-b border-unjessBorder">
         <div class="flex items-center space-x-2">
-          <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
-          <span class="text-xs font-semibold">Revert to Unjess v${escapeHtml(version)}</span>
+          <i data-lucide="${icon}" class="w-4 h-4"></i>
+          <span class="text-xs font-semibold">${verb} to Unjess v${escapeHtml(version)}</span>
         </div>
         <button type="button" id="btn-rb-close" class="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <div class="p-5 space-y-3 text-xs">
         <p class="leading-relaxed" style="color:var(--fg-secondary);">
           ${hasBackup
-            ? `A verified local backup for <strong>v${escapeHtml(version)}</strong> is ready on disk for an instant offline revert.`
+            ? `A verified local backup for <strong>v${escapeHtml(version)}</strong> is ready on disk for an instant offline ${isNewer ? 'switch' : 'revert'}.`
             : `Unjess will download <strong>v${escapeHtml(version)}</strong> from GitHub Releases${hasVerifiedSha ? ' and verify SHA-256 checksums' : ''} before replacing binaries.`}
           A backup of your current version and config will be kept first.
         </p>
         <label class="flex items-start space-x-2 cursor-pointer select-none pt-1">
-          <input id="rollback-pin-checkbox" type="checkbox" checked class="mt-0.5 rounded border-slate-700 bg-slate-900">
+          <input id="rollback-pin-checkbox" type="checkbox" ${isNewer ? '' : 'checked'} class="mt-0.5 rounded border-slate-700 bg-slate-900">
           <span style="color:var(--fg);">Pin to v${escapeHtml(version)} (pause update prompts until unpinned)</span>
         </label>
       </div>
       <div class="px-5 py-3.5 border-t border-unjessBorder flex items-center justify-end gap-2">
         <button type="button" id="btn-rb-cancel" class="skill-dialog-btn-secondary">Cancel</button>
-        <button type="button" id="btn-rb-confirm" class="skill-dialog-btn-primary">Revert &amp; Restart</button>
+        <button type="button" id="btn-rb-confirm" class="skill-dialog-btn-primary">${verb} &amp; Restart</button>
       </div>
     </div>
   `;

@@ -605,6 +605,9 @@ func RollbackWithOptions(ctx context.Context, opts RollbackOptions) (map[string]
 	st.LastRollbackTo = cleanTargetVer
 	if opts.Pin {
 		st.PinnedVersion = cleanTargetVer
+	} else if st.PinnedVersion != "" && CompareVersions(cleanTargetVer, st.PinnedVersion) > 0 {
+		// Upgrading past an old pin should stop pausing update checks.
+		st.PinnedVersion = ""
 	}
 	if err := SaveRollbackState(st); err != nil {
 		return nil, fmt.Errorf("binaries swapped to v%s, but failed saving rollback state: %w", cleanTargetVer, err)

@@ -4,7 +4,7 @@
 ; =====================================================================
 
 #define MyAppName "Unjess"
-#define MyAppVersion "3.4.1"
+#define MyAppVersion "3.4.2"
 #define MyAppPublisher "Unjess AI"
 #define MyAppURL "https://unjess.si"
 #define MyAppExeName "Unjess.exe"

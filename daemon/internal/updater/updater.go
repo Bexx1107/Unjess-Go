@@ -158,10 +158,21 @@ func (m VersionManifest) assetURLAndDigest(assetName string) (string, string) {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.4.2",
+			Date:    "2026-12-24",
+			Title:   "Unjess v3.4.2 - Accurate Update vs. Revert Labels & Pin Auto-Clear",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Added semver comparison in the Version History & Rollback panel so releases newer than the running build show a Newer badge, Update to vX.Y.Z button, Update & Restart dialog, and default Pin to unchecked",
+				"Kept Revert to vX.Y.Z / Revert & Restart with Pin checked by default for older releases, and Active (disabled) for the current version",
+				"Cleared stale pinned_version in rollback state automatically when upgrading past a previously pinned release with pin set to false",
+			},
+		},
+		{
 			Version: "3.4.1",
 			Date:    "2026-12-24",
 			Title:   "Unjess v3.4.1 - Direct Local File Link Hrefs & Right-Click Context Menu",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Replaced href=\"#\" on rendered local file chips with real percent-encoded file:/// URLs (including #L line anchors and workspace-relative resolution) so right-click Copy link never resolves to http://127.0.0.1:9757/desktop",
 				"Added middle-click opening in the Files inspector and a direct right-click context menu on file chips (Open in Files inspector, Copy Path, Copy file:// Link, Reveal in Explorer, Open Externally; Shift+right-click preserves native menu)",
