@@ -243,6 +243,12 @@ const state = {
   // Last compaction metadata & redacted secret field state
   lastCompactInfo: null,
   redactedKeyState: {},
+
+  // Sidebar chat multiselect & relocate project modal state
+  chatSelectMode: false,
+  selectedConvIds: new Set(),
+  lastSelectedConvId: '',
+  relocatingWorkspace: null,
 };
 
 // Strict http(s) URL guard to prevent javascript:/data: XSS in rendered links

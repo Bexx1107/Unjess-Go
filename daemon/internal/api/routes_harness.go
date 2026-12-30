@@ -115,6 +115,26 @@ func (s *Server) handleDeleteConversation(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, res)
 }
 
+func (s *Server) handleBatchDeleteConversations(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	if len(req.IDs) == 0 {
+		writeError(w, http.StatusBadRequest, "ids cannot be empty")
+		return
+	}
+	res := s.Harness.DeleteConversations(req.IDs)
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (s *Server) handleClearConversation(w http.ResponseWriter, r *http.Request) {
 	convID := r.PathValue("id")
 	if convID == "" {

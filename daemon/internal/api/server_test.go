@@ -1119,3 +1119,72 @@ func TestMobilePinAuthMiddleware(t *testing.T) {
 		t.Fatalf("expected 200 for /assets/js/state.js without PIN, got %d", wAsset.Code)
 	}
 }
+
+func TestBatchDeleteConversationsRoute(t *testing.T) {
+	srv, tempDir := setupTestServer(t)
+	defer os.RemoveAll(tempDir)
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
+
+	c1 := srv.Harness.CreateConversation("B1", "", "quick")["conversation"].(map[string]any)["id"].(string)
+	c2 := srv.Harness.CreateConversation("B2", "", "quick")["conversation"].(map[string]any)["id"].(string)
+
+	// Empty ids -> 400
+	reqBad := httptest.NewRequest("POST", "/api/harness/conversations/batch-delete", bytes.NewReader([]byte(`{"ids":[]}`)))
+	reqBad.RemoteAddr = "127.0.0.1:12345"
+	wBad := httptest.NewRecorder()
+	handler.ServeHTTP(wBad, reqBad)
+	if wBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for empty ids, got %d", wBad.Code)
+	}
+
+	body, _ := json.Marshal(map[string]any{"ids": []string{c1, c2}})
+	req := httptest.NewRequest("POST", "/api/harness/conversations/batch-delete", bytes.NewReader(body))
+	req.RemoteAddr = "127.0.0.1:12345"
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var res map[string]any
+	if err := json.NewDecoder(w.Body).Decode(&res); err != nil {
+		t.Fatal(err)
+	}
+	if int(res["deleted_count"].(float64)) != 2 {
+		t.Fatalf("expected deleted_count=2, got %v", res["deleted_count"])
+	}
+}
+
+func TestRelocateWorkspaceRoute(t *testing.T) {
+	srv, tempDir := setupTestServer(t)
+	defer os.RemoveAll(tempDir)
+	handler := srv.corsMiddleware(srv.authMiddleware(srv.Routes()))
+
+	oldDir := filepath.Join(tempDir, "proj-old")
+	newDir := filepath.Join(tempDir, "proj-new")
+	addRes, err := srv.Harness.AddWorkspace(oldDir, "ProjOld")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsID := addRes["workspace"].(map[string]any)["id"].(string)
+	if err := os.Rename(oldDir, newDir); err != nil {
+		t.Fatal(err)
+	}
+
+	body, _ := json.Marshal(map[string]any{"target": wsID, "new_path": newDir})
+	req := httptest.NewRequest("POST", "/api/harness/workspaces/relocate", bytes.NewReader(body))
+	req.RemoteAddr = "127.0.0.1:12345"
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var res map[string]any
+	if err := json.NewDecoder(w.Body).Decode(&res); err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Clean(fmt.Sprint(res["new_path"])) != filepath.Clean(newDir) {
+		t.Fatalf("expected new_path=%s, got %v", newDir, res["new_path"])
+	}
+}

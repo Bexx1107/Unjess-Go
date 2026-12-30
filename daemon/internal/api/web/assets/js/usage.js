@@ -968,6 +968,261 @@ async function deleteConversation(convId, e = null) {
   renderSidebarProjectsTree();
 }
 
+function getVisibleSidebarConvIds() {
+  const rows = document.querySelectorAll('#projects-tree-container [data-conv-id], #quick-chats-list-container [data-conv-id]');
+  const ids = [];
+  const seen = new Set();
+  rows.forEach(row => {
+    const cid = row.dataset.convId;
+    if (cid && !seen.has(cid)) {
+      seen.add(cid);
+      ids.push(cid);
+    }
+  });
+  return ids;
+}
+
+function updateMultiselectBar() {
+  const bar = document.getElementById('sidebar-multiselect-bar');
+  const toggleBtn = document.getElementById('btn-toggle-chat-multiselect');
+  const countEl = document.getElementById('sidebar-multiselect-count');
+  const delBtn = document.getElementById('btn-multiselect-delete');
+
+  const active = Boolean(state.chatSelectMode);
+  const count = state.selectedConvIds ? state.selectedConvIds.size : 0;
+
+  if (bar) bar.classList.toggle('hidden', !active);
+  if (toggleBtn) toggleBtn.classList.toggle('is-active', active);
+  if (countEl) countEl.textContent = `${count} selected`;
+  if (delBtn) delBtn.disabled = count === 0;
+}
+
+function toggleChatSelectMode(forceBool = null) {
+  const next = forceBool === null ? !state.chatSelectMode : Boolean(forceBool);
+  state.chatSelectMode = next;
+  if (!next) {
+    if (state.selectedConvIds) state.selectedConvIds.clear();
+    state.lastSelectedConvId = '';
+  }
+  updateMultiselectBar();
+  renderSidebarProjectsTree();
+}
+
+function toggleConvSelection(convId, shiftKey = false) {
+  if (!convId) return;
+  if (!state.selectedConvIds) state.selectedConvIds = new Set();
+  state.chatSelectMode = true;
+
+  if (shiftKey && state.lastSelectedConvId) {
+    const visible = getVisibleSidebarConvIds();
+    const a = visible.indexOf(state.lastSelectedConvId);
+    const b = visible.indexOf(convId);
+    if (a !== -1 && b !== -1) {
+      const start = Math.min(a, b);
+      const end = Math.max(a, b);
+      for (let i = start; i <= end; i++) {
+        state.selectedConvIds.add(visible[i]);
+      }
+    } else {
+      state.selectedConvIds.add(convId);
+    }
+  } else if (state.selectedConvIds.has(convId)) {
+    state.selectedConvIds.delete(convId);
+  } else {
+    state.selectedConvIds.add(convId);
+  }
+
+  state.lastSelectedConvId = convId;
+  updateMultiselectBar();
+  renderSidebarProjectsTree();
+}
+
+function toggleProjectConvsSelection(convIds) {
+  if (!Array.isArray(convIds) || convIds.length === 0) return;
+  if (!state.selectedConvIds) state.selectedConvIds = new Set();
+  state.chatSelectMode = true;
+  const allSelected = convIds.every(id => state.selectedConvIds.has(id));
+  convIds.forEach(id => {
+    if (allSelected) {
+      state.selectedConvIds.delete(id);
+    } else {
+      state.selectedConvIds.add(id);
+    }
+  });
+  updateMultiselectBar();
+  renderSidebarProjectsTree();
+}
+
+function selectAllVisibleConvs() {
+  if (!state.selectedConvIds) state.selectedConvIds = new Set();
+  state.chatSelectMode = true;
+  getVisibleSidebarConvIds().forEach(id => state.selectedConvIds.add(id));
+  updateMultiselectBar();
+  renderSidebarProjectsTree();
+}
+
+function clearSelectedConvs() {
+  if (state.selectedConvIds) state.selectedConvIds.clear();
+  state.lastSelectedConvId = '';
+  updateMultiselectBar();
+  renderSidebarProjectsTree();
+}
+
+async function deleteSelectedConversations() {
+  const ids = state.selectedConvIds ? Array.from(state.selectedConvIds) : [];
+  if (ids.length === 0) return;
+
+  const confirmed = await ceramicConfirm(
+    `Delete ${ids.length} selected chat${ids.length === 1 ? '' : 's'}? This permanently removes their conversation history.`,
+    { title: 'Delete Selected Chats', confirmText: `Delete (${ids.length})`, danger: true }
+  );
+  if (!confirmed) return;
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/harness/conversations/batch-delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids })
+    });
+    if (!resp.ok) {
+      const errData = await resp.json().catch(() => ({}));
+      showToast(errData.error || 'Failed to delete selected chats', 'error');
+      return;
+    }
+    const data = await resp.json();
+    state.conversations = data.conversations || [];
+    state.activeConvId = data.active_conversation_id || (state.conversations[0]?.id || '');
+    toggleChatSelectMode(false);
+    selectConversation(state.activeConvId);
+    renderSidebarProjectsTree();
+    showToast(`Deleted ${data.deleted_count ?? ids.length} chat${ids.length === 1 ? '' : 's'}`, 'success');
+  } catch (err) {
+    showToast('Failed to delete selected chats: ' + (err?.message || err), 'error');
+  }
+}
+
+function openRelocateProjectModal(ws) {
+  if (!ws || !ws.path) return;
+  state.relocatingWorkspace = ws;
+  const modal = document.getElementById('relocate-project-modal');
+  if (!modal) return;
+
+  const wsNorm = normPath(ws.path);
+  const convCount = (state.conversations || []).filter(c => c && c.mode !== 'quick' && normPath(c.workspace) === wsNorm).length;
+  const wsDisplayName = ws.name || ws.path.split(/[/\\]/).filter(Boolean).pop() || 'project';
+
+  const summaryEl = document.getElementById('relocate-project-summary');
+  const oldPathEl = document.getElementById('relocate-project-old-path');
+  const inputEl = document.getElementById('relocate-project-path-input');
+  const errEl = document.getElementById('relocate-project-error');
+
+  if (summaryEl) {
+    summaryEl.textContent = `Point "${wsDisplayName}" to its new folder on disk. All ${convCount} chat${convCount === 1 ? '' : 's'} and project memories will stay attached.`;
+  }
+  if (oldPathEl) oldPathEl.textContent = ws.path;
+  if (inputEl) inputEl.value = ws.path;
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+  }
+
+  document.getElementById('project-dropdown-menu')?.classList.add('hidden');
+  modal.classList.remove('hidden');
+  lucide.createIcons({ root: modal });
+  if (inputEl) setTimeout(() => { inputEl.focus(); inputEl.select(); }, 30);
+}
+
+function closeRelocateProjectModal() {
+  state.relocatingWorkspace = null;
+  const modal = document.getElementById('relocate-project-modal');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function confirmRelocateProject() {
+  const ws = state.relocatingWorkspace;
+  const inputEl = document.getElementById('relocate-project-path-input');
+  const errEl = document.getElementById('relocate-project-error');
+  const btn = document.getElementById('btn-confirm-relocate-project');
+  if (!ws || !inputEl) {
+    closeRelocateProjectModal();
+    return;
+  }
+
+  const newPath = (inputEl.value || '').trim();
+  if (!newPath) {
+    if (errEl) {
+      errEl.textContent = 'Please enter or browse to a valid directory path.';
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (errEl) errEl.classList.add('hidden');
+  if (btn) btn.disabled = true;
+  try {
+    const resp = await fetch(`${API_BASE}/api/harness/workspaces/relocate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        target: ws.id || ws.path,
+        old_path: ws.path,
+        new_path: newPath
+      })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || data.status === 'error') {
+      if (errEl) {
+        errEl.textContent = data.error || 'Failed to change project directory.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+
+    const oldNorm = normPath(data.old_path || ws.path);
+    const newNorm = normPath(data.new_path || newPath);
+    if (state.expandedProjects && state.expandedProjects[data.old_path || ws.path] !== undefined) {
+      state.expandedProjects[data.new_path || newPath] = state.expandedProjects[data.old_path || ws.path];
+      delete state.expandedProjects[data.old_path || ws.path];
+    }
+    if (state.collapsedProjectFolders && state.collapsedProjectFolders[oldNorm] !== undefined) {
+      state.collapsedProjectFolders[newNorm] = state.collapsedProjectFolders[oldNorm];
+      delete state.collapsedProjectFolders[oldNorm];
+      try { localStorage.setItem('unjess_collapsed_project_folders', JSON.stringify(state.collapsedProjectFolders)); } catch (e) {}
+    }
+
+    if (Array.isArray(data.workspaces)) state.workspaces = data.workspaces;
+    if (data.active_workspace !== undefined) state.activeWorkspace = data.active_workspace;
+    if (Array.isArray(data.conversations)) state.conversations = data.conversations;
+    if (data.active_conversation_id) state.activeConvId = data.active_conversation_id;
+
+    closeRelocateProjectModal();
+    if (normPath(state.activeWorkspace) === newNorm) {
+      updateWorkspaceUI(state.activeWorkspace);
+      if (data.git_info) updateGitBadge(data.git_info);
+      await refreshWorkspaceFiles();
+    }
+    renderSidebarProjectsTree();
+    renderMessages();
+
+    const movedConvs = data.moved_conversations || 0;
+    showToast(`Directory updated — ${movedConvs} chat${movedConvs === 1 ? '' : 's'} preserved`, 'success');
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = 'Request failed: ' + (err?.message || err);
+      errEl.classList.remove('hidden');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+window.toggleChatSelectMode = toggleChatSelectMode;
+window.toggleConvSelection = toggleConvSelection;
+window.toggleProjectConvsSelection = toggleProjectConvsSelection;
+window.openRelocateProjectModal = openRelocateProjectModal;
+window.closeRelocateProjectModal = closeRelocateProjectModal;
+window.confirmRelocateProject = confirmRelocateProject;
+
 let pendingDeleteWorkspace = null;
 
 function openDeleteProjectModal(ws, convCount = 0, e = null) {

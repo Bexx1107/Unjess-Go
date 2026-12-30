@@ -449,6 +449,7 @@ func (s *Server) Routes() http.Handler {
 
 	// 5. Conversations
 	mux.HandleFunc("POST /api/harness/conversations", s.handleCreateConversation)
+	mux.HandleFunc("POST /api/harness/conversations/batch-delete", s.handleBatchDeleteConversations)
 	mux.HandleFunc("DELETE /api/harness/conversations/{id}", s.handleDeleteConversation)
 	mux.HandleFunc("POST /api/harness/conversations/{id}/clear", s.handleClearConversation)
 	mux.HandleFunc("POST /api/harness/conversations/{id}/rename", s.handleRenameConversation)
@@ -456,6 +457,10 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("PATCH /api/harness/conversations/{id}", s.handleRenameConversation)
 	mux.HandleFunc("DELETE /api/harness/conversations/", s.handleDeleteConversation)
 	mux.HandleFunc("POST /api/harness/conversations/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/batch-delete") {
+			s.handleBatchDeleteConversations(w, r)
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/clear") {
 			s.handleClearConversation(w, r)
 			return
@@ -486,6 +491,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/harness/workspace-groups", s.handleDeleteWorkspaceGroup)
 	mux.HandleFunc("PUT /api/harness/workspace", s.handleSelectWorkspace)
 	mux.HandleFunc("POST /api/harness/workspaces/browse", s.handleBrowseWorkspace)
+	mux.HandleFunc("POST /api/harness/workspaces/relocate", s.handleRelocateWorkspace)
 
 	// 7. Workspace Files & Raw Delivery
 	mux.HandleFunc("GET /api/harness/files", s.handleListFiles)

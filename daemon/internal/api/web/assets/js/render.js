@@ -689,6 +689,9 @@ function renderSidebarProjectsTree() {
       });
 
       const wsDisplayName = ws.name || ws.path.split(/[/\\]/).filter(Boolean).pop() || 'project';
+      const isWsMissing = Boolean(ws.missing);
+      const selectMode = Boolean(state.chatSelectMode);
+      const allProjectSelected = selectMode && wsConvs.length > 0 && wsConvs.every(c => state.selectedConvIds && state.selectedConvIds.has(c.id));
       folderRow.dataset.wsActive = isWsActive ? 'true' : 'false';
       folderRow.innerHTML = `
         <div class="flex items-center space-x-1.5 min-w-0 pr-1 flex-1">
@@ -697,13 +700,23 @@ function renderSidebarProjectsTree() {
               <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
             </span>
           </button>
-          <i data-lucide="folder" class="w-3.5 h-3.5 ${isWsActive ? 'text-emerald-400 fill-emerald-400/20' : 'text-zinc-500'} flex-shrink-0"></i>
-          <span class="ws-display-name truncate text-xs font-medium ${isWsActive ? 'text-white font-semibold' : 'text-zinc-400 group-hover:text-zinc-200'}" title="${escapeHtml(ws.path)} (double-click to rename)">
+          ${selectMode && wsConvs.length > 0 ? `
+            <button type="button" class="btn-select-project-chats chat-select-checkbox ${allProjectSelected ? 'is-checked' : ''}" title="${allProjectSelected ? 'Deselect' : 'Select'} all ${wsConvs.length} chat(s) in ${escapeHtml(wsDisplayName)}">
+              ${allProjectSelected ? '<i data-lucide="check" class="w-2.5 h-2.5"></i>' : ''}
+            </button>
+          ` : `
+            <i data-lucide="${isWsMissing ? 'folder-x' : 'folder'}" class="w-3.5 h-3.5 ${isWsMissing ? 'text-amber-400' : (isWsActive ? 'text-emerald-400 fill-emerald-400/20' : 'text-zinc-500')} flex-shrink-0"></i>
+          `}
+          <span class="ws-display-name truncate text-xs font-medium ${isWsMissing ? 'text-amber-300' : (isWsActive ? 'text-white font-semibold' : 'text-zinc-400 group-hover:text-zinc-200')}" title="${escapeHtml(ws.path)}${isWsMissing ? ' (Folder not found on disk — click Change Directory to relocate)' : ' (double-click to rename)'}">
             ${escapeHtml(wsDisplayName)}
           </span>
+          ${isWsMissing ? `<i data-lucide="alert-triangle" class="w-3 h-3 ws-missing-badge" title="Folder not found on disk — click Change Directory to relocate"></i>` : ''}
         </div>
         <div class="flex items-center space-x-0.5 flex-shrink-0">
           ${isFolderCollapsed && wsConvs.length > 0 ? `<span class="text-[10px] font-mono text-zinc-500 px-1 rounded bg-zinc-800/70" title="${wsConvs.length} chat(s) hidden">${wsConvs.length}</span>` : ''}
+          <button type="button" class="btn-relocate-ws ${isWsMissing ? 'inline-flex text-amber-400 hover:text-amber-300' : 'hidden group-hover:inline-flex text-zinc-500 hover:text-emerald-400'} p-0.5 rounded hover:bg-zinc-700/60 transition cursor-pointer" title="Change project directory">
+            <i data-lucide="folder-sync" class="w-3 h-3"></i>
+          </button>
           <button type="button" class="btn-rename-ws hidden group-hover:inline-flex text-zinc-500 hover:text-zinc-200 p-0.5 rounded hover:bg-zinc-700/60 transition" title="Rename project display name (does not rename folder on disk)">
             <i data-lucide="edit-2" class="w-3 h-3"></i>
           </button>
@@ -726,6 +739,18 @@ function renderSidebarProjectsTree() {
       });
 
       folderRow.addEventListener('click', (e) => {
+        if (e.target.closest('.btn-select-project-chats')) {
+          e.stopPropagation();
+          if (typeof toggleProjectConvsSelection === 'function') {
+            toggleProjectConvsSelection(wsConvs.map(c => c.id));
+          }
+          return;
+        }
+        if (e.target.closest('.btn-relocate-ws')) {
+          e.stopPropagation();
+          openRelocateProjectModal(ws);
+          return;
+        }
         if (e.target.closest('.btn-rename-ws')) {
           e.stopPropagation();
           renameWorkspaceDisplay(ws);
@@ -776,23 +801,36 @@ function renderSidebarProjectsTree() {
 
           visibleConvs.forEach(conv => {
             const isConvActive = conv.id === state.activeConvId;
+            const isSelected = Boolean(state.selectedConvIds && state.selectedConvIds.has(conv.id));
             const convRow = document.createElement('div');
             convRow.dataset.convActive = isConvActive ? 'true' : 'false';
-            convRow.className = isConvActive
-              ? 'group flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-zinc-800/90 text-white font-medium cursor-pointer transition'
-              : 'group flex items-center justify-between px-2.5 py-1.2 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50 cursor-pointer transition';
+            convRow.dataset.convId = conv.id;
+            convRow.className = isSelected
+              ? 'group flex items-center justify-between px-2.5 py-1.5 rounded-lg chat-row-selected font-medium cursor-pointer transition'
+              : (isConvActive
+                ? 'group flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-zinc-800/90 text-white font-medium cursor-pointer transition'
+                : 'group flex items-center justify-between px-2.5 py-1.2 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50 cursor-pointer transition');
 
             const timeLabel = formatRelativeTime(conv.updated_at || conv.created_at);
             convRow.innerHTML = `
-              <span class="truncate pr-2 text-[12px]">${escapeHtml(conv.title || 'New Coding Session')}</span>
+              <div class="flex items-center space-x-2 min-w-0 pr-2">
+                ${selectMode ? `
+                  <span class="chat-select-checkbox ${isSelected ? 'is-checked' : ''}">
+                    ${isSelected ? '<i data-lucide="check" class="w-2.5 h-2.5"></i>' : ''}
+                  </span>
+                ` : ''}
+                <span class="truncate text-[12px]">${escapeHtml(conv.title || 'New Coding Session')}</span>
+              </div>
               <div class="flex items-center space-x-1 flex-shrink-0">
-                <span class="text-[11px] text-zinc-500 group-hover:hidden flex-shrink-0 font-mono">${timeLabel}</span>
-                <button type="button" class="hidden group-hover:inline-flex text-zinc-400 hover:text-zinc-200 p-0.5 rounded transition btn-rename-conv" title="Rename conversation">
-                  <i data-lucide="edit-2" class="w-3 h-3"></i>
-                </button>
-                <button type="button" class="hidden group-hover:inline-flex text-zinc-400 hover:text-red-400 p-0.5 rounded transition btn-delete-conv" title="Delete conversation">
-                  <i data-lucide="trash-2" class="w-3 h-3"></i>
-                </button>
+                <span class="text-[11px] text-zinc-500 ${selectMode ? '' : 'group-hover:hidden'} flex-shrink-0 font-mono">${timeLabel}</span>
+                ${selectMode ? '' : `
+                  <button type="button" class="hidden group-hover:inline-flex text-zinc-400 hover:text-zinc-200 p-0.5 rounded transition btn-rename-conv" title="Rename conversation">
+                    <i data-lucide="edit-2" class="w-3 h-3"></i>
+                  </button>
+                  <button type="button" class="hidden group-hover:inline-flex text-zinc-400 hover:text-red-400 p-0.5 rounded transition btn-delete-conv" title="Delete conversation">
+                    <i data-lucide="trash-2" class="w-3 h-3"></i>
+                  </button>
+                `}
               </div>
             `;
 
@@ -807,9 +845,16 @@ function renderSidebarProjectsTree() {
                 deleteConversation(conv.id, e);
                 return;
               }
+              if (state.chatSelectMode || e.ctrlKey || e.metaKey || e.shiftKey) {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleConvSelection(conv.id, e.shiftKey);
+                return;
+              }
               selectConversation(conv.id);
             });
             convRow.addEventListener('dblclick', (e) => {
+              if (state.chatSelectMode) return;
               e.stopPropagation();
               renameConversation(conv.id, e);
             });
@@ -1014,22 +1059,36 @@ function renderSidebarProjectsTree() {
       } else {
         quickConvs.forEach(conv => {
           const isConvActive = conv.id === state.activeConvId;
+          const selectMode = Boolean(state.chatSelectMode);
+          const isSelected = Boolean(state.selectedConvIds && state.selectedConvIds.has(conv.id));
           const convRow = document.createElement('div');
-          convRow.className = isConvActive
-            ? 'group flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-zinc-800/90 text-white font-medium cursor-pointer transition'
-            : 'group flex items-center justify-between px-2.5 py-1.2 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50 cursor-pointer transition';
+          convRow.dataset.convId = conv.id;
+          convRow.className = isSelected
+            ? 'group flex items-center justify-between px-2.5 py-1.5 rounded-lg chat-row-selected font-medium cursor-pointer transition'
+            : (isConvActive
+              ? 'group flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-zinc-800/90 text-white font-medium cursor-pointer transition'
+              : 'group flex items-center justify-between px-2.5 py-1.2 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50 cursor-pointer transition');
 
           const timeLabel = formatRelativeTime(conv.updated_at || conv.created_at);
           convRow.innerHTML = `
-            <span class="truncate pr-2 text-[12px]">${escapeHtml(conv.title || 'Quick Chat')}</span>
+            <div class="flex items-center space-x-2 min-w-0 pr-2">
+              ${selectMode ? `
+                <span class="chat-select-checkbox ${isSelected ? 'is-checked' : ''}">
+                  ${isSelected ? '<i data-lucide="check" class="w-2.5 h-2.5"></i>' : ''}
+                </span>
+              ` : ''}
+              <span class="truncate text-[12px]">${escapeHtml(conv.title || 'Quick Chat')}</span>
+            </div>
             <div class="flex items-center space-x-1 flex-shrink-0">
-              <span class="text-[11px] text-zinc-500 group-hover:hidden flex-shrink-0 font-mono">${timeLabel}</span>
-              <button type="button" class="hidden group-hover:inline-flex text-zinc-400 hover:text-zinc-200 p-0.5 rounded transition btn-rename-conv" title="Rename conversation">
-                <i data-lucide="edit-2" class="w-3 h-3"></i>
-              </button>
-              <button type="button" class="hidden group-hover:inline-flex text-zinc-400 hover:text-red-400 p-0.5 rounded transition btn-delete-conv" title="Delete conversation">
-                <i data-lucide="trash-2" class="w-3 h-3"></i>
-              </button>
+              <span class="text-[11px] text-zinc-500 ${selectMode ? '' : 'group-hover:hidden'} flex-shrink-0 font-mono">${timeLabel}</span>
+              ${selectMode ? '' : `
+                <button type="button" class="hidden group-hover:inline-flex text-zinc-400 hover:text-zinc-200 p-0.5 rounded transition btn-rename-conv" title="Rename conversation">
+                  <i data-lucide="edit-2" class="w-3 h-3"></i>
+                </button>
+                <button type="button" class="hidden group-hover:inline-flex text-zinc-400 hover:text-red-400 p-0.5 rounded transition btn-delete-conv" title="Delete conversation">
+                  <i data-lucide="trash-2" class="w-3 h-3"></i>
+                </button>
+              `}
             </div>
           `;
 
@@ -1044,9 +1103,16 @@ function renderSidebarProjectsTree() {
               deleteConversation(conv.id, e);
               return;
             }
+            if (state.chatSelectMode || e.ctrlKey || e.metaKey || e.shiftKey) {
+              e.preventDefault();
+              e.stopPropagation();
+              toggleConvSelection(conv.id, e.shiftKey);
+              return;
+            }
             selectConversation(conv.id);
           });
           convRow.addEventListener('dblclick', (e) => {
+            if (state.chatSelectMode) return;
             e.stopPropagation();
             renameConversation(conv.id, e);
           });

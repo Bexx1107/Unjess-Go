@@ -443,3 +443,33 @@ func TestScheduler_ContextCancellationSkipsTrigger(t *testing.T) {
 		t.Errorf("expected 0 runs after ctx cancellation, got %d", got)
 	}
 }
+
+func TestScheduler_RelocateWorkspace(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "schedules.json")
+	s := NewScheduler(storePath, nil)
+	oldDir := filepath.Join(t.TempDir(), "old")
+	newDir := filepath.Join(t.TempDir(), "new")
+	otherDir := filepath.Join(t.TempDir(), "other")
+
+	t1, err := s.AddTask(ScheduledTask{Title: "Move Me", CronExpression: "every 1h", Workspace: oldDir, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t2, err := s.AddTask(ScheduledTask{Title: "Keep Me", CronExpression: "every 1h", Workspace: otherDir, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	moved := s.RelocateWorkspace(oldDir, newDir)
+	if moved != 1 {
+		t.Fatalf("expected moved=1, got %d", moved)
+	}
+
+	s2 := NewScheduler(storePath, nil)
+	if got := s2.tasks[t1.ID].Workspace; filepath.Clean(got) != filepath.Clean(newDir) {
+		t.Fatalf("expected persisted relocated workspace=%s, got %s", newDir, got)
+	}
+	if got := s2.tasks[t2.ID].Workspace; filepath.Clean(got) != filepath.Clean(otherDir) {
+		t.Fatalf("expected unrelated workspace=%s untouched, got %s", otherDir, got)
+	}
+}

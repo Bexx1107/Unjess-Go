@@ -2301,5 +2301,188 @@ func TestFreehandModeToolsAndResourceMeter(t *testing.T) {
 	}
 }
 
+func TestDeleteConversationsBatch(t *testing.T) {
+	hm, _ := setupTestManager(t)
+
+	c1 := hm.CreateConversation("Chat 1", "", "quick")["conversation"].(map[string]any)["id"].(string)
+	c2 := hm.CreateConversation("Chat 2", "", "quick")["conversation"].(map[string]any)["id"].(string)
+	c3 := hm.CreateConversation("Chat 3", "", "quick")["conversation"].(map[string]any)["id"].(string)
+
+	hm.subagentsMu.Lock()
+	hm.subagentRuns = append(hm.subagentRuns,
+		&SubagentRun{ID: "sa_1", ConvID: c1},
+		&SubagentRun{ID: "sa_2", ConvID: c2},
+		&SubagentRun{ID: "sa_3", ConvID: c3},
+	)
+	hm.subagentsMu.Unlock()
+
+	res := hm.DeleteConversations([]string{c1, c2, c1})
+	if res["status"] != "ok" {
+		t.Fatalf("expected status ok, got %+v", res)
+	}
+	if res["deleted_count"] != 2 {
+		t.Fatalf("expected deleted_count=2, got %v", res["deleted_count"])
+	}
+
+	convs := res["conversations"].([]any)
+	for _, item := range convs {
+		cid := item.(map[string]any)["id"].(string)
+		if cid == c1 || cid == c2 {
+			t.Fatalf("conversation %s should have been deleted", cid)
+		}
+	}
+
+	hm.subagentsMu.RLock()
+	for _, sr := range hm.subagentRuns {
+		if sr.ConvID == c1 || sr.ConvID == c2 {
+			t.Fatalf("subagent run for deleted conv %s should have been cleaned up", sr.ConvID)
+		}
+	}
+	hm.subagentsMu.RUnlock()
+
+	// Deleting ALL remaining conversations ensures a fresh default conversation is created.
+	allIDs := make([]string, 0, len(convs))
+	for _, item := range convs {
+		allIDs = append(allIDs, item.(map[string]any)["id"].(string))
+	}
+	resAll := hm.DeleteConversations(allIDs)
+	rem := resAll["conversations"].([]any)
+	if len(rem) != 1 {
+		t.Fatalf("expected 1 fresh default conversation when all deleted, got %d", len(rem))
+	}
+	if resAll["active_conversation_id"] == "" {
+		t.Fatalf("expected active_conversation_id to be set on fallback conversation")
+	}
+}
+
+func TestPruneMissingWorkspacesPreservesHistory(t *testing.T) {
+	hm, tempDir := setupTestManager(t)
+
+	projDir := filepath.Join(tempDir, "moved-proj")
+	if _, err := hm.AddWorkspace(projDir, "Moved Project"); err != nil {
+		t.Fatalf("AddWorkspace failed: %v", err)
+	}
+	convRes := hm.CreateConversation("Important History", projDir, "coding")
+	convID := convRes["conversation"].(map[string]any)["id"].(string)
+
+	// Simulate user moving/removing the folder on disk
+	if err := os.RemoveAll(projDir); err != nil {
+		t.Fatalf("RemoveAll failed: %v", err)
+	}
+
+	hm.PruneMissingWorkspaces()
+
+	hm.mu.RLock()
+	var foundWS map[string]any
+	for _, item := range hm.state["workspaces"].([]any) {
+		wm := item.(map[string]any)
+		if strings.EqualFold(filepath.Clean(fmt.Sprint(wm["path"])), filepath.Clean(projDir)) {
+			foundWS = wm
+			break
+		}
+	}
+	var foundConv bool
+	for _, item := range hm.state["conversations"].([]any) {
+		cm := item.(map[string]any)
+		if fmt.Sprint(cm["id"]) == convID {
+			foundConv = true
+			break
+		}
+	}
+	hm.mu.RUnlock()
+
+	if foundWS == nil {
+		t.Fatalf("expected missing workspace to be preserved, not deleted")
+	}
+	if missing, _ := foundWS["missing"].(bool); !missing {
+		t.Fatalf("expected missing=true on missing workspace, got %+v", foundWS)
+	}
+	if !foundConv {
+		t.Fatalf("expected conversation %s to be preserved when workspace folder is missing", convID)
+	}
+
+	// Recreate folder and verify missing flag clears
+	if err := os.MkdirAll(projDir, 0755); err != nil {
+		t.Fatalf("MkdirAll failed: %v", err)
+	}
+	hm.PruneMissingWorkspaces()
+	hm.mu.RLock()
+	_, stillMissing := foundWS["missing"]
+	hm.mu.RUnlock()
+	if stillMissing {
+		t.Fatalf("expected missing flag to clear once directory exists again")
+	}
+}
+
+func TestRelocateWorkspace(t *testing.T) {
+	hm, tempDir := setupTestManager(t)
+
+	oldDir := filepath.Join(tempDir, "old-loc")
+	newDir := filepath.Join(tempDir, "new-loc")
+	otherDir := filepath.Join(tempDir, "other-loc")
+	if err := os.MkdirAll(otherDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	addRes, err := hm.AddWorkspace(oldDir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsID := addRes["workspace"].(map[string]any)["id"].(string)
+	if _, err := hm.AddWorkspace(otherDir, "Other"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hm.SelectWorkspace(oldDir); err != nil {
+		t.Fatal(err)
+	}
+
+	c1 := hm.CreateConversation("Session A", oldDir, "coding")["conversation"].(map[string]any)["id"].(string)
+	c2 := hm.CreateConversation("Session B", oldDir, "coding")["conversation"].(map[string]any)["id"].(string)
+
+	// Nonexistent target dir must be rejected
+	if _, err := hm.RelocateWorkspace(wsID, filepath.Join(tempDir, "does-not-exist")); err == nil {
+		t.Fatalf("expected error relocating to nonexistent directory")
+	}
+	// Collision with existing workspace must be rejected
+	if _, err := hm.RelocateWorkspace(wsID, otherDir); err == nil {
+		t.Fatalf("expected error relocating to another registered workspace path")
+	}
+
+	// Simulate folder moved on disk
+	if err := os.Rename(oldDir, newDir); err != nil {
+		t.Fatal(err)
+	}
+	hm.PruneMissingWorkspaces()
+
+	relRes, err := hm.RelocateWorkspace(wsID, newDir)
+	if err != nil {
+		t.Fatalf("RelocateWorkspace failed: %v", err)
+	}
+	if relRes["moved_conversations"] != 2 {
+		t.Fatalf("expected moved_conversations=2, got %v", relRes["moved_conversations"])
+	}
+	if filepath.Clean(hm.ActiveWorkspace()) != filepath.Clean(newDir) {
+		t.Fatalf("expected active_workspace=%s, got %s", newDir, hm.ActiveWorkspace())
+	}
+
+	wsMap := relRes["workspace"].(map[string]any)
+	if _, hasMissing := wsMap["missing"]; hasMissing {
+		t.Fatalf("expected missing flag to be cleared after relocate")
+	}
+	if filepath.Clean(fmt.Sprint(wsMap["path"])) != filepath.Clean(newDir) {
+		t.Fatalf("expected workspace path=%s, got %v", newDir, wsMap["path"])
+	}
+
+	for _, item := range relRes["conversations"].([]any) {
+		cm := item.(map[string]any)
+		cid := fmt.Sprint(cm["id"])
+		if cid == c1 || cid == c2 {
+			if filepath.Clean(fmt.Sprint(cm["workspace"])) != filepath.Clean(newDir) {
+				t.Fatalf("expected conv %s workspace=%s, got %v", cid, newDir, cm["workspace"])
+			}
+		}
+	}
+}
+
 
 

@@ -230,6 +230,57 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
+  // Chat multiselect toolbar & Escape shortcut
+  document.getElementById('btn-toggle-chat-multiselect')?.addEventListener('click', () => toggleChatSelectMode());
+  document.getElementById('btn-multiselect-all')?.addEventListener('click', () => selectAllVisibleConvs());
+  document.getElementById('btn-multiselect-clear')?.addEventListener('click', () => clearSelectedConvs());
+  document.getElementById('btn-multiselect-delete')?.addEventListener('click', () => deleteSelectedConversations());
+  document.getElementById('btn-multiselect-done')?.addEventListener('click', () => toggleChatSelectMode(false));
+
+  // Relocate Project Directory modal browse + Enter submit
+  document.getElementById('btn-browse-relocate-folder')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-browse-relocate-folder');
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>Waiting...</span>';
+    lucide.createIcons({ root: btn });
+    try {
+      const resp = await fetch(`${API_BASE}/api/harness/workspaces/browse`, { method: 'POST' });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.status === 'ok' && data.path) {
+          const inp = document.getElementById('relocate-project-path-input');
+          if (inp) inp.value = data.path;
+        }
+      }
+    } catch (e) {
+      console.warn('Browse relocate folder cancelled:', e);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+      lucide.createIcons({ root: btn });
+    }
+  });
+
+  document.getElementById('relocate-project-path-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      confirmRelocateProject();
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const relocateModal = document.getElementById('relocate-project-modal');
+    if (relocateModal && !relocateModal.classList.contains('hidden')) {
+      closeRelocateProjectModal();
+      return;
+    }
+    if (state.chatSelectMode) {
+      toggleChatSelectMode(false);
+    }
+  });
+
   // Paste (Ctrl+V) file & image support
   const chatInputArea = document.getElementById('chat-input-textarea');
   chatInputArea?.addEventListener('paste', async (e) => {

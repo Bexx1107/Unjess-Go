@@ -362,3 +362,30 @@ func TestDeleteMemoryScoped_WorkspaceIsolation(t *testing.T) {
 		t.Fatalf("expected only /ws/b entry to remain, got %+v", remaining)
 	}
 }
+
+func TestRelocateWorkspace(t *testing.T) {
+	setupTestMemory(t)
+	_, _ = SaveMemory("m1", "fact", "alpha", `C:\Projects\OldName`, nil)
+	_, _ = SaveMemory("m2", "fact", "beta", `C:\Projects\KeepMe`, nil)
+
+	moved, err := RelocateWorkspace(`C:\Projects\OldName`, `D:\Moved\NewName`)
+	if err != nil {
+		t.Fatalf("RelocateWorkspace failed: %v", err)
+	}
+	if moved != 1 {
+		t.Fatalf("expected moved=1, got %d", moved)
+	}
+
+	all, err := LoadMemories()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range all {
+		if m.Key == "m1" && m.Workspace != `D:\Moved\NewName` {
+			t.Fatalf("expected m1 workspace updated, got %q", m.Workspace)
+		}
+		if m.Key == "m2" && m.Workspace != `C:\Projects\KeepMe` {
+			t.Fatalf("expected m2 workspace untouched, got %q", m.Workspace)
+		}
+	}
+}

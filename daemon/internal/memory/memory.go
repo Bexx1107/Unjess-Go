@@ -343,6 +343,38 @@ func saveMemoriesLocked(entries []MemoryEntry) error {
 	return atomicWriteBytes(filePath, data, 0600)
 }
 
+// RelocateWorkspace updates all persistent memories whose workspace matches oldPath
+// so they point to newPath after a project directory move.
+func RelocateWorkspace(oldPath, newPath string) (int, error) {
+	oldKey := normalizeWorkspaceKey(oldPath)
+	newClean := filepath.Clean(strings.TrimSpace(newPath))
+	if oldKey == "" || newClean == "" || newClean == "." {
+		return 0, nil
+	}
+
+	memoryMu.Lock()
+	defer memoryMu.Unlock()
+
+	entries, err := loadMemoriesLocked()
+	if err != nil {
+		return 0, err
+	}
+
+	moved := 0
+	for i := range entries {
+		if normalizeWorkspaceKey(entries[i].Workspace) == oldKey {
+			entries[i].Workspace = newClean
+			moved++
+		}
+	}
+	if moved > 0 {
+		if err := saveMemoriesLocked(entries); err != nil {
+			return 0, err
+		}
+	}
+	return moved, nil
+}
+
 func scoreMemoryBM25(entries []MemoryEntry, query, targetWS string, minScore float64) []MemoryEntry {
 	cleanQuery := strings.ToLower(strings.TrimSpace(query))
 	if len(entries) == 0 {

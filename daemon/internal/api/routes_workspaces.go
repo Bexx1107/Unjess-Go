@@ -215,3 +215,40 @@ func (s *Server) handleBrowseWorkspace(w http.ResponseWriter, r *http.Request) {
 		"path":   chosen,
 	})
 }
+
+func (s *Server) handleRelocateWorkspace(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	var req struct {
+		Target  string `json:"target"`
+		OldPath string `json:"old_path"`
+		NewPath string `json:"new_path"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	target := strings.TrimSpace(req.Target)
+	if target == "" {
+		target = strings.TrimSpace(req.OldPath)
+	}
+	if target == "" || strings.TrimSpace(req.NewPath) == "" {
+		writeError(w, http.StatusBadRequest, "target and new_path are required")
+		return
+	}
+
+	res, err := s.Harness.RelocateWorkspace(target, req.NewPath)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if s.Scheduler != nil {
+		oldP, _ := res["old_path"].(string)
+		newP, _ := res["new_path"].(string)
+		res["moved_schedules"] = s.Scheduler.RelocateWorkspace(oldP, newP)
+	}
+	writeJSON(w, http.StatusOK, res)
+}

@@ -732,6 +732,33 @@ func (s *Scheduler) runTaskInternal(ctx context.Context, id string, alreadyClaim
 	return &finalCopy, execErr
 }
 
+// RelocateWorkspace updates all scheduled tasks targeting oldPath so they point to newPath.
+func (s *Scheduler) RelocateWorkspace(oldPath, newPath string) int {
+	oldClean := strings.ToLower(filepath.Clean(strings.TrimSpace(oldPath)))
+	newClean := filepath.Clean(strings.TrimSpace(newPath))
+	if oldClean == "" || oldClean == "." || newClean == "" || newClean == "." {
+		return 0
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	moved := 0
+	for _, t := range s.tasks {
+		if t == nil || strings.TrimSpace(t.Workspace) == "" {
+			continue
+		}
+		if strings.ToLower(filepath.Clean(t.Workspace)) == oldClean {
+			t.Workspace = newClean
+			moved++
+		}
+	}
+	if moved > 0 {
+		_ = s.saveToDiskLocked()
+	}
+	return moved
+}
+
 // Start launches the background scheduler ticker.
 func (s *Scheduler) Start(ctx context.Context) {
 	s.mu.Lock()

@@ -153,6 +153,80 @@ func (hm *HarnessManager) DeleteConversation(convID string) map[string]any {
 	}
 }
 
+// DeleteConversations removes multiple conversations atomically, ensuring at least one remains.
+func (hm *HarnessManager) DeleteConversations(convIDs []string) map[string]any {
+	toDelete := make(map[string]bool, len(convIDs))
+	for _, id := range convIDs {
+		clean := strings.TrimSpace(id)
+		if clean != "" {
+			toDelete[clean] = true
+		}
+	}
+
+	if len(toDelete) == 0 {
+		hm.mu.RLock()
+		defer hm.mu.RUnlock()
+		return map[string]any{
+			"status":                 "ok",
+			"deleted_count":          0,
+			"conversations":          hm.state["conversations"],
+			"active_conversation_id": hm.state["active_conversation_id"],
+		}
+	}
+
+	hm.mu.Lock()
+	convs, _ := hm.state["conversations"].([]any)
+	newConvs := make([]any, 0, len(convs))
+	deletedCount := 0
+	for _, c := range convs {
+		if cm, ok := c.(map[string]any); ok {
+			cid := fmt.Sprint(cm["id"])
+			if toDelete[cid] {
+				deletedCount++
+				continue
+			}
+		}
+		newConvs = append(newConvs, c)
+	}
+
+	if len(newConvs) == 0 {
+		hm.state["conversations"] = make([]any, 0)
+		hm.mu.Unlock()
+		hm.CreateConversation("", "", "")
+		hm.mu.Lock()
+	} else {
+		hm.state["conversations"] = newConvs
+		activeID := fmt.Sprint(hm.state["active_conversation_id"])
+		if toDelete[activeID] || strings.TrimSpace(activeID) == "" || activeID == "<nil>" {
+			if firstConv, ok := newConvs[0].(map[string]any); ok {
+				hm.state["active_conversation_id"] = firstConv["id"]
+			}
+		}
+		_ = hm.saveStateLocked()
+	}
+	hm.mu.Unlock()
+
+	hm.subagentsMu.Lock()
+	filteredRuns := make([]*SubagentRun, 0, len(hm.subagentRuns))
+	for _, sr := range hm.subagentRuns {
+		if sr != nil && !toDelete[sr.ConvID] {
+			filteredRuns = append(filteredRuns, sr)
+		}
+	}
+	hm.subagentRuns = filteredRuns
+	hm.subagentsMu.Unlock()
+
+	hm.mu.RLock()
+	defer hm.mu.RUnlock()
+
+	return map[string]any{
+		"status":                 "ok",
+		"deleted_count":          deletedCount,
+		"conversations":          hm.state["conversations"],
+		"active_conversation_id": hm.state["active_conversation_id"],
+	}
+}
+
 // ClearConversation empties the turns and messages of a conversation.
 func (hm *HarnessManager) ClearConversation(convID string) map[string]any {
 	hm.mu.Lock()

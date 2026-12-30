@@ -5,103 +5,42 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unjess-daemon/internal/memory"
 	"unjess-daemon/internal/workspace"
 )
 
-// PruneMissingWorkspaces removes workspaces whose directories no longer exist on disk
-// (e.g. when deleted in File Explorer) and cleans up orphaned workspace conversations.
+// PruneMissingWorkspaces checks configured workspaces against disk and marks any missing
+// directories with "missing": true (clearing the flag once found again) WITHOUT deleting
+// workspaces or their conversation history so users can relocate moved projects.
 func (hm *HarnessManager) PruneMissingWorkspaces() {
 	hm.mu.Lock()
 	defer hm.mu.Unlock()
 
 	rawWS, _ := hm.state["workspaces"].([]any)
-	if len(rawWS) <= 1 {
+	if len(rawWS) == 0 {
 		return
 	}
 
 	changed := false
-	removedPaths := make(map[string]bool)
-	keptWS := make([]any, 0, len(rawWS))
-
 	for _, item := range rawWS {
 		wm, ok := item.(map[string]any)
 		if !ok {
 			continue
 		}
 		p := strings.TrimSpace(fmt.Sprint(wm["path"]))
-		if p == "" || p == "." {
-			keptWS = append(keptWS, wm)
+		if p == "" || p == "." || p == "<nil>" {
 			continue
 		}
-		if fi, err := os.Stat(p); err == nil && fi.IsDir() {
-			keptWS = append(keptWS, wm)
-		} else {
-			removedPaths[strings.ToLower(filepath.Clean(p))] = true
-			changed = true
-		}
-	}
-
-	if len(keptWS) == 0 && len(rawWS) > 0 {
-		keptWS = append(keptWS, rawWS[0])
-		changed = false
-		removedPaths = nil
-	}
-
-	if changed {
-		hm.state["workspaces"] = keptWS
-		activeWS := strings.TrimSpace(fmt.Sprint(hm.state["active_workspace"]))
-		if activeWS != "" && removedPaths[strings.ToLower(filepath.Clean(activeWS))] {
-			if firstMap, ok := keptWS[0].(map[string]any); ok {
-				hm.state["active_workspace"] = fmt.Sprint(firstMap["path"])
+		fi, err := os.Stat(p)
+		isMissing := err != nil || !fi.IsDir()
+		prevMissing, _ := wm["missing"].(bool)
+		if isMissing {
+			wm["missing"] = true
+			if !prevMissing {
+				changed = true
 			}
-		}
-	}
-
-	rawConvs, _ := hm.state["conversations"].([]any)
-	if len(rawConvs) > 0 {
-		keptConvs := make([]any, 0, len(rawConvs))
-		convsChanged := false
-		for _, item := range rawConvs {
-			cm, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			cMode := strings.ToLower(strings.TrimSpace(fmt.Sprint(cm["mode"])))
-			cWS := strings.TrimSpace(fmt.Sprint(cm["workspace"]))
-			if cMode == "quick" || cWS == "" || cWS == "<nil>" || cWS == "." {
-				keptConvs = append(keptConvs, cm)
-				continue
-			}
-			cleanCWS := strings.ToLower(filepath.Clean(cWS))
-			if removedPaths[cleanCWS] {
-				convsChanged = true
-				continue
-			}
-			if fi, err := os.Stat(cWS); err != nil || !fi.IsDir() {
-				convsChanged = true
-				continue
-			}
-			keptConvs = append(keptConvs, cm)
-		}
-		if convsChanged {
-			hm.state["conversations"] = keptConvs
-			activeCID := fmt.Sprint(hm.state["active_conversation_id"])
-			foundActive := false
-			for _, c := range keptConvs {
-				if cm, ok := c.(map[string]any); ok && fmt.Sprint(cm["id"]) == activeCID {
-					foundActive = true
-					break
-				}
-			}
-			if !foundActive {
-				if len(keptConvs) > 0 {
-					if cm, ok := keptConvs[0].(map[string]any); ok {
-						hm.state["active_conversation_id"] = cm["id"]
-					}
-				} else {
-					hm.state["active_conversation_id"] = ""
-				}
-			}
+		} else if _, had := wm["missing"]; had {
+			delete(wm, "missing")
 			changed = true
 		}
 	}
@@ -281,6 +220,147 @@ func (hm *HarnessManager) AddWorkspace(wsPath, name string) (map[string]any, err
 		"workspace_groups": hm.state["workspace_groups"],
 		"active_workspace": absPath,
 		"workspace_files":  workspace.ListWorkspaceFiles(absPath, 400),
+	}, nil
+}
+
+// RelocateWorkspace updates a project's directory path on disk while preserving
+// all of its conversations, active workspace selection, subagent runs, and memories.
+func (hm *HarnessManager) RelocateWorkspace(target, newPath string) (map[string]any, error) {
+	cleanTarget := strings.TrimSpace(target)
+	cleanNew := strings.TrimSpace(newPath)
+	if cleanTarget == "" {
+		return nil, fmt.Errorf("target workspace is required")
+	}
+	if cleanNew == "" {
+		return nil, fmt.Errorf("new directory path is required")
+	}
+
+	absNew, err := filepath.Abs(cleanNew)
+	if err != nil {
+		return nil, fmt.Errorf("invalid directory path: %w", err)
+	}
+	absNew = filepath.Clean(absNew)
+
+	info, err := os.Stat(absNew)
+	if err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("target directory does not exist: %s", absNew)
+	}
+
+	hm.mu.Lock()
+	workspaces, _ := hm.state["workspaces"].([]any)
+	targetIdx := -1
+	var targetWS map[string]any
+	tClean := filepath.Clean(cleanTarget)
+	for i, w := range workspaces {
+		wm, ok := w.(map[string]any)
+		if !ok {
+			continue
+		}
+		p := strings.TrimSpace(fmt.Sprint(wm["path"]))
+		id := strings.TrimSpace(fmt.Sprint(wm["id"]))
+		if id == cleanTarget || strings.EqualFold(p, cleanTarget) || strings.EqualFold(filepath.Clean(p), tClean) {
+			targetIdx = i
+			targetWS = wm
+			break
+		}
+	}
+	if targetWS == nil {
+		hm.mu.Unlock()
+		return nil, fmt.Errorf("workspace not found: %s", cleanTarget)
+	}
+
+	oldPath := filepath.Clean(strings.TrimSpace(fmt.Sprint(targetWS["path"])))
+	normOld := strings.ToLower(oldPath)
+	normNew := strings.ToLower(absNew)
+
+	for i, w := range workspaces {
+		if i == targetIdx {
+			continue
+		}
+		if wm, ok := w.(map[string]any); ok {
+			otherClean := strings.ToLower(filepath.Clean(strings.TrimSpace(fmt.Sprint(wm["path"]))))
+			if otherClean == normNew {
+				hm.mu.Unlock()
+				return nil, fmt.Errorf("a project with that directory already exists in Unjess")
+			}
+		}
+	}
+
+	oldBase := filepath.Base(oldPath)
+	newBase := filepath.Base(absNew)
+	curName := strings.TrimSpace(fmt.Sprint(targetWS["name"]))
+	targetWS["path"] = absNew
+	delete(targetWS, "missing")
+	if curName == "" || curName == "<nil>" || strings.EqualFold(curName, oldBase) {
+		targetWS["name"] = newBase
+	}
+
+	activeWS := strings.TrimSpace(fmt.Sprint(hm.state["active_workspace"]))
+	if activeWS != "" && activeWS != "<nil>" && strings.ToLower(filepath.Clean(activeWS)) == normOld {
+		hm.state["active_workspace"] = absNew
+		activeWS = absNew
+	}
+
+	convs, _ := hm.state["conversations"].([]any)
+	movedConvs := 0
+	for _, c := range convs {
+		cm, ok := c.(map[string]any)
+		if !ok {
+			continue
+		}
+		cMode := strings.ToLower(strings.TrimSpace(fmt.Sprint(cm["mode"])))
+		cWS := strings.TrimSpace(fmt.Sprint(cm["workspace"]))
+		if cMode == "quick" || cWS == "" || cWS == "<nil>" || cWS == "." {
+			continue
+		}
+		if strings.ToLower(filepath.Clean(cWS)) == normOld {
+			cm["workspace"] = absNew
+			movedConvs++
+		}
+	}
+
+	_ = hm.saveStateLocked()
+	activeConvID := hm.state["active_conversation_id"]
+	hm.mu.Unlock()
+
+	hm.subagentsMu.Lock()
+	for _, sr := range hm.subagentRuns {
+		if sr == nil || strings.TrimSpace(sr.Workspace) == "" {
+			continue
+		}
+		if strings.ToLower(filepath.Clean(sr.Workspace)) == normOld {
+			sr.mu.Lock()
+			sr.Workspace = absNew
+			sr.mu.Unlock()
+		}
+	}
+	hm.subagentsMu.Unlock()
+
+	movedMemories, _ := memory.RelocateWorkspace(oldPath, absNew)
+
+	var wsFiles []workspace.FileEntry
+	var gitInfo any
+	if strings.EqualFold(filepath.Clean(activeWS), absNew) {
+		wsFiles = workspace.ListWorkspaceFiles(absNew, 400)
+		gitInfo = workspace.GetGitInfo(absNew)
+	}
+
+	hm.mu.RLock()
+	defer hm.mu.RUnlock()
+
+	return map[string]any{
+		"status":                 "ok",
+		"old_path":               oldPath,
+		"new_path":               absNew,
+		"workspace":              targetWS,
+		"workspaces":             hm.state["workspaces"],
+		"active_workspace":       hm.state["active_workspace"],
+		"conversations":          hm.state["conversations"],
+		"active_conversation_id": activeConvID,
+		"moved_conversations":    movedConvs,
+		"moved_memories":         movedMemories,
+		"workspace_files":        wsFiles,
+		"git_info":               gitInfo,
 	}, nil
 }
 

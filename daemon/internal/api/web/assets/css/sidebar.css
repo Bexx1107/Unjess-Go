@@ -336,3 +336,57 @@ html.light #left-sidebar button[id^="nav-btn-"]:hover {
   pointer-events: none;
 }
 
+/* ==========================================================================
+   SIDEBAR CHAT MULTISELECT & MISSING WORKSPACE BADGES
+   ========================================================================== */
+#sidebar-multiselect-bar {
+  background-color: var(--well);
+  box-shadow: var(--recess);
+  border-color: var(--divider) !important;
+}
+
+#sidebar-multiselect-count {
+  color: var(--fg);
+}
+
+#btn-toggle-chat-multiselect.is-active {
+  background-color: var(--pad);
+  color: var(--fg);
+  box-shadow: var(--raise-sm);
+}
+
+.chat-select-checkbox {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.5px solid var(--fg-muted);
+  background-color: var(--well);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.chat-select-checkbox.is-checked {
+  background-color: #10b981;
+  border-color: #10b981;
+  color: #ffffff;
+}
+
+.chat-row-selected {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+  color: var(--fg) !important;
+  box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.38);
+}
+
+html.light .chat-row-selected {
+  background-color: rgba(16, 185, 129, 0.16) !important;
+}
+
+.ws-missing-badge {
+  color: #f59e0b;
+  flex-shrink: 0;
+}
+
+

@@ -158,10 +158,21 @@ func (m VersionManifest) assetURLAndDigest(assetName string) (string, string) {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.4.4",
+			Date:    "2026-12-30",
+			Title:   "Unjess v3.4.4 - Chat Multiselect Batch Delete & Change Project Directory",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Added sidebar chat multiselect mode (toggle icon, Ctrl/Cmd+Click, Shift+Click range select, per-project quick-select, and Esc exit) with atomic batch deletion across Projects and Quick Chats",
+				"Added Change Project Directory action on every project folder (with native folder browse, validation, and automatic migration of conversations, memories, schedules, and subagent runs)",
+				"Stopped auto-deleting missing workspaces and their chat history on startup/refresh — moved or missing project folders now stay in the sidebar with an amber warning badge so you can relocate them without losing history",
+			},
+		},
+		{
 			Version: "3.4.3",
 			Date:    "2026-12-24",
 			Title:   "Unjess v3.4.3 - Headless Chrome Lifecycle, GPU & Concurrency Hardening",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Added a 3-minute idle reaper, daemon shutdown cleanup, and turn-abort cleanup for standalone CDP Chrome sessions so browser trees are never left orphaned (multi-turn flows stay warm)",
 				"Stopped unconditionally forcing --disable-gpu on Windows/macOS (kept on Linux or UNJESS_HEADLESS_DISABLE_GPU=1) with automatic one-shot --disable-gpu retry only on crash or empty capture",
