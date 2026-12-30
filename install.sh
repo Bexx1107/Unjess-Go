@@ -4,7 +4,7 @@ set -euo pipefail
 
 REPO="Bexx1107/Unjess-Go"
 BIN_NAME="unjess-linux-desktop-amd64"
-FALLBACK_VERSION="3.4.3"
+FALLBACK_VERSION="3.4.4"
 FALLBACK_HASH="699a7f8f784fd9484ba2d5cdb5435551d2ce42cbad08c978a3f536e8b8a43c4c"
 
 CYAN='\033[0;36m'
