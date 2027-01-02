@@ -433,7 +433,7 @@ async function sendUserPrompt(subagentId = '') {
       role: 'agent',
       model: 'system',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      text: `### Unjess Slash Commands & Shortcuts\n\n| Command | Description |\n|---|---|\n| \`/caveman\` | Toggle Caveman mode: ultra-terse responses, zero fluff, ~75% token savings |\n| \`/ponytail\` | Toggle Ponytail mode: Lazy Senior Dev (strict YAGNI, minimal code) |\n| \`/compact\` | Summarize and compact conversation history to free context window |\n| \`/goal <task>\` | Autonomous mode: run tools until the goal is 100% achieved and verified |\n| \`/plan <task>\` | Architectural planning mode: create a step-by-step plan before editing files |\n| \`/subagent <task>\` | Launch parallel subagents to tackle concurrent tasks |\n| \`/skill <name>\` | Activate an installed skill (e.g. \`/skill reverse-engineer-anything\`) |\n| \`/web <query>\` | Search the live web and analyze online documentation |\n| \`/clear\` | Clear the current conversation context |\n| \`/mcp\` | Check connected MCP servers and their available tools |\n| \`/memory <query>\` | Search and inspect persistent cross-session memories |\n| \`/help\` | Show all available slash commands and keyboard shortcuts |\n\n**Keyboard Shortcuts:**\n- \`Enter\`: Send message / select command from palette\n- \`Shift + Enter\`: Insert newline in prompt\n- \`/\`: Open slash commands palette\n- \`@\`: Open file & git context autocomplete\n- \`Escape\`: Dismiss popovers & modals\n- \`Ctrl + K\` / \`Cmd + K\`: Focus prompt input`
+      text: `### Unjess Slash Commands & Shortcuts\n\n| Command | Description |\n|---|---|\n| \`/caveman\` | Toggle Caveman mode: ultra-terse responses, zero fluff, ~75% token savings |\n| \`/ponytail\` | Toggle Ponytail mode: Lazy Senior Dev (strict YAGNI, minimal code) |\n| \`/compact\` | Summarize and compact conversation history to free context window |\n| \`/autocompact [400k|1m|default] [--all]\` | View or set auto-compaction token threshold (this model or all) |\n| \`/goal <task>\` | Autonomous mode: run tools until the goal is 100% achieved and verified |\n| \`/plan <task>\` | Architectural planning mode: create a step-by-step plan before editing files |\n| \`/subagent <task>\` | Launch parallel subagents to tackle concurrent tasks |\n| \`/skill <name>\` | Activate an installed skill (e.g. \`/skill reverse-engineer-anything\`) |\n| \`/web <query>\` | Search the live web and analyze online documentation |\n| \`/clear\` | Clear the current conversation context |\n| \`/mcp\` | Check connected MCP servers and their available tools |\n| \`/memory <query>\` | Search and inspect persistent cross-session memories |\n| \`/help\` | Show all available slash commands and keyboard shortcuts |\n\n**Keyboard Shortcuts:**\n- \`Enter\`: Send message / select command from palette\n- \`Shift + Enter\`: Insert newline in prompt\n- \`/\`: Open slash commands palette\n- \`@\`: Open file & git context autocomplete\n- \`Escape\`: Dismiss popovers & modals\n- \`Ctrl + K\` / \`Cmd + K\`: Focus prompt input`
     });
     renderMessages();
     return;
@@ -782,6 +782,16 @@ async function sendUserPrompt(subagentId = '') {
       isBackendAlive = true;
       setBackendStatus(true, 'Engine Ready');
       const data = await resp.json();
+      if (data.settings) {
+        state.settings = data.settings;
+        const globalInput = document.getElementById('settings-auto-compact-tokens');
+        if (globalInput && data.settings.auto_compact_tokens !== undefined) {
+          globalInput.value = String(data.settings.auto_compact_tokens);
+        }
+        state.contextTelemetry = null;
+        if (typeof syncComposerAutoCompactUI === 'function') syncComposerAutoCompactUI();
+        if (typeof updateComposerContextIndicator === 'function') updateComposerContextIndicator(getActiveConversation());
+      }
       if (data.conversation) {
         const idx = state.conversations.findIndex(c => c.id === conv.id);
         if (idx !== -1) {

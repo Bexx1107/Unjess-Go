@@ -23,6 +23,8 @@ type settingsSnapshot struct {
 	provider               string
 	llmTimeout             float64
 	contextWindowOverride  int
+	autoCompactTokens      int
+	autoCompactOverrides   map[string]int
 	maxTokensPerMessage    int
 	reasoningEffort        string
 	commandTimeout         int
@@ -51,6 +53,13 @@ func (hm *HarnessManager) snapshotSettings() settingsSnapshot {
 		snap.provider = hm.settings.Provider
 		snap.llmTimeout = hm.settings.LLMTimeout
 		snap.contextWindowOverride = hm.settings.ContextWindowOverride
+		snap.autoCompactTokens = hm.settings.AutoCompactTokens
+		if len(hm.settings.AutoCompactOverrides) > 0 {
+			snap.autoCompactOverrides = make(map[string]int, len(hm.settings.AutoCompactOverrides))
+			for k, v := range hm.settings.AutoCompactOverrides {
+				snap.autoCompactOverrides[k] = v
+			}
+		}
 		snap.maxTokensPerMessage = hm.settings.MaxTokensPerMessage
 		if strings.TrimSpace(hm.settings.ReasoningEffort) != "" {
 			snap.reasoningEffort = hm.settings.ReasoningEffort
@@ -525,12 +534,21 @@ func (hm *HarnessManager) executeSubagentLoop(parentCtx context.Context, sr *Sub
 		srProvider = provider
 		sr.mu.Unlock()
 
-		spec := modelreg.LookupWithOverrides(provider, model, modelreg.Overrides{ContextWindowOverride: cfg.contextWindowOverride})
+		autoOv := cfg.autoCompactTokens
+		if len(cfg.autoCompactOverrides) > 0 {
+			if v, ok := cfg.autoCompactOverrides[strings.ToLower(strings.TrimSpace(model))]; ok && v > 0 {
+				autoOv = v
+			}
+		}
+		spec := modelreg.LookupWithOverrides(provider, model, modelreg.Overrides{
+			ContextWindowOverride: cfg.contextWindowOverride,
+			AutoCompactOverride:   autoOv,
+		})
 		modelLimit := spec.ContextWindow
 		if modelLimit <= 0 {
 			modelLimit = modelreg.DefaultContextLimit
 		}
-		autoCompactTokens, s1Chars, s2Chars := computeCompactionBudgetsForProvider(provider, model, cfg.contextWindowOverride)
+		autoCompactTokens, s1Chars, s2Chars := computeCompactionBudgetsWithOverrides(provider, model, cfg.contextWindowOverride, autoOv)
 		charsPerTok := spec.CharsPerToken
 		if charsPerTok <= 0 {
 			charsPerTok = 4.0

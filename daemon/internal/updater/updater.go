@@ -158,10 +158,21 @@ func (m VersionManifest) assetURLAndDigest(assetName string) (string, string) {
 func BuiltinChangelog() []ChangelogEntry {
 	return []ChangelogEntry{
 		{
+			Version: "3.4.5",
+			Date:    "2027-01-02",
+			Title:   "Unjess v3.4.5 - Windows Auto-Restart Fix & Configurable /autocompact Threshold",
+			Tag:     "LATEST",
+			Changes: []string{
+				"Fixed Unjess not auto-restarting after updates/rollbacks on Windows: added JOB_OBJECT_LIMIT_BREAKAWAY_OK in Unjess.exe and CREATE_BREAKAWAY_FROM_JOB in the detached restart helper so closing Unjess.exe no longer terminates its relaunch script",
+				"Added configurable auto-compaction thresholds globally and per-model via /autocompact (e.g. /autocompact 400k, /autocompact 1m, /autocompact 400k --all, /autocompact default) in chat, interactive CLI, Context popover presets, and Settings",
+				"Fixed date-sensitive Gemini 3.8 Flash rate test for 2027-01-01 scheduled pricing transition",
+			},
+		},
+		{
 			Version: "3.4.4",
 			Date:    "2026-12-30",
 			Title:   "Unjess v3.4.4 - Chat Multiselect Batch Delete & Change Project Directory",
-			Tag:     "LATEST",
+			Tag:     "UPDATE",
 			Changes: []string{
 				"Added sidebar chat multiselect mode (toggle icon, Ctrl/Cmd+Click, Shift+Click range select, per-project quick-select, and Esc exit) with atomic batch deletion across Projects and Quick Chats",
 				"Added Change Project Directory action on every project folder (with native folder browse, validation, and automatic migration of conversations, memories, schedules, and subagent runs)",

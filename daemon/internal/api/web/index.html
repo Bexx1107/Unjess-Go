@@ -45,7 +45,7 @@
       </div>
       <button id="btn-header-version" type="button" class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-lg text-[10px] font-mono transition cursor-pointer select-none" style="background:var(--well);box-shadow:var(--recess);color:var(--fg-secondary);" title="Unjess Version & Updates (Click to check)">
         <span id="header-version-dot" class="hidden w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span id="header-version-text">v3.4.4</span>
+        <span id="header-version-text">v3.4.5</span>
       </button>
       <span id="backend-status-pill" class="!hidden">
         <span id="backend-status-dot"></span>
@@ -470,6 +470,21 @@
                         <span>Auto-compact when full</span>
                         <input id="composer-auto-compact-toggle" type="checkbox" checked onchange="toggleComposerAutoCompact(this.checked)" class="rounded accent-emerald-500 cursor-pointer" />
                       </label>
+                      <div class="pt-2 mt-2 border-t space-y-1.5" style="border-color:var(--divider);">
+                        <div class="flex items-center justify-between text-[10px]">
+                          <span style="color:var(--fg-secondary);">Threshold (<code class="font-mono">/autocompact</code>)</span>
+                          <select id="composer-autocompact-scope" onchange="syncComposerAutoCompactUI()" class="rounded px-1.5 py-0.5 text-[10px] font-mono border cursor-pointer focus:outline-none" style="background:var(--well);border-color:var(--divider);color:var(--fg);">
+                            <option value="model">This model</option>
+                            <option value="all">All models</option>
+                          </select>
+                        </div>
+                        <div class="grid grid-cols-4 gap-1" id="composer-autocompact-presets">
+                          <button type="button" data-ac-preset="default" onclick="setAutoCompactThreshold('default')" class="ac-preset-btn px-1.5 py-1 rounded text-[10px] font-mono border transition cursor-pointer" style="background:var(--well);border-color:var(--divider);color:var(--fg-secondary);">Default</button>
+                          <button type="button" data-ac-preset="250k" onclick="setAutoCompactThreshold('250k')" class="ac-preset-btn px-1.5 py-1 rounded text-[10px] font-mono border transition cursor-pointer" style="background:var(--well);border-color:var(--divider);color:var(--fg-secondary);">250K</button>
+                          <button type="button" data-ac-preset="400k" onclick="setAutoCompactThreshold('400k')" class="ac-preset-btn px-1.5 py-1 rounded text-[10px] font-mono border transition cursor-pointer" style="background:var(--well);border-color:var(--divider);color:var(--fg-secondary);">400K</button>
+                          <button type="button" data-ac-preset="max" onclick="setAutoCompactThreshold('max')" class="ac-preset-btn px-1.5 py-1 rounded text-[10px] font-mono border transition cursor-pointer" style="background:var(--well);border-color:var(--divider);color:var(--fg-secondary);">Max</button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                   <!-- Running Background Tasks Pill & Popover (auto-hidden when 0 tasks running) -->
@@ -1511,6 +1526,12 @@
                     <input id="settings-context-override" type="number" min="0" step="1024" value="0" class="w-full bg-slate-900 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500">
                     <p class="text-[11px] text-slate-500 mt-1">0 = Auto-detect based on model.</p>
                   </div>
+
+                  <div>
+                    <label class="block text-slate-300 font-medium mb-1">Global Auto-Compact Threshold (Tokens)</label>
+                    <input id="settings-auto-compact-tokens" type="number" min="0" step="10000" value="0" class="w-full bg-slate-900 border border-unjessBorder rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-slate-500">
+                    <p class="text-[11px] text-slate-500 mt-1">0 = Model default (e.g. 360K Claude, 350K Gemini, 280K DeepSeek, 220K GPT-6.3). Use <code class="font-mono text-zinc-300">/autocompact</code> for per-model overrides.</p>
+                  </div>
                 </div>
 
                 <div class="border-t border-unjessBorder pt-4 space-y-3 text-xs">
@@ -1717,7 +1738,7 @@
                   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-unjessBorder pb-4">
                     <div class="space-y-1">
                       <div class="flex items-center space-x-2.5">
-                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.4.4</span>
+                        <span id="update-current-version-title" class="text-sm font-bold text-white tracking-tight">Unjess v3.4.5</span>
                         <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-700/60">
                           Go + Rust Native Engine • unjess.si
                         </span>
@@ -1729,7 +1750,7 @@
                       <!-- Status Pill -->
                       <span id="update-check-status-badge" class="px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center space-x-1.5 bg-zinc-900 border border-zinc-700/60 text-zinc-300">
                         <span id="update-status-badge-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span id="update-status-badge-text">Up to date (v3.4.4)</span>
+                        <span id="update-status-badge-text">Up to date (v3.4.5)</span>
                       </span>
 
                       <!-- Check for Updates Button -->

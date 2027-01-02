@@ -2484,5 +2484,34 @@ func TestRelocateWorkspace(t *testing.T) {
 	}
 }
 
+func TestAutoCompactSlashCommandAndContextUsage(t *testing.T) {
+	hm, tempDir := setupTestManager(t)
+	conv := hm.CreateConversation("AutoCompact Test", tempDir, "coding")["conversation"].(map[string]any)
+	convID := fmt.Sprint(conv["id"])
+
+	hm.mu.Lock()
+	convObj := hm.findConversationLocked(convID)
+	convObj["model"] = "claude-opus-5-6"
+	convObj["provider"] = "anthropic"
+	res, handled, err := handleImmediateSlashCommand(hm, convID, tempDir, "/autocompact 400k", convObj)
+	if !handled {
+		hm.mu.Unlock()
+	}
+	if err != nil || !handled {
+		t.Fatalf("expected /autocompact 400k to be handled cleanly, handled=%v err=%v", handled, err)
+	}
+	if hm.settings.EffectiveAutoCompactOverride("claude-opus-5-6") != 400_000 {
+		t.Fatalf("expected per-model override 400000, got %d", hm.settings.EffectiveAutoCompactOverride("claude-opus-5-6"))
+	}
+	if res["settings"] == nil {
+		t.Fatalf("expected settings payload in /autocompact response")
+	}
+
+	ctxUsage := hm.GetContextUsage(convID)
+	if got, _ := ctxUsage["auto_compact_budget"].(int); got != 400_000 {
+		t.Fatalf("expected GetContextUsage auto_compact_budget=400000, got %v", ctxUsage["auto_compact_budget"])
+	}
+}
+
 
 

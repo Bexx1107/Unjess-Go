@@ -97,6 +97,13 @@ func SerializeSettingsDict(s *Settings) map[string]any {
 		ignorePatterns = []string{}
 	}
 
+	autoCompactOverrides := make(map[string]int, len(s.AutoCompactOverrides))
+	for k, v := range s.AutoCompactOverrides {
+		if v > 0 {
+			autoCompactOverrides[strings.ToLower(strings.TrimSpace(k))] = v
+		}
+	}
+
 	return map[string]any{
 		// Model & Provider
 		"default_model":       s.Model,
@@ -158,6 +165,8 @@ func SerializeSettingsDict(s *Settings) map[string]any {
 		"enable_compaction":         s.EnableCompaction,
 		"enable_stuck_detection":    s.EnableStuckDetection,
 		"context_window_override":   s.ContextWindowOverride,
+		"auto_compact_tokens":       s.AutoCompactTokens,
+		"auto_compact_overrides":    autoCompactOverrides,
 		"ignore_patterns":           ignorePatterns,
 
 		// Display, Theme & Mobile / Network Security
@@ -484,6 +493,53 @@ func ApplySettingsUpdate(s *Settings, body map[string]any) error {
 	if val, ok := body["context_window_override"]; ok {
 		if n, ok := parseInt(val); ok {
 			s.ContextWindowOverride = n
+		}
+	}
+	if val, ok := body["auto_compact_tokens"]; ok {
+		switch v := val.(type) {
+		case string:
+			if n, err := modelreg.ParseTokenBudget(v, 0); err == nil {
+				s.AutoCompactTokens = n
+			}
+		default:
+			if n, ok := parseInt(val); ok {
+				if n < 0 {
+					n = 0
+				}
+				s.AutoCompactTokens = n
+			}
+		}
+	}
+	if val, ok := body["auto_compact_overrides"]; ok && val != nil {
+		if s.AutoCompactOverrides == nil {
+			s.AutoCompactOverrides = make(map[string]int)
+		}
+		switch m := val.(type) {
+		case map[string]int:
+			cleaned := make(map[string]int, len(m))
+			for k, v := range m {
+				lk := strings.ToLower(strings.TrimSpace(k))
+				if lk != "" && v >= 8000 {
+					cleaned[lk] = v
+				}
+			}
+			s.AutoCompactOverrides = cleaned
+		case map[string]any:
+			cleaned := make(map[string]int, len(m))
+			for k, rawV := range m {
+				lk := strings.ToLower(strings.TrimSpace(k))
+				if lk == "" {
+					continue
+				}
+				if strV, ok := rawV.(string); ok {
+					if n, err := modelreg.ParseTokenBudget(strV, 0); err == nil && n >= 8000 {
+						cleaned[lk] = n
+					}
+				} else if n, ok := parseInt(rawV); ok && n >= 8000 {
+					cleaned[lk] = n
+				}
+			}
+			s.AutoCompactOverrides = cleaned
 		}
 	}
 	if val, ok := body["ignore_patterns"]; ok && val != nil {

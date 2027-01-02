@@ -45,10 +45,14 @@ func TestEstimateModelCostUSD(t *testing.T) {
 		t.Fatalf("expected gemini-4-argon rates (4.00, 20.00), got in=%v out=%v", inGem, outGem)
 	}
 
-	// 7. Gemini 3.8 Flash ($0.75/$3.75 through Dec 31, 2026 in modelreg)
+	// 7. Gemini 3.8 Flash ($0.75/$3.75 through Dec 31, 2026; $1.50/$7.50 from Jan 1, 2027)
 	_, inFlash, outFlash := EstimateModelCostUSD("gemini-3.8-flash", "gemini", 1000, 1000)
-	if inFlash != 0.75 || outFlash != 3.75 {
-		t.Fatalf("expected gemini-3.8-flash rates (0.75, 3.75), got in=%v out=%v", inFlash, outFlash)
+	wantFlashIn, wantFlashOut := 0.75, 3.75
+	if !time.Now().UTC().Before(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)) {
+		wantFlashIn, wantFlashOut = 1.50, 7.50
+	}
+	if inFlash != wantFlashIn || outFlash != wantFlashOut {
+		t.Fatalf("expected gemini-3.8-flash rates (%v, %v), got in=%v out=%v", wantFlashIn, wantFlashOut, inFlash, outFlash)
 	}
 
 	// 8. GPT-5 ($1.25/$10.00 in modelreg)

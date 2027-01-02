@@ -213,6 +213,7 @@ mod windows_job {
     }
 
     const JOB_OBJECT_EXTENDED_LIMIT_INFO_CLASS: i32 = 9;
+    const JOB_OBJECT_LIMIT_BREAKAWAY_OK: u32 = 0x0000_0800;
     const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
 
     #[link(name = "kernel32")]
@@ -255,7 +256,8 @@ mod windows_job {
             }
             let job = Self(handle);
             let mut info = JobObjectExtendedLimitInformation::default();
-            info.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            info.basic_limit_information.limit_flags =
+                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
             let size = u32::try_from(core::mem::size_of::<JobObjectExtendedLimitInformation>())
                 .map_err(|_| "job info struct too large".to_string())?;
             let ok = unsafe {

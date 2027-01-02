@@ -733,7 +733,15 @@ func (hm *HarnessManager) GetContextUsageWithModel(convID string, modelOverride 
 	hm.mu.RUnlock()
 
 	provider := modelreg.DetectProvider(modelName, defaultProvider)
-	spec := modelreg.LookupWithOverrides(provider, modelName, modelreg.Overrides{ContextWindowOverride: override})
+	autoCompactOverride := 0
+	if hm.settings != nil {
+		autoCompactOverride = hm.settings.EffectiveAutoCompactOverride(modelName)
+	}
+	defaultSpec := modelreg.LookupWithOverrides(provider, modelName, modelreg.Overrides{ContextWindowOverride: override})
+	spec := modelreg.LookupWithOverrides(provider, modelName, modelreg.Overrides{
+		ContextWindowOverride: override,
+		AutoCompactOverride:   autoCompactOverride,
+	})
 	limit := spec.ContextWindow
 	autoCompactBudget := spec.AutoCompactTokens
 	cliffTokens := spec.Pricing.LongContextThreshold
@@ -857,7 +865,14 @@ func (hm *HarnessManager) GetContextUsageWithModel(convID string, modelOverride 
 	sessionsList := make([]map[string]any, 0, len(sessSnaps))
 	for _, ss := range sessSnaps {
 		sProv := modelreg.DetectProvider(ss.Model, defaultProvider)
-		sSpec := modelreg.LookupWithOverrides(sProv, ss.Model, modelreg.Overrides{ContextWindowOverride: override})
+		sAutoOv := 0
+		if hm.settings != nil {
+			sAutoOv = hm.settings.EffectiveAutoCompactOverride(ss.Model)
+		}
+		sSpec := modelreg.LookupWithOverrides(sProv, ss.Model, modelreg.Overrides{
+			ContextWindowOverride: override,
+			AutoCompactOverride:   sAutoOv,
+		})
 		cLimit := sSpec.ContextWindow
 		cMem := len(memory.FormatRelevantForSystemPrompt(ss.Workspace, ss.LastPrompt, 6)) / 4
 		cTotal := systemPromptTokens + toolsTokens + cMem + ss.SummaryTok + ss.UserTok + ss.AgentTok + ss.ToolsTok + ss.AttachTok
@@ -957,9 +972,11 @@ func (hm *HarnessManager) GetContextUsageWithModel(convID string, modelOverride 
 		},
 		"context_tokens":       totalActiveContext,
 		"total_context_tokens": totalActiveContext,
-		"context_limit":        limit,
-		"auto_compact_budget":  autoCompactBudget,
-		"cliff_tokens":         cliffTokens,
+		"context_limit":         limit,
+		"auto_compact_budget":   autoCompactBudget,
+		"auto_compact_default":  defaultSpec.AutoCompactTokens,
+		"auto_compact_override": autoCompactOverride,
+		"cliff_tokens":          cliffTokens,
 		"percent":              usagePercentRounded,
 		"percentage":           usagePercentRounded,
 		"usage_percent":        usagePercentRounded,

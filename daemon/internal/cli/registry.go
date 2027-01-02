@@ -139,6 +139,44 @@ func buildCommandSpecs() []CommandSpec {
 			},
 		},
 		{
+			Name:        "autocompact",
+			Usage:       "/autocompact [400k|1m|max|default] [--all]",
+			Category:    "Core & Session Management",
+			Description: "View or set auto-compaction token threshold (current model or --all)",
+			TakesArg:    true,
+			ArgCompleter: func(sess *CommandSession, prefix string) []CompletionItem {
+				opts := []struct {
+					arg  string
+					desc string
+				}{
+					{"default", "Reset current model to default threshold"},
+					{"250k", "Set current model to 250K tokens"},
+					{"400k", "Set current model to 400K tokens"},
+					{"600k", "Set current model to 600K tokens"},
+					{"1m", "Set current model to 1M (clamped to 95%)"},
+					{"max", "Set current model to 95% of context window"},
+					{"400k --all", "Set global threshold for all models to 400K"},
+					{"default --all", "Reset global threshold to model defaults"},
+				}
+				p := strings.ToLower(strings.TrimSpace(prefix))
+				var out []CompletionItem
+				for _, o := range opts {
+					if p == "" || strings.HasPrefix(o.arg, p) {
+						out = append(out, CompletionItem{
+							Label:      o.arg,
+							InsertText: "/autocompact " + o.arg,
+							Desc:       o.desc,
+						})
+					}
+				}
+				return out
+			},
+			Handler: func(ctx context.Context, sess *CommandSession, args string) (bool, string) {
+				handleAutoCompact(sess, args)
+				return false, ""
+			},
+		},
+		{
 			Name:        "undo",
 			Usage:       "/undo [turn_index]",
 			Category:    "Core & Session Management",

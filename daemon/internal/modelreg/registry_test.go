@@ -343,3 +343,35 @@ func TestAllCatalogInvariants(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTokenBudgetAndAutoCompactOverride(t *testing.T) {
+	if v, err := ParseTokenBudget("default", 1_000_000); err != nil || v != 0 {
+		t.Fatalf("expected default->0, got %d err=%v", v, err)
+	}
+	if v, err := ParseTokenBudget("400k", 1_000_000); err != nil || v != 400_000 {
+		t.Fatalf("expected 400k->400000, got %d err=%v", v, err)
+	}
+	if v, err := ParseTokenBudget("1m", 1_000_000); err != nil || v != 1_000_000 {
+		t.Fatalf("expected 1m->1000000, got %d err=%v", v, err)
+	}
+	if v, err := ParseTokenBudget("max", 1_000_000); err != nil || v != 950_000 {
+		t.Fatalf("expected max->950000, got %d err=%v", v, err)
+	}
+	if _, err := ParseTokenBudget("2k", 1_000_000); err == nil {
+		t.Fatalf("expected error for <8k threshold")
+	}
+
+	spec := LookupWithOverrides("anthropic", "claude-opus-5-6", Overrides{AutoCompactOverride: 400_000})
+	if spec.AutoCompactTokens != 400_000 {
+		t.Fatalf("expected AutoCompactTokens=400000, got %d", spec.AutoCompactTokens)
+	}
+	if spec.Stage1PruneChars <= 0 || spec.Stage2PruneChars <= spec.Stage1PruneChars {
+		t.Fatalf("expected recomputed prune chars, got s1=%d s2=%d", spec.Stage1PruneChars, spec.Stage2PruneChars)
+	}
+
+	// Oversized override is clamped to 95% of context window
+	clamped := LookupWithOverrides("anthropic", "claude-opus-5-6", Overrides{AutoCompactOverride: 2_000_000})
+	if clamped.AutoCompactTokens != 950_000 {
+		t.Fatalf("expected clamped AutoCompactTokens=950000, got %d", clamped.AutoCompactTokens)
+	}
+}

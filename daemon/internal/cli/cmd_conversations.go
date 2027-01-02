@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unjess-daemon/internal/config"
+	"unjess-daemon/internal/modelreg"
 	"unjess-daemon/internal/worktree"
 )
 
@@ -262,5 +264,84 @@ func handleRevert(sess *CommandSession, args string) {
 		PrintError(fmt.Sprintf("Revert failed: %v", err))
 	} else {
 		PrintSuccess(fmt.Sprintf("Reverted hunk %d in %s:\n%s", hunkIdx, filePath, out))
+	}
+}
+
+func handleAutoCompact(sess *CommandSession, args string) {
+	if sess == nil || sess.Settings == nil {
+		PrintWarn("Settings not initialized.")
+		return
+	}
+
+	applyAll := false
+	var positional []string
+	for _, f := range strings.Fields(args) {
+		fl := strings.ToLower(f)
+		if fl == "--all" || fl == "all" || fl == "-a" {
+			applyAll = true
+			continue
+		}
+		positional = append(positional, f)
+	}
+
+	model := strings.TrimSpace(sess.Model)
+	if model == "" {
+		model = sess.Settings.Model
+	}
+	prov := modelreg.DetectProvider(model, sess.Settings.Provider)
+	ctxOv := sess.Settings.ContextWindowOverride
+	defaultSpec := modelreg.LookupWithOverrides(prov, model, modelreg.Overrides{ContextWindowOverride: ctxOv})
+
+	if len(positional) == 0 || strings.EqualFold(positional[0], "status") {
+		effOv := sess.Settings.EffectiveAutoCompactOverride(model)
+		effSpec := modelreg.LookupWithOverrides(prov, model, modelreg.Overrides{
+			ContextWindowOverride: ctxOv,
+			AutoCompactOverride:   effOv,
+		})
+		globalStr := "default"
+		if sess.Settings.AutoCompactTokens > 0 {
+			globalStr = fmt.Sprintf("%dk", sess.Settings.AutoCompactTokens/1000)
+		}
+		PrintInfo(fmt.Sprintf("Model: %s (window %dk) | Effective auto-compact: %dk (default %dk, global %s)",
+			model, defaultSpec.ContextWindow/1000, effSpec.AutoCompactTokens/1000, defaultSpec.AutoCompactTokens/1000, globalStr))
+		PrintInfo("Usage: /autocompact <400k|1m|max|default> [--all]")
+		return
+	}
+
+	parsed, err := modelreg.ParseTokenBudget(positional[0], defaultSpec.ContextWindow)
+	if err != nil {
+		PrintWarn(err.Error())
+		return
+	}
+
+	if sess.Settings.AutoCompactOverrides == nil {
+		sess.Settings.AutoCompactOverrides = make(map[string]int)
+	}
+	if applyAll {
+		sess.Settings.AutoCompactTokens = parsed
+	} else {
+		mKey := strings.ToLower(strings.TrimSpace(model))
+		if parsed <= 0 {
+			delete(sess.Settings.AutoCompactOverrides, mKey)
+		} else {
+			sess.Settings.AutoCompactOverrides[mKey] = parsed
+		}
+	}
+
+	if err := config.SaveConfig(sess.Settings); err != nil {
+		PrintError(fmt.Sprintf("Failed saving config: %v", err))
+		return
+	}
+
+	effSpec := modelreg.LookupWithOverrides(prov, model, modelreg.Overrides{
+		ContextWindowOverride: ctxOv,
+		AutoCompactOverride:   sess.Settings.EffectiveAutoCompactOverride(model),
+	})
+	if parsed <= 0 {
+		PrintSuccess(fmt.Sprintf("Reset auto-compact threshold (%s now compacts at %dk tokens).", model, effSpec.AutoCompactTokens/1000))
+	} else if applyAll {
+		PrintSuccess(fmt.Sprintf("Set global auto-compact threshold to %dk tokens (%s effective: %dk).", parsed/1000, model, effSpec.AutoCompactTokens/1000))
+	} else {
+		PrintSuccess(fmt.Sprintf("Set auto-compact threshold for %s to %dk tokens.", model, effSpec.AutoCompactTokens/1000))
 	}
 }

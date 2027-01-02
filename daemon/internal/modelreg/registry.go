@@ -7,7 +7,9 @@
 package modelreg
 
 import (
+	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -123,6 +125,7 @@ type ModelSpec struct {
 // Precedence: ContextWindowOverride > CustomContextSize > RuntimeContextLength > static registry.
 type Overrides struct {
 	ContextWindowOverride int
+	AutoCompactOverride   int
 	CustomContextSize     int
 	RuntimeContextLength  int
 	RuntimeMaxOutput      int
@@ -438,6 +441,53 @@ func defaultAutoCompact(ctx int) int {
 		budget = 350000
 	}
 	return budget
+}
+
+// ParseTokenBudget parses human-friendly token thresholds such as "400k", "1m",
+// "250000", "max", or "default"/"0". Returns 0 for "default"/"auto"/"reset"/"0".
+func ParseTokenBudget(raw string, contextWindow int) (int, error) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = strings.ReplaceAll(s, ",", "")
+	s = strings.ReplaceAll(s, "_", "")
+	s = strings.TrimSuffix(s, "tokens")
+	s = strings.TrimSpace(s)
+
+	switch s {
+	case "", "0", "default", "auto", "reset", "none", "off":
+		return 0, nil
+	case "max", "full":
+		if contextWindow <= 0 {
+			contextWindow = 1_000_000
+		}
+		budget := int(math.Round(float64(contextWindow) * 0.95))
+		if budget < 8_000 {
+			budget = contextWindow
+		}
+		return budget, nil
+	}
+
+	mult := 1.0
+	numPart := s
+	if strings.HasSuffix(s, "m") {
+		mult = 1_000_000.0
+		numPart = strings.TrimSpace(strings.TrimSuffix(s, "m"))
+	} else if strings.HasSuffix(s, "k") {
+		mult = 1_000.0
+		numPart = strings.TrimSpace(strings.TrimSuffix(s, "k"))
+	}
+
+	val, err := strconv.ParseFloat(numPart, 64)
+	if err != nil || math.IsNaN(val) || math.IsInf(val, 0) || val < 0 {
+		return 0, fmt.Errorf("invalid token threshold %q (examples: 400k, 1m, 250000, max, default)", raw)
+	}
+	parsed := int(math.Round(val * mult))
+	if parsed == 0 {
+		return 0, nil
+	}
+	if parsed < 8_000 {
+		return 0, fmt.Errorf("auto-compact threshold must be at least 8k tokens (or 'default')")
+	}
+	return parsed, nil
 }
 
 // canonicalSpecs holds the authoritative December 2026 model catalog.
@@ -1967,6 +2017,29 @@ func LookupWithOverrides(provider, model string, ov Overrides) ModelSpec {
 		}
 		spec.Stage1PruneChars, spec.Stage2PruneChars = computePruneChars(spec.AutoCompactTokens)
 		spec.Source = src
+	}
+
+	if ov.AutoCompactOverride > 0 {
+		maxCtx := spec.ContextWindow
+		if spec.MaxInputTokens > 0 && spec.MaxInputTokens < maxCtx {
+			maxCtx = spec.MaxInputTokens
+		}
+		if maxCtx <= 0 {
+			maxCtx = DefaultContextLimit
+		}
+		maxSafe := int(float64(maxCtx) * 0.95)
+		if maxSafe < 8_000 {
+			maxSafe = maxCtx
+		}
+		clamped := ov.AutoCompactOverride
+		if clamped < 8_000 {
+			clamped = 8_000
+		}
+		if clamped > maxSafe {
+			clamped = maxSafe
+		}
+		spec.AutoCompactTokens = clamped
+		spec.Stage1PruneChars, spec.Stage2PruneChars = computePruneChars(spec.AutoCompactTokens)
 	}
 
 	return finalizeSpec(spec)

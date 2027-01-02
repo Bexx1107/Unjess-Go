@@ -77,11 +77,21 @@ function getEffectiveContextWindow(modelId, providerId = '') {
 window.getEffectiveContextWindow = getEffectiveContextWindow;
 
 function getEffectiveAutoCompactBudget(modelId, providerId = '') {
+  const limit = getEffectiveContextWindow(modelId, providerId);
+  const mKey = String(modelId || '').trim().toLowerCase();
+  const perModelMap = state.settings?.auto_compact_overrides;
+  const perModel = (mKey && perModelMap && typeof perModelMap === 'object') ? Number(perModelMap[mKey] || 0) : 0;
+  const globalAc = Number(state.settings?.auto_compact_tokens || 0);
+  const userAc = perModel > 0 ? perModel : globalAc;
+  if (userAc > 0) {
+    const maxSafe = Math.max(8000, Math.round(limit * 0.95));
+    return Math.min(maxSafe, Math.max(8000, userAc));
+  }
+
   const override = Number(state.settings?.context_window_override || 0);
   const meta = getModelMeta(modelId, providerId);
   const budget = Number(meta?.auto_compact_budget || meta?.auto_compact_tokens || 0);
   if (override <= 0 && budget > 0) return budget;
-  const limit = getEffectiveContextWindow(modelId, providerId);
   if (budget > 0 && override > 0) {
     return Math.min(budget, Math.max(16000, Math.round(limit * 0.65)));
   }

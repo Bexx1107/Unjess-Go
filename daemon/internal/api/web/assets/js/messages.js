@@ -1497,9 +1497,9 @@ function computeComposerContextStats(conv) {
   }
 
   const fb = _fallbackAutoCompactAndCliff(activeModLower, modelLimit);
-  let autoBudget = (modelMeta && Number(modelMeta.auto_compact_tokens) > 0)
-    ? Number(modelMeta.auto_compact_tokens)
-    : fb.autoBudget;
+  let autoBudget = (typeof getEffectiveAutoCompactBudget === 'function')
+    ? getEffectiveAutoCompactBudget(activeMod)
+    : ((modelMeta && Number(modelMeta.auto_compact_tokens) > 0) ? Number(modelMeta.auto_compact_tokens) : fb.autoBudget);
   let cliffTokens = (modelMeta && Number(modelMeta.cliff_tokens || modelMeta.pricing_cliff_tokens || 0) > 0)
     ? Number(modelMeta.cliff_tokens || modelMeta.pricing_cliff_tokens)
     : fb.cliffTokens;
@@ -1681,9 +1681,117 @@ function toggleComposerContextPopover(e) {
     const mainChk = document.getElementById('settings-enable-compaction');
     const popChk = document.getElementById('composer-auto-compact-toggle');
     if (mainChk && popChk) popChk.checked = mainChk.checked;
+    syncComposerAutoCompactUI();
   }
 }
 window.toggleComposerContextPopover = toggleComposerContextPopover;
+
+function syncComposerAutoCompactUI() {
+  const scopeEl = document.getElementById('composer-autocompact-scope');
+  const scope = scopeEl ? scopeEl.value : 'model';
+  const activeMod = String(state.selectedModel || '').trim().toLowerCase();
+  const perModel = (activeMod && state.settings?.auto_compact_overrides)
+    ? Number(state.settings.auto_compact_overrides[activeMod] || 0)
+    : 0;
+  const globalAc = Number(state.settings?.auto_compact_tokens || 0);
+  const currentOv = scope === 'all' ? globalAc : (perModel > 0 ? perModel : 0);
+  const limit = (typeof getEffectiveContextWindow === 'function')
+    ? getEffectiveContextWindow(state.selectedModel || '')
+    : 200000;
+  const maxVal = Math.max(8000, Math.round(limit * 0.95));
+
+  document.querySelectorAll('#composer-autocompact-presets .ac-preset-btn').forEach(btn => {
+    const preset = btn.dataset.acPreset;
+    let isActive = false;
+    if (preset === 'default') isActive = currentOv === 0;
+    else if (preset === '250k') isActive = currentOv === 250000;
+    else if (preset === '400k') isActive = currentOv === 400000;
+    else if (preset === 'max') isActive = currentOv > 0 && Math.abs(currentOv - maxVal) <= 5000;
+
+    btn.style.background = isActive ? 'var(--primary-bg)' : 'var(--well)';
+    btn.style.color = isActive ? 'var(--primary-fg)' : 'var(--fg-secondary)';
+    btn.style.borderColor = isActive ? 'var(--primary-bg)' : 'var(--divider)';
+    btn.style.fontWeight = isActive ? '600' : '400';
+  });
+}
+window.syncComposerAutoCompactUI = syncComposerAutoCompactUI;
+
+async function setAutoCompactThreshold(rawVal, explicitScope = null) {
+  const scopeEl = document.getElementById('composer-autocompact-scope');
+  const scope = explicitScope || (scopeEl ? scopeEl.value : 'model');
+  const activeMod = String(state.selectedModel || '').trim();
+  const activeModKey = activeMod.toLowerCase();
+  const limit = (typeof getEffectiveContextWindow === 'function')
+    ? getEffectiveContextWindow(activeMod)
+    : 200000;
+
+  let tokens = 0;
+  const clean = String(rawVal || '').trim().toLowerCase();
+  if (clean === 'default' || clean === '0' || clean === '') {
+    tokens = 0;
+  } else if (clean === 'max') {
+    tokens = Math.max(8000, Math.round(limit * 0.95));
+  } else if (clean.endsWith('m')) {
+    tokens = Math.round(parseFloat(clean.slice(0, -1)) * 1000000);
+  } else if (clean.endsWith('k')) {
+    tokens = Math.round(parseFloat(clean.slice(0, -1)) * 1000);
+  } else {
+    tokens = parseInt(clean, 10) || 0;
+  }
+
+  if (tokens > 0) {
+    const maxSafe = Math.max(8000, Math.round(limit * 0.95));
+    tokens = Math.min(maxSafe, Math.max(8000, tokens));
+  }
+
+  const payload = {};
+  if (scope === 'all') {
+    payload.auto_compact_tokens = tokens;
+  } else {
+    const nextOverrides = Object.assign({}, state.settings?.auto_compact_overrides || {});
+    if (tokens <= 0) {
+      delete nextOverrides[activeModKey];
+    } else {
+      nextOverrides[activeModKey] = tokens;
+    }
+    payload.auto_compact_overrides = nextOverrides;
+  }
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/studio/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      if (data.settings) {
+        state.settings = data.settings;
+      } else {
+        state.settings = Object.assign({}, state.settings || {}, payload);
+      }
+      const globalInput = document.getElementById('settings-auto-compact-tokens');
+      if (globalInput && state.settings.auto_compact_tokens !== undefined) {
+        globalInput.value = String(state.settings.auto_compact_tokens);
+      }
+      state.contextTelemetry = null;
+      state.liveAutoCompactBudget = 0;
+      syncComposerAutoCompactUI();
+      updateComposerContextIndicator(getActiveConversation());
+      syncComposerContextFromServer(getActiveConversation());
+      const label = tokens > 0 ? formatCompactTok(tokens) : 'model default';
+      showToast(
+        scope === 'all'
+          ? `Global auto-compact set to ${label}`
+          : `Auto-compact for ${activeMod || 'model'} set to ${label}`,
+        'success'
+      );
+    }
+  } catch (err) {
+    showToast('Failed to update auto-compact threshold', 'error');
+  }
+}
+window.setAutoCompactThreshold = setAutoCompactThreshold;
 
 function closeComposerContextPopover() {
   const pop = document.getElementById('composer-context-popover');

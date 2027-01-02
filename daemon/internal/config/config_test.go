@@ -654,3 +654,34 @@ func TestGetNetworkInfo(t *testing.T) {
 		t.Errorf("expected valid companion_url, got: %v", info["companion_url"])
 	}
 }
+
+func TestAutoCompactSettingsPrecedenceAndRoundTrip(t *testing.T) {
+	s := NewDefaultSettings()
+	if got := s.EffectiveAutoCompactOverride("claude-opus-5-6"); got != 0 {
+		t.Fatalf("expected 0 default override, got %d", got)
+	}
+
+	ApplySettingsUpdate(s, map[string]any{
+		"auto_compact_tokens": "400k",
+		"auto_compact_overrides": map[string]any{
+			"Claude-Opus-5-6": 600000,
+			"invalid-low":     100,
+		},
+	})
+
+	if got := s.EffectiveAutoCompactOverride("claude-opus-5-6"); got != 600000 {
+		t.Fatalf("expected per-model override 600000, got %d", got)
+	}
+	if got := s.EffectiveAutoCompactOverride("gpt-6.3-astra"); got != 400000 {
+		t.Fatalf("expected global override 400000, got %d", got)
+	}
+
+	ser := SerializeSettingsDict(s)
+	if ser["auto_compact_tokens"] != 400000 {
+		t.Fatalf("expected serialized auto_compact_tokens=400000, got %v", ser["auto_compact_tokens"])
+	}
+	ovMap, ok := ser["auto_compact_overrides"].(map[string]int)
+	if !ok || ovMap["claude-opus-5-6"] != 600000 || ovMap["invalid-low"] != 0 {
+		t.Fatalf("unexpected serialized auto_compact_overrides: %+v", ser["auto_compact_overrides"])
+	}
+}

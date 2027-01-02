@@ -181,11 +181,13 @@ func buildWarmPrefixCompactionRequest(baseOpts llm.ChatOptions) llm.ChatOptions 
 	return req
 }
 
-// computeCompactionBudgetsForProvider calculates canonical modelreg-backed compaction budgets.
-func computeCompactionBudgetsForProvider(provider, model string, contextOverride int) (autoCompactTokens int, stage1Chars int, stage2Chars int) {
+// computeCompactionBudgetsWithOverrides calculates canonical modelreg-backed compaction budgets
+// applying optional context window and auto-compact overrides.
+func computeCompactionBudgetsWithOverrides(provider, model string, contextOverride, autoCompactOverride int) (autoCompactTokens int, stage1Chars int, stage2Chars int) {
 	resolvedProvider := modelreg.DetectProvider(model, provider)
 	spec := modelreg.LookupWithOverrides(resolvedProvider, model, modelreg.Overrides{
 		ContextWindowOverride: contextOverride,
+		AutoCompactOverride:   autoCompactOverride,
 	})
 	autoCompactTokens = spec.AutoCompactTokens
 	if autoCompactTokens <= 0 {
@@ -200,6 +202,11 @@ func computeCompactionBudgetsForProvider(provider, model string, contextOverride
 		stage2Chars = int(float64(autoCompactTokens) * 4.0 * 0.80)
 	}
 	return autoCompactTokens, stage1Chars, stage2Chars
+}
+
+// computeCompactionBudgetsForProvider calculates canonical modelreg-backed compaction budgets.
+func computeCompactionBudgetsForProvider(provider, model string, contextOverride int) (autoCompactTokens int, stage1Chars int, stage2Chars int) {
+	return computeCompactionBudgetsWithOverrides(provider, model, contextOverride, 0)
 }
 
 // computeCompactionBudgets calculates modelreg-backed intra-turn pruning thresholds (in chars)

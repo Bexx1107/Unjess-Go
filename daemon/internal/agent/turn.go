@@ -216,6 +216,7 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 	preModel := req.Model
 	preProvider := req.Provider
 	preCtxOverride := 0
+	preAutoCompactOverride := 0
 	if hm.settings != nil {
 		if preModel == "" {
 			preModel = hm.settings.Model
@@ -224,9 +225,10 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 			preProvider = hm.settings.Provider
 		}
 		preCtxOverride = hm.settings.ContextWindowOverride
+		preAutoCompactOverride = hm.settings.EffectiveAutoCompactOverride(preModel)
 	}
 	preProvider = modelreg.DetectProvider(preModel, preProvider)
-	preAutoCompactBudget, _, _ := computeCompactionBudgetsForProvider(preProvider, preModel, preCtxOverride)
+	preAutoCompactBudget, _, _ := computeCompactionBudgetsWithOverrides(preProvider, preModel, preCtxOverride, preAutoCompactOverride)
 	estHistoryTokens := estimateConversationUncompactedTokens(conv)
 	hm.mu.Unlock()
 
@@ -364,8 +366,15 @@ func (hm *HarnessManager) RunAgentTurn(ctx context.Context, req ChatTurnRequest)
 		executor.SetProtectedPaths(protectedPaths)
 	}
 
-	spec := modelreg.LookupWithOverrides(provider, model, modelreg.Overrides{ContextWindowOverride: ctxOverride})
-	autoCompactTokens, stage1Chars, stage2Chars := computeCompactionBudgetsForProvider(provider, model, ctxOverride)
+	autoCompactOverride := 0
+	if hm.settings != nil {
+		autoCompactOverride = hm.settings.EffectiveAutoCompactOverride(model)
+	}
+	spec := modelreg.LookupWithOverrides(provider, model, modelreg.Overrides{
+		ContextWindowOverride: ctxOverride,
+		AutoCompactOverride:   autoCompactOverride,
+	})
+	autoCompactTokens, stage1Chars, stage2Chars := computeCompactionBudgetsWithOverrides(provider, model, ctxOverride, autoCompactOverride)
 	charsPerTok := spec.CharsPerToken
 	if charsPerTok <= 0 {
 		charsPerTok = 4.0

@@ -12,6 +12,7 @@ import (
 	"unjess-daemon/internal/config"
 	"unjess-daemon/internal/mcp"
 	"unjess-daemon/internal/memory"
+	"unjess-daemon/internal/modelreg"
 	"unjess-daemon/internal/skills"
 	"unjess-daemon/internal/version"
 	"unjess-daemon/internal/workspace"
@@ -51,6 +52,151 @@ func resolveTurnWorkspace(hm *HarnessManager, req ChatTurnRequest) (wsPath strin
 // Must be called with hm.mu held; if handled == true, it saves state and releases hm.mu before returning.
 func handleImmediateSlashCommand(hm *HarnessManager, convID, wsPath, cleanPrompt string, conv map[string]any) (map[string]any, bool, error) {
 	lower := strings.ToLower(cleanPrompt)
+	if lower == "/autocompact" || strings.HasPrefix(lower, "/autocompact ") {
+		rawArgs := strings.TrimSpace(cleanPrompt[len("/autocompact"):])
+		applyAll := false
+		filtered := make([]string, 0, 2)
+		for _, f := range strings.Fields(rawArgs) {
+			fl := strings.ToLower(f)
+			if fl == "--all" || fl == "all" || fl == "-a" {
+				applyAll = true
+				continue
+			}
+			filtered = append(filtered, f)
+		}
+
+		activeModel := ""
+		activeProvider := ""
+		if conv != nil {
+			if m, ok := conv["model"].(string); ok {
+				activeModel = strings.TrimSpace(m)
+			}
+			if p, ok := conv["provider"].(string); ok {
+				activeProvider = strings.TrimSpace(p)
+			}
+		}
+		ctxOv := 0
+		if hm.settings != nil {
+			if activeModel == "" {
+				activeModel = hm.settings.Model
+			}
+			if activeProvider == "" {
+				activeProvider = hm.settings.Provider
+			}
+			ctxOv = hm.settings.ContextWindowOverride
+		}
+		resolvedProv := modelreg.DetectProvider(activeModel, activeProvider)
+		defaultSpec := modelreg.LookupWithOverrides(resolvedProv, activeModel, modelreg.Overrides{ContextWindowOverride: ctxOv})
+
+		var reply string
+		if len(filtered) == 0 || strings.EqualFold(filtered[0], "status") {
+			curOv := 0
+			globalOv := 0
+			var perModelCount int
+			if hm.settings != nil {
+				curOv = hm.settings.EffectiveAutoCompactOverride(activeModel)
+				globalOv = hm.settings.AutoCompactTokens
+				perModelCount = len(hm.settings.AutoCompactOverrides)
+			}
+			effSpec := modelreg.LookupWithOverrides(resolvedProv, activeModel, modelreg.Overrides{
+				ContextWindowOverride: ctxOv,
+				AutoCompactOverride:   curOv,
+			})
+			_ = hm.saveStateLocked()
+			hm.mu.Unlock()
+			reply = fmt.Sprintf(
+				"### Auto-Compact Threshold\n\n"+
+					"- **Active Model**: `%s` (window `%dk`)\n"+
+					"- **Effective Threshold**: **`%dk`** tokens (model default: `%dk`)\n"+
+					"- **Global Override**: `%s` | **Per-model overrides**: `%d`\n\n"+
+					"**Usage:**\n"+
+					"- `/autocompact 400k` — set for `%s`\n"+
+					"- `/autocompact 400k --all` — set globally for all models\n"+
+					"- `/autocompact 1m` or `/autocompact max` — raise near full window (clamped to 95%%)\n"+
+					"- `/autocompact default` or `/autocompact default --all` — reset to model default",
+				activeModel, defaultSpec.ContextWindow/1000,
+				effSpec.AutoCompactTokens/1000, defaultSpec.AutoCompactTokens/1000,
+				func() string {
+					if globalOv > 0 {
+						return fmt.Sprintf("%dk", globalOv/1000)
+					}
+					return "default"
+				}(),
+				perModelCount, activeModel,
+			)
+		} else {
+			parsed, parseErr := modelreg.ParseTokenBudget(filtered[0], defaultSpec.ContextWindow)
+			if parseErr != nil {
+				_ = hm.saveStateLocked()
+				hm.mu.Unlock()
+				return nil, true, parseErr
+			}
+			if hm.settings == nil {
+				hm.settings = config.LoadConfig()
+			}
+			if hm.settings.AutoCompactOverrides == nil {
+				hm.settings.AutoCompactOverrides = make(map[string]int)
+			}
+			if applyAll {
+				hm.settings.AutoCompactTokens = parsed
+			} else {
+				mKey := strings.ToLower(strings.TrimSpace(activeModel))
+				if parsed <= 0 {
+					delete(hm.settings.AutoCompactOverrides, mKey)
+				} else {
+					hm.settings.AutoCompactOverrides[mKey] = parsed
+				}
+			}
+			if saveErr := config.SaveConfig(hm.settings); saveErr != nil {
+				_ = hm.saveStateLocked()
+				hm.mu.Unlock()
+				return nil, true, saveErr
+			}
+			effSpec := modelreg.LookupWithOverrides(resolvedProv, activeModel, modelreg.Overrides{
+				ContextWindowOverride: ctxOv,
+				AutoCompactOverride:   hm.settings.EffectiveAutoCompactOverride(activeModel),
+			})
+			_ = hm.saveStateLocked()
+			hm.mu.Unlock()
+			if parsed <= 0 {
+				if applyAll {
+					reply = fmt.Sprintf("Reset **global** auto-compact threshold to model defaults (`%s` now compacts at **`%dk`**).", activeModel, effSpec.AutoCompactTokens/1000)
+				} else {
+					reply = fmt.Sprintf("Reset auto-compact threshold for `%s` to default (**`%dk`** tokens).", activeModel, effSpec.AutoCompactTokens/1000)
+				}
+			} else if applyAll {
+				reply = fmt.Sprintf("Set **global** auto-compact threshold to **`%dk`** tokens (`%s` effective: **`%dk`**).", parsed/1000, activeModel, effSpec.AutoCompactTokens/1000)
+			} else {
+				reply = fmt.Sprintf("Set auto-compact threshold for `%s` to **`%dk`** tokens.", activeModel, effSpec.AutoCompactTokens/1000)
+			}
+		}
+
+		hm.mu.Lock()
+		turn := map[string]any{
+			"id":        "turn_" + generateID(8),
+			"role":      "agent",
+			"text":      reply,
+			"timestamp": time.Now().Format("15:04"),
+		}
+		if refreshed := hm.findConversationLocked(convID); refreshed != nil {
+			turns, _ := refreshed["turns"].([]any)
+			refreshed["turns"] = append(turns, turn)
+			refreshed["updated_at"] = time.Now().Unix()
+			conv = refreshed
+			_ = hm.saveStateLocked()
+		}
+		hm.mu.Unlock()
+
+		return map[string]any{
+			"status":          "ok",
+			"turn":            turn,
+			"settings":        config.SerializeSettingsDict(hm.settings),
+			"conversation":    slimConversationForClient(conv),
+			"workspace_files": workspace.ListWorkspaceFiles(wsPath, 400),
+			"git_info":        workspace.GetGitInfo(wsPath),
+		}, true, nil
+	}
+
 	if strings.HasPrefix(lower, "/compact") {
 		_ = hm.saveStateLocked()
 		hm.mu.Unlock()

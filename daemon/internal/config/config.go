@@ -117,10 +117,12 @@ type Settings struct {
 	FreeModeEnabled     bool    `yaml:"free_mode_enabled" json:"free_mode_enabled"`
 
 	// Planning Mode & Context
-	PlanningMode          string `yaml:"planning_mode" json:"planning_mode"`
-	ReasoningEffort       string `yaml:"reasoning_effort" json:"reasoning_effort"`
-	EnableCompaction      bool   `yaml:"enable_compaction" json:"enable_compaction"`
-	ContextWindowOverride int    `yaml:"context_window_override" json:"context_window_override"`
+	PlanningMode          string         `yaml:"planning_mode" json:"planning_mode"`
+	ReasoningEffort       string         `yaml:"reasoning_effort" json:"reasoning_effort"`
+	EnableCompaction      bool           `yaml:"enable_compaction" json:"enable_compaction"`
+	ContextWindowOverride int            `yaml:"context_window_override" json:"context_window_override"`
+	AutoCompactTokens     int            `yaml:"auto_compact_tokens,omitempty" json:"auto_compact_tokens"`
+	AutoCompactOverrides  map[string]int `yaml:"auto_compact_overrides,omitempty" json:"auto_compact_overrides,omitempty"`
 
 	// RAG / Embeddings
 	EnableRAG bool `yaml:"enable_rag" json:"enable_rag"`
@@ -196,6 +198,8 @@ func NewDefaultSettings() *Settings {
 		ReasoningEffort:        modelreg.DefaultReasoningEffort,
 		EnableCompaction:       true,
 		ContextWindowOverride:  0,
+		AutoCompactTokens:      0,
+		AutoCompactOverrides:   make(map[string]int),
 		EnableRAG:              false,
 		Language:               "en",
 		VirtualMode:            false,
@@ -205,6 +209,24 @@ func NewDefaultSettings() *Settings {
 		UpdateServerURL:        "https://unjess.si/releases/version.json",
 		IgnorePatterns:         ignorePatterns,
 	}
+}
+
+// EffectiveAutoCompactOverride returns the user's configured auto-compact threshold
+// for model (per-model override first, then global AutoCompactTokens, else 0 for default).
+func (s *Settings) EffectiveAutoCompactOverride(model string) int {
+	if s == nil {
+		return 0
+	}
+	key := strings.ToLower(strings.TrimSpace(model))
+	if key != "" && len(s.AutoCompactOverrides) > 0 {
+		if v, ok := s.AutoCompactOverrides[key]; ok && v > 0 {
+			return v
+		}
+	}
+	if s.AutoCompactTokens > 0 {
+		return s.AutoCompactTokens
+	}
+	return 0
 }
 
 // NetworkAuthWarning returns a human-readable security warning if LAN/network access

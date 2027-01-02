@@ -60,9 +60,15 @@ func FindDesktopExecutable() string {
 	return ""
 }
 
+const (
+	winCreateNoWindow     = 0x08000000
+	winCreateBreakawayJob = 0x01000000
+)
+
 // RestartProcess initiates a clean, detached restart of Unjess on Windows.
 // Uses -EncodedCommand (UTF-16LE base64) so install paths containing spaces, apostrophes,
-// dollar signs, or Unicode characters are always handled safely.
+// dollar signs, or Unicode characters are always handled safely, and breaks away from
+// any parent Job Object so killing Unjess.exe does not terminate the restart helper.
 func RestartProcess(targetExe string) error {
 	if strings.TrimSpace(targetExe) == "" {
 		return fmt.Errorf("targetExe is empty")
@@ -73,14 +79,20 @@ func RestartProcess(targetExe string) error {
 	psScript := BuildWindowsRestartScript(currentPID, cleanTarget)
 	encoded := EncodePowerShellCommand(psScript)
 
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded)
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow:    true,
-		CreationFlags: 0x08000000, // CREATE_NO_WINDOW
+	startWithFlags := func(flags uint32) error {
+		cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded)
+		cmd.SysProcAttr = &syscall.SysProcAttr{
+			HideWindow:    true,
+			CreationFlags: flags,
+		}
+		return cmd.Start()
 	}
 
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("failed starting restart helper: %w", err)
+	if err := startWithFlags(winCreateNoWindow | winCreateBreakawayJob); err != nil {
+		// Fallback if running inside an external parent Job Object that disallows breakaway.
+		if err2 := startWithFlags(winCreateNoWindow); err2 != nil {
+			return fmt.Errorf("failed starting restart helper: %w", err2)
+		}
 	}
 
 	go func() {

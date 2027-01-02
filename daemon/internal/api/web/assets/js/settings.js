@@ -452,6 +452,7 @@ async function loadAllSettings() {
     syncStrictSandboxUI(strictSandbox);
     setChecked('settings-enable-compaction', s.enable_compaction !== undefined ? s.enable_compaction : true);
     setChecked('composer-auto-compact-toggle', s.enable_compaction !== undefined ? s.enable_compaction : true);
+    setVal('settings-auto-compact-tokens', s.auto_compact_tokens !== undefined ? s.auto_compact_tokens : 0);
     setChecked('settings-enable-stuck', s.enable_stuck_detection !== undefined ? s.enable_stuck_detection : true);
     const completionSoundEnabled = s.enable_completion_sound !== undefined ? Boolean(s.enable_completion_sound) : true;
     state.enableCompletionSound = completionSoundEnabled;
@@ -560,6 +561,8 @@ async function saveAllSettings() {
     llm_timeout: getInt('settings-llm-timeout', 300),
     planning_mode: planningModeVal,
     context_window_override: getInt('settings-context-override', 0),
+    auto_compact_tokens: getInt('settings-auto-compact-tokens', 0),
+    auto_compact_overrides: (state.settings && state.settings.auto_compact_overrides) ? state.settings.auto_compact_overrides : {},
     confirm_commands: confirmCommandsChecked,
     strict_workspace_sandbox: getChecked('settings-strict-workspace-sandbox'),
     enable_compaction: getChecked('settings-enable-compaction'),

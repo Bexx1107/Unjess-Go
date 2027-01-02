@@ -587,3 +587,39 @@ func TestRollbackDaemonEndpointsAndGracefulFallback(t *testing.T) {
 	handleUpdateReleases(sess)
 	handleRollback(sess, "--backup")
 }
+
+func TestCLIAutoCompactCommand(t *testing.T) {
+	origDir := config.DefaultConfigDir
+	origCfg := config.DefaultConfigPath
+	tmpDir := t.TempDir()
+	config.DefaultConfigDir = tmpDir
+	config.DefaultConfigPath = filepath.Join(tmpDir, "config.yaml")
+	defer func() {
+		config.DefaultConfigDir = origDir
+		config.DefaultConfigPath = origCfg
+	}()
+
+	cmd, ok := LookupCommandSpec("autocompact")
+	if !ok || cmd.ArgCompleter == nil {
+		t.Fatalf("expected /autocompact registered with ArgCompleter")
+	}
+
+	s := config.NewDefaultSettings()
+	s.Provider = "anthropic"
+	sess := &CommandSession{
+		Settings: s,
+		Model:    "claude-opus-5-6",
+	}
+	handleAutoCompact(sess, "400k")
+	if got := sess.Settings.EffectiveAutoCompactOverride("claude-opus-5-6"); got != 400_000 {
+		t.Fatalf("expected per-model override 400000, got %d", got)
+	}
+	handleAutoCompact(sess, "500k --all")
+	if sess.Settings.AutoCompactTokens != 500_000 {
+		t.Fatalf("expected global AutoCompactTokens=500000, got %d", sess.Settings.AutoCompactTokens)
+	}
+	handleAutoCompact(sess, "default")
+	if _, exists := sess.Settings.AutoCompactOverrides["claude-opus-5-6"]; exists {
+		t.Fatalf("expected per-model override cleared on default")
+	}
+}

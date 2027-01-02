@@ -70,6 +70,14 @@ function initMentionAutocomplete() {
       insertText: '/compact '
     },
     {
+      cmd: '/autocompact',
+      title: '/autocompact [400k|1m|default] [--all]',
+      desc: 'Set auto-compaction token threshold for this model or all models',
+      badge: 'context',
+      icon: 'sliders',
+      insertText: '/autocompact '
+    },
+    {
       cmd: '/goal',
       title: '/goal <task>',
       desc: 'Autonomous mode: run tools until the goal is 100% achieved and verified',
